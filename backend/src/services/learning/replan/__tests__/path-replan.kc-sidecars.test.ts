@@ -236,6 +236,19 @@ describe('#168 replan 重建任务同步 conceptId / sidecar / KC 标注', () =>
     expect(Array.isArray(template.replanAfterSnapshots)).toBe(true);
     expect(template.replanAfterSnapshots).toHaveLength(1);
     expect(template.replanAfterSnapshots[0].stageNumber).toBe(1);
+    // D2-02：回退快照在事务内基于同一份模板构建，阶段级 sidecar 一并收齐（旧模板无 byStage/_generation）
+    const rollbackSnapshot = template.replanSnapshots[0] as {
+      sidecars?: {
+        kcByStage?: Record<string, unknown>;
+        kcHadByStage?: boolean;
+        stageDesigns?: Record<string, unknown>;
+        generationStageDesign?: string | null;
+      };
+    };
+    expect(rollbackSnapshot.sidecars?.kcByStage).toEqual({ '1': null });
+    expect(rollbackSnapshot.sidecars?.kcHadByStage).toBe(false);
+    expect(rollbackSnapshot.sidecars?.stageDesigns).toEqual({ 'stage-1': null });
+    expect(rollbackSnapshot.sidecars?.generationStageDesign).toBeNull();
 
     // ② 任务级 sidecar：按新 subtaskId 落库，旧键清掉，其他键保留
     expect(template.materialRefs.byTask[newId]).toEqual([{ materialId: 'm-1', sectionRef: '1.1' }]);
@@ -327,5 +340,107 @@ describe('#168 replan 重建任务同步 conceptId / sidecar / KC 标注', () =>
     const candKc = candKcs.find((kc) => kc.kcId === 'kc_cand');
     expect(candKc).toMatchObject({ kcId: 'kc_cand', sourceCandidateId: 'cand-1' });
     expect(mockListLearnerAcceptedCandidatesForReplan).toHaveBeenCalledWith('u1', 'lp1');
+  });
+});
+
+/**
+ * D2-05 回归：重排删除任务后，顶层 conceptKcs / kcGraph 并集必须按剩余 byStage 裁剪，
+ * 不能继续累积只属于被删任务的 KC 节点与边（否则下一阶段 existingKcs 会复用废弃 KC、
+ * 概念图物化出孤儿节点/边）。
+ */
+describe('D2-05 replan 按剩余 byStage 裁剪顶层 conceptKcs / kcGraph', () => {
+  const V2_TEMPLATE = {
+    ...OLD_TEMPLATE,
+    kcAnnotation: {
+      version: 2,
+      byStage: {
+        '1': {
+          conceptKcs: [{ kcId: 'kc_old', name: '旧概念' }],
+          taskKcLinks: [{ taskId: 'old_task', taskTitle: '旧任务', linkedKCs: ['kc_old'] }],
+          kcGraph: {
+            nodes: [{ kcId: 'kc_old', name: '旧概念' }],
+            edges: [{ from: 'kc_old', to: 'kc_old', type: 'prerequisite' }],
+          },
+        },
+        '2': {
+          conceptKcs: [{ kcId: 'kc_keep', name: '保留概念' }],
+          taskKcLinks: [],
+          kcGraph: {
+            nodes: [{ kcId: 'kc_keep', name: '保留概念' }],
+            edges: [{ from: 'kc_keep', to: 'kc_old', type: 'prerequisite' }],
+          },
+        },
+      },
+      conceptKcs: [
+        { kcId: 'kc_old', name: '旧概念' },
+        { kcId: 'kc_keep', name: '保留概念' },
+      ],
+      taskKcLinks: [
+        { taskId: 'old_task', taskTitle: '旧任务', linkedKCs: ['kc_old'] },
+      ],
+      kcGraph: {
+        nodes: [
+          { kcId: 'kc_old', name: '旧概念' },
+          { kcId: 'kc_keep', name: '保留概念' },
+        ],
+        edges: [
+          { from: 'kc_old', to: 'kc_old', type: 'prerequisite' },
+          { from: 'kc_keep', to: 'kc_old', type: 'prerequisite' },
+          { from: 'kc_keep', to: 'kc_keep', type: 'part_of' },
+        ],
+      },
+    },
+  };
+
+  it('被删任务独占的 KC 定义/节点/边从顶层并集移除，保留其他阶段 KC 并重物化裁剪后的图', async () => {
+    const path = makePath();
+    path.aiPromptTemplate = JSON.stringify(V2_TEMPLATE);
+    mockPrisma.learning_paths.findUnique.mockResolvedValue(path);
+    mockTx.learning_paths.findUnique.mockResolvedValue({ aiPromptTemplate: JSON.stringify(V2_TEMPLATE) });
+
+    await requestPathReplan({
+      pathId: 'lp1',
+      userId: 'u1',
+      mode: 'overwrite',
+      requireConfirmation: false,
+      reason: '学不进去',
+      triggerSource: 'api',
+    } as never);
+
+    const template = writtenTemplate();
+    const kcAnnotation = template.kcAnnotation as unknown as {
+      conceptKcs: Array<{ kcId?: string; kcs?: Array<{ kcId?: string }> }>;
+      kcGraph?: {
+        nodes: Array<{ kcId?: string }>;
+        edges: Array<{ from?: string; to?: string }>;
+      };
+    };
+    const topKcIds = kcAnnotation.conceptKcs.flatMap((item) =>
+      Array.isArray(item.kcs) ? item.kcs.map((kc) => kc.kcId) : [item.kcId]
+    );
+    // 被删任务唯一的 kc_old 被裁剪；本阶段新 KC 与其他阶段保留的 KC 都在
+    expect(topKcIds).not.toContain('kc_old');
+    expect(topKcIds).toContain('kc_keep');
+    expect(topKcIds).toContain('kc_photo');
+
+    const nodeIds = (kcAnnotation.kcGraph?.nodes || []).map((node) => node.kcId);
+    expect(nodeIds).not.toContain('kc_old');
+    expect(nodeIds).toContain('kc_keep');
+    expect(nodeIds).toContain('kc_photo');
+
+    const edges = kcAnnotation.kcGraph?.edges || [];
+    expect(edges.some((edge) => edge.from === 'kc_old' || edge.to === 'kc_old')).toBe(false);
+    expect(edges.some((edge) => edge.from === 'kc_keep' && edge.to === 'kc_keep')).toBe(true);
+
+    // 重物化交给概念图的是裁剪后的标注，不应再把 kc_old 写进 concept_edges
+    const materializeInput = mockMaterializePathGraph.mock.calls[0]?.[0] as {
+      kcAnnotation: { conceptKcs: Array<{ kcId?: string; kcs?: Array<{ kcId?: string }> }>; kcGraph?: { nodes?: Array<{ kcId?: string }> } };
+    };
+    const materializedKcIds = materializeInput.kcAnnotation.conceptKcs.flatMap((item) =>
+      Array.isArray(item.kcs) ? item.kcs.map((kc) => kc.kcId) : [item.kcId]
+    );
+    expect(materializedKcIds).not.toContain('kc_old');
+    expect(materializedKcIds).toContain('kc_keep');
+    expect((materializeInput.kcAnnotation.kcGraph?.nodes || []).map((node) => node.kcId)).not.toContain('kc_old');
   });
 });

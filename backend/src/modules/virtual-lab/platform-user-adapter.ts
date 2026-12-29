@@ -1,5 +1,5 @@
 import { randomUUID } from 'crypto'
-import { getSimulatedAsOf } from '../../core/clock'
+import { getSimulatedAsOf, now as clockNow } from '../../core/clock'
 import type {
   LearnerAction,
   LearnerObservation,
@@ -978,7 +978,7 @@ export class PlatformUserAdapter {
     const dueValue = reviewDue.value || null
     const retentionValue = retentionDue.value || null
     return {
-      capturedAt: new Date().toISOString(),
+      capturedAt: clockNow().toISOString(),
       primaryPathId,
       nextTask,
       stats: statsValue ? {

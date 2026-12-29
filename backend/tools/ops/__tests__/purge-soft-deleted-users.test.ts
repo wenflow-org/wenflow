@@ -67,7 +67,9 @@ describe('purgeSoftDeletedUsers（无 FK 表删除覆盖）', () => {
     'concept_aliases',
     'concepts',
     'user_sessions',
-    'login_attempts'
+    'login_attempts',
+    'answer_exposure_log',
+    'judge_call_logs'
   ];
 
   interface MockTableModel {
@@ -90,6 +92,14 @@ describe('purgeSoftDeletedUsers（无 FK 表删除覆盖）', () => {
         deleteMany: jest.fn().mockResolvedValue({ count: 2 })
       };
     }
+    const outboxModel = {
+      ...tableModels.domain_event_outbox,
+      findMany: jest.fn().mockResolvedValue([{ id: 'evt-u1-1', userId: 'u1' }])
+    };
+    const inboxModel = {
+      groupBy: jest.fn().mockResolvedValue([{ eventId: 'evt-u1-1', _count: { _all: 1 } }]),
+      deleteMany: jest.fn().mockResolvedValue({ count: 1 })
+    };
     return {
       users: {
         findMany: jest.fn().mockResolvedValue([
@@ -104,7 +114,9 @@ describe('purgeSoftDeletedUsers（无 FK 表删除覆盖）', () => {
         deleteMany: jest.fn().mockResolvedValue({ count: 1 })
       },
       virtual_learner_profiles: { findMany: jest.fn().mockResolvedValue([]) },
-      ...tableModels
+      ...tableModels,
+      domain_event_outbox: outboxModel,
+      domain_event_inbox: inboxModel
     };
   }
 
@@ -130,6 +142,23 @@ describe('purgeSoftDeletedUsers（无 FK 表删除覆盖）', () => {
     expect(database.users.deleteMany).toHaveBeenCalledWith({
       where: { id: { in: ['u1'] }, deletedAt: { not: null } }
     });
+  });
+
+  it('D6-01：answer_exposure_log 与 judge_call_logs 按 userId 显式删除并计入报告', async () => {
+    const database = makeDatabase();
+
+    const result = await purgeSoftDeletedUsers({ ids: [], dryRun: false }, database);
+
+    for (const table of ['answer_exposure_log', 'judge_call_logs']) {
+      expect(database[table].groupBy).toHaveBeenCalledWith({
+        by: ['userId'],
+        where: { userId: { in: ['u1'] } },
+        _count: { _all: true }
+      });
+      expect(database[table].deleteMany).toHaveBeenCalledWith({ where: { userId: { in: ['u1'] } } });
+      expect(result.tableTotals[table]).toBe(2);
+      expect(result.perUser.u1[table]).toBe(2);
+    }
   });
 
   it('dry-run 时仅统计不删除（含两张新表）', async () => {
@@ -188,5 +217,40 @@ describe('purgeSoftDeletedUsers（无 FK 表删除覆盖）', () => {
 
     expect(purgeMaterials).not.toHaveBeenCalled();
     expect(result.materialsDeleted).toEqual({});
+  });
+
+  it('D6-04：先按目标用户 outbox 的 id 清 domain_event_inbox 回执，再删 outbox，并计入合计/用户统计', async () => {
+    const database = makeDatabase();
+
+    const result = await purgeSoftDeletedUsers({ ids: [], dryRun: false }, database);
+
+    expect(database.domain_event_outbox.findMany).toHaveBeenCalledWith({
+      where: { userId: { in: ['u1'] } },
+      select: { id: true, userId: true }
+    });
+    expect(database.domain_event_inbox.groupBy).toHaveBeenCalledWith({
+      by: ['eventId'],
+      where: { eventId: { in: ['evt-u1-1'] } },
+      _count: { _all: true }
+    });
+    expect(database.domain_event_inbox.deleteMany).toHaveBeenCalledWith({
+      where: { eventId: { in: ['evt-u1-1'] } }
+    });
+    // 回执必须在 outbox 行仍存在时先删（否则子查询永远匹配不到）
+    expect(database.domain_event_inbox.deleteMany!.mock.invocationCallOrder[0])
+      .toBeLessThan(database.domain_event_outbox.deleteMany!.mock.invocationCallOrder[0]);
+    expect(result.tableTotals.domain_event_inbox).toBe(1);
+    expect(result.perUser.u1.domain_event_inbox).toBe(1);
+  });
+
+  it('D6-04：dry-run 只统计 inbox 回执数量，不执行删除', async () => {
+    const database = makeDatabase();
+
+    const result = await purgeSoftDeletedUsers({ ids: [], dryRun: true }, database);
+
+    expect(database.domain_event_inbox.groupBy).toHaveBeenCalled();
+    expect(database.domain_event_inbox.deleteMany).not.toHaveBeenCalled();
+    expect(result.tableTotals.domain_event_inbox).toBe(1);
+    expect(result.perUser.u1.domain_event_inbox).toBe(1);
   });
 });

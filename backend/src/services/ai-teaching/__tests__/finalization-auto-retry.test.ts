@@ -12,6 +12,7 @@ const mockSessionsUpdateMany = jest.fn();
 const mockOpsFindUnique = jest.fn();
 const mockOpsFindFirst = jest.fn();
 const mockFinalize = jest.fn();
+const mockCompleteReviewAfterRetry = jest.fn();
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
@@ -33,7 +34,10 @@ jest.mock('../../../utils/logger', () => ({
 
 jest.mock('../SessionFinalizationService', () => ({
   __esModule: true,
-  sessionFinalizationService: { finalize: (...args: unknown[]) => mockFinalize(...args) },
+  sessionFinalizationService: {
+    finalize: (...args: unknown[]) => mockFinalize(...args),
+    completeReviewAfterRetry: (...args: unknown[]) => mockCompleteReviewAfterRetry(...args),
+  },
 }));
 
 import { aiTeachingOrchestrator } from '../AITeachingCoordinator';
@@ -68,6 +72,7 @@ beforeEach(() => {
     errorCode: 'FINALIZATION_PROVIDER_TIMEOUT',
   });
   mockFinalize.mockResolvedValue({ status: 'completed' });
+  mockCompleteReviewAfterRetry.mockResolvedValue(true);
 });
 
 describe('retryFailedFinalizations（报告 #3）', () => {
@@ -136,5 +141,178 @@ describe('retryFailedFinalizations（报告 #3）', () => {
       where: { id: 'sess-2' },
       data: { updatedAt: expect.any(Date) },
     });
+  });
+});
+describe('retryFailedFinalizations：endReason 取失败 end_only 的 requestJson（D3-02）', () => {
+  it('complete_task 自动关课失败后重试：保留 requestJson.endReason=task-completed，不被 artifacts 回合态值改写', async () => {
+    mockSessionsFindMany.mockResolvedValue([
+      candidate({
+        teachingState: JSON.stringify({
+          // 自动关课失败时 artifacts 仍是最后一个回合写入的回合态值
+          sessionArtifacts: { endReason: 'completion-candidate' },
+          finalization: { sessionClosure: 'failed', taskCompletion: 'not_started' },
+        }),
+      }),
+    ]);
+    mockOpsFindFirst.mockImplementation(async (args: { where?: { action?: string } }) => (
+      args?.where?.action === 'end_only'
+        ? { requestJson: JSON.stringify({ action: 'end_only', endReason: 'task-completed' }) }
+        : { status: 'failed', retryable: true, errorCode: 'FINALIZATION_PROVIDER_TIMEOUT' }
+    ));
+
+    const retried = await retry();
+
+    expect(retried).toBe(1);
+    expect(mockFinalize).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: 'sess-1',
+      action: 'end_only',
+      operationId: 'auto-finalize-retry:sess-1',
+      endReason: 'task-completed',
+    }));
+  });
+
+  it('失败 end_only 的 requestJson 缺失/不可解析 → 回退 artifacts.endReason', async () => {
+    mockSessionsFindMany.mockResolvedValue([
+      candidate({ teachingState: JSON.stringify({ sessionArtifacts: { endReason: 'idle-timeout' } }) }),
+    ]);
+    mockOpsFindFirst.mockImplementation(async (args: { where?: { action?: string } }) => (
+      args?.where?.action === 'end_only'
+        ? { requestJson: '{invalid-json' }
+        : { status: 'failed', retryable: true, errorCode: 'FINALIZATION_PROVIDER_TIMEOUT' }
+    ));
+
+    const retried = await retry();
+
+    expect(retried).toBe(1);
+    expect(mockFinalize).toHaveBeenCalledWith(expect.objectContaining({ endReason: 'idle-timeout' }));
+  });
+});
+
+const retryTaskCompletion = () =>
+  (aiTeachingOrchestrator as unknown as { retryPendingTaskCompletions(): Promise<number> })
+    .retryPendingTaskCompletions();
+
+describe('retryPendingTaskCompletions（R19）：重试保留 task-completed 后仍能触发任务结算补偿', () => {
+  function completedCandidate(endReason: string) {
+    return {
+      id: 'sess-completed-1',
+      userId: 'user-1',
+      revision: 9,
+      mode: 'tutor',
+      teachingState: JSON.stringify({
+        sessionArtifacts: { endReason },
+        finalization: { sessionClosure: 'completed', taskCompletion: 'not_started', reviewCompletion: 'not_started' },
+      }),
+    };
+  }
+
+  it('endReason=task-completed 且 taskCompletion=not_started → 自动补跑 complete_task', async () => {
+    mockSessionsFindMany.mockResolvedValue([completedCandidate('task-completed')]);
+
+    const retried = await retryTaskCompletion();
+
+    expect(retried).toBe(1);
+    expect(mockFinalize).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: 'sess-completed-1',
+      action: 'complete_task',
+      operationId: 'auto-task-completion-retry:sess-completed-1',
+      endReason: 'task-completed',
+    }));
+  });
+
+  it('endReason=manual-end（用户主动结束不计完成）→ 不补跑', async () => {
+    mockSessionsFindMany.mockResolvedValue([completedCandidate('manual-end')]);
+
+    const retried = await retryTaskCompletion();
+
+    expect(retried).toBe(0);
+    expect(mockFinalize).not.toHaveBeenCalled();
+  });
+});
+
+describe('retryFailedFinalizations：复习课自动重试后补 reviewCompletion/review:completed（D3-07）', () => {
+  it('mode=review 的失败会话 → end_only 重试成功后补跑 completeReviewAfterRetry', async () => {
+    mockSessionsFindMany.mockResolvedValue([
+      candidate({
+        mode: 'review',
+        teachingState: JSON.stringify({
+          sessionArtifacts: { endReason: 'review-completed' },
+          finalization: { sessionClosure: 'failed', reviewCompletion: 'failed' },
+        }),
+      }),
+    ]);
+    mockOpsFindFirst.mockImplementation(async (args: { where?: { action?: string } }) => (
+      args?.where?.action === 'end_only'
+        ? { requestJson: JSON.stringify({ action: 'complete_review', endReason: 'review-completed' }) }
+        : { status: 'failed', retryable: true, errorCode: 'FINALIZATION_PROVIDER_TIMEOUT' }
+    ));
+
+    const retried = await retry();
+
+    expect(retried).toBe(1);
+    expect(mockFinalize).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: 'sess-1',
+      action: 'end_only',
+      endReason: 'review-completed',
+    }));
+    expect(mockCompleteReviewAfterRetry).toHaveBeenCalledWith('sess-1', 'user-1', 'review-completed');
+  });
+
+  it('历史会话缺 mode、但失败请求原本是 complete_review → 同样补跑（缺省 endReason=review-completed）', async () => {
+    mockSessionsFindMany.mockResolvedValue([
+      candidate({ teachingState: JSON.stringify({ sessionArtifacts: {} }) }),
+    ]);
+    mockOpsFindFirst.mockImplementation(async (args: { where?: { action?: string } }) => (
+      args?.where?.action === 'end_only'
+        ? { requestJson: JSON.stringify({ action: 'complete_review', endReason: null }) }
+        : { status: 'failed', retryable: true, errorCode: 'FINALIZATION_PROVIDER_TIMEOUT' }
+    ));
+
+    const retried = await retry();
+
+    expect(retried).toBe(1);
+    expect(mockFinalize).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'end_only',
+      endReason: 'review-completed',
+    }));
+    expect(mockCompleteReviewAfterRetry).toHaveBeenCalledWith('sess-1', 'user-1', 'review-completed');
+  });
+
+  it('普通 tutor 课自动重试 → 不补跑复习结算', async () => {
+    mockSessionsFindMany.mockResolvedValue([
+      candidate({
+        mode: 'tutor',
+        teachingState: JSON.stringify({ sessionArtifacts: { endReason: 'completion-candidate' } }),
+      }),
+    ]);
+    mockOpsFindFirst.mockImplementation(async (args: { where?: { action?: string } }) => (
+      args?.where?.action === 'end_only'
+        ? { requestJson: JSON.stringify({ action: 'end_only', endReason: 'task-completed' }) }
+        : { status: 'failed', retryable: true, errorCode: 'FINALIZATION_PROVIDER_TIMEOUT' }
+    ));
+
+    const retried = await retry();
+
+    expect(retried).toBe(1);
+    expect(mockCompleteReviewAfterRetry).not.toHaveBeenCalled();
+  });
+
+  it('复习课重试仍在 processing → 不提前补跑', async () => {
+    mockSessionsFindMany.mockResolvedValue([
+      candidate({
+        mode: 'review',
+        teachingState: JSON.stringify({ sessionArtifacts: { endReason: 'review-completed' } }),
+      }),
+    ]);
+    mockOpsFindFirst.mockImplementation(async (args: { where?: { action?: string } }) => (
+      args?.where?.action === 'end_only'
+        ? { requestJson: JSON.stringify({ action: 'complete_review', endReason: 'review-completed' }) }
+        : { status: 'failed', retryable: true, errorCode: 'FINALIZATION_PROVIDER_TIMEOUT' }
+    ));
+    mockFinalize.mockResolvedValue({ status: 'processing' });
+
+    await retry();
+
+    expect(mockCompleteReviewAfterRetry).not.toHaveBeenCalled();
   });
 });

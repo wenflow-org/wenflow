@@ -722,4 +722,138 @@ describe('用户 MCP 路由', () => {
       error: { code: 'MCP_TOOL_EXECUTION_FAILED', message: 'MCP 工具执行失败' }
     })
   })
+
+  it('MCP_TOOL_NOT_FOUND 安全透传清洗后的 availableTools，不泄露额外字段', async () => {
+    executeSkill.mockRejectedValue(Object.assign(new Error('平台 MCP 配置中不存在工具 ghost:tool'), {
+      code: 'MCP_TOOL_NOT_FOUND',
+      details: {
+        availableTools: [
+          {
+            toolId: 'tavily:tavily_search',
+            serverId: 'tavily',
+            name: 'tavily_search',
+            description: '搜索',
+            inputSchema: { type: 'object', properties: { query: { type: 'string' } } },
+            apiKey: 'secret-token',
+            endpoint: 'https://internal.example/mcp'
+          },
+          { toolId: '   ' },
+          'not-an-object',
+          {
+            toolId: 'tavily:tavily_map',
+            serverId: 'tavily',
+            name: 'tavily_map',
+            description: 'x'.repeat(600),
+            inputSchema: { type: 'object', description: 'y'.repeat(9000) }
+          }
+        ],
+        internalStack: 'db path /var/secret',
+        apiKey: 'leaked'
+      }
+    }))
+    const req: TestRequest = {
+      user: { userId: 'user-1' },
+      params: { id: 'ghost:tool' },
+      body: { params: {} }
+    }
+    const res = createResponse()
+
+    await routes['POST /tools/:id/execute'](req, res)
+
+    expect(res.statusCode).toBe(404)
+    expect(res.body).toEqual({
+      success: false,
+      error: {
+        code: 'MCP_TOOL_NOT_FOUND',
+        message: 'MCP 工具不存在',
+        details: {
+          availableTools: [
+            {
+              toolId: 'tavily:tavily_search',
+              serverId: 'tavily',
+              name: 'tavily_search',
+              description: '搜索',
+              inputSchema: { type: 'object', properties: { query: { type: 'string' } } }
+            },
+            {
+              toolId: 'tavily:tavily_map',
+              serverId: 'tavily',
+              name: 'tavily_map',
+              description: 'x'.repeat(500)
+            }
+          ]
+        }
+      }
+    })
+    const serialized = JSON.stringify(res.body)
+    expect(serialized).not.toContain('secret-token')
+    expect(serialized).not.toContain('internal.example')
+    expect(serialized).not.toContain('internalStack')
+    expect(serialized).not.toContain('db path')
+    expect(serialized).not.toContain('leaked')
+  })
+
+  it('MCP_TOOL_ID_REQUIRED 透传 availableTools 且限制清单长度', async () => {
+    const availableTools = Array.from({ length: 60 }, (_, index) => ({
+      toolId: `tavily:tool_${index}`,
+      serverId: 'tavily',
+      name: `tool_${index}`
+    }))
+    executeSkill.mockRejectedValue(Object.assign(new Error('MCP toolId 不能为空'), {
+      code: 'MCP_TOOL_ID_REQUIRED',
+      details: { availableTools }
+    }))
+    const req: TestRequest = {
+      user: { userId: 'user-1' },
+      params: { id: '   ' },
+      body: { params: {} }
+    }
+    const res = createResponse()
+
+    await routes['POST /tools/:id/execute'](req, res)
+
+    expect(res.statusCode).toBe(400)
+    expect(res.body.error).toEqual(expect.objectContaining({
+      code: 'MCP_TOOL_ID_REQUIRED',
+      message: 'MCP toolId 不能为空'
+    }))
+    const errorBody = res.body.error as { details?: { availableTools: Array<{ toolId: string }> } }
+    expect(errorBody.details).toBeDefined()
+    const tools = errorBody.details!.availableTools
+    expect(tools).toHaveLength(50)
+    expect(tools[0].toolId).toBe('tavily:tool_0')
+    expect(tools[49].toolId).toBe('tavily:tool_49')
+  })
+
+  it('非发现类错误不透传 details，未知错误码也不透传', async () => {
+    const details = { availableTools: [{ toolId: 'tavily:tavily_search' }], upstreamBody: 'secret' }
+    executeSkill.mockRejectedValue(Object.assign(new Error('upstream secret'), {
+      code: 'MCP_UPSTREAM_HTTP_ERROR',
+      details
+    }))
+    const req: TestRequest = {
+      user: { userId: 'user-1' },
+      params: { id: 'search' },
+      body: { params: {} }
+    }
+    const mappedRes = createResponse()
+    await routes['POST /tools/:id/execute'](req, mappedRes)
+    expect(mappedRes.statusCode).toBe(502)
+    expect(mappedRes.body).toEqual({
+      success: false,
+      error: { code: 'MCP_UPSTREAM_HTTP_ERROR', message: 'MCP 上游工具返回错误' }
+    })
+
+    executeSkill.mockRejectedValue(Object.assign(new Error('database path leaked'), {
+      code: 'P2025',
+      details
+    }))
+    const unknownRes = createResponse()
+    await routes['POST /tools/:id/execute'](req, unknownRes)
+    expect(unknownRes.statusCode).toBe(500)
+    expect(unknownRes.body).toEqual({
+      success: false,
+      error: { code: 'MCP_TOOL_EXECUTION_FAILED', message: 'MCP 工具执行失败' }
+    })
+  })
 })

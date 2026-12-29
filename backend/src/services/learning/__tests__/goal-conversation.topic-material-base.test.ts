@@ -410,3 +410,42 @@ describe('startConversation', () => {
     expect(createdData()).not.toHaveProperty('topicPackId');
   });
 });
+
+describe('验课通道：草稿/未开入口包（D1-P1-02）', () => {
+  const DRAFT_PACK = { ...PACK, status: 'draft', entryEnabled: false };
+
+  it('topicPackValidation:true → 草稿包仍写入 topicPackId / topicScope / 包内资料', async () => {
+    conversationRecord = null;
+    mockPackFindUnique.mockResolvedValue(DRAFT_PACK);
+
+    await expect(
+      goalConversationService.startConversation('user-1', '想学二次函数', {
+        topicPackId: 'pack-1',
+        topicPackValidation: true,
+      })
+    ).rejects.toThrow(STOP);
+
+    // 验课必须在开放之前就能绑定专题：归属、边界快照、包资料缺一不可
+    expect(createdData().topicPackId).toBe('pack-1');
+    expect(JSON.parse(createdData().collectedData ?? '{}').topicScope).toMatchObject({
+      id: 'pack-1',
+      slug: 'deployment',
+      title: '部署专题',
+      exclude: ['竞赛题'],
+    });
+    expect(createdIds()).toEqual(['pk-1', 'pk-2']);
+  });
+
+  it('未带 topicPackValidation：草稿包按普通会话处理，不注入归属/边界/资料', async () => {
+    conversationRecord = null;
+    mockPackFindUnique.mockResolvedValue(DRAFT_PACK);
+
+    await expect(
+      goalConversationService.startConversation('user-1', '想学二次函数', { topicPackId: 'pack-1' })
+    ).rejects.toThrow(STOP);
+
+    expect(createdData().topicPackId).toBeUndefined();
+    expect(JSON.parse(createdData().collectedData ?? '{}').topicScope).toBeUndefined();
+    expect(createdData().materialIds).toBeUndefined();
+  });
+});

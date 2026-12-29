@@ -19,6 +19,7 @@ import {
 import { extractSectionWindow } from '../services/materials/material-sections';
 import { getMaterialUsageMap } from '../services/materials/material-usage.service';
 import { isMaterialSemanticEnabled, recallMaterialChunks } from '../services/materials/material-semantic.service';
+import { releaseMaterialParseSlot, tryAcquireMaterialParseSlot } from '../services/materials/parse-gate';
 import { resolveTopicPackMaterialForLearner } from '../services/topic-pack/topic-pack.service';
 import {
   AppError,
@@ -30,13 +31,14 @@ import {
 
 const router = express.Router();
 
+/** 兼容既有导出：解析并发上限的唯一来源是共享解析闸门（用户上传与专题包同一上限）。 */
+export { MAX_CONCURRENT_MATERIAL_PARSES } from '../services/materials/parse-gate';
+
 /**
- * S-6：单进程内同时进行的资料解析上限（单实例部署下即全局上限）。
- * officeparser 是进程内 CPU/内存密集解析（超时已 abort，但 PDF 单页炸弹等仍会占用一段时间）；
- * 不设闸门时并发上传可同时压满事件循环。超过上限直接 429 提示稍后重试，不在进程内排队堆内存。
+ * S-6：资料解析并发上限统一由 `services/materials/parse-gate` 提供，用户上传与专题包
+ * 上传/导入/本地目录/MCP 同步共用同一份闸门（单进程内，单实例部署下即全局上限）。
+ * officeparser 是进程内 CPU/内存密集解析；超过上限直接 429 提示稍后重试，不在进程内排队堆内存。
  */
-export const MAX_CONCURRENT_MATERIAL_PARSES = 2;
-let activeMaterialParses = 0;
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -95,10 +97,10 @@ router.post('/', receiveSingleFile, async (req: Request, res: Response, next: Ne
     if (!file?.buffer) {
       throw new BadRequestError('没有收到文件');
     }
-    if (activeMaterialParses >= MAX_CONCURRENT_MATERIAL_PARSES) {
+    // 与专题包上传/导入/同步共用同一解析闸门：任一入口占满后，用户上传同样直接 429。
+    if (!tryAcquireMaterialParseSlot()) {
       throw new AppError('资料解析任务较多，请稍后重试', { status: 429, code: 'MATERIAL_PARSE_BUSY', expose: true });
     }
-    activeMaterialParses += 1;
     let result;
     try {
       result = await saveUploadedMaterial({
@@ -107,7 +109,7 @@ router.post('/', receiveSingleFile, async (req: Request, res: Response, next: Ne
         buffer: file.buffer,
       });
     } finally {
-      activeMaterialParses = Math.max(0, activeMaterialParses - 1);
+      releaseMaterialParseSlot();
     }
     if (!result.ok) {
       throw new BadRequestError(result.message, { reason: result.reason });

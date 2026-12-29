@@ -41,7 +41,11 @@ import {
   selectDiverseChunks,
   selectStratifiedChunks,
   isMaterialSemanticEnabled,
+  getMaterialSemanticDiagnostics,
+  resetMaterialSemanticDiagnostics,
+  SEMANTIC_TIMEOUT_CODE,
 } from '../material-semantic.service';
+import { logger } from '../../../utils/logger';
 
 const embedMock = embedTexts as jest.Mock;
 const rerankMock = rerankDocuments as jest.Mock;
@@ -80,6 +84,7 @@ const DOC = ['# 健康', '健康身体动作发展。'.repeat(50), '# 科学', '
 
 beforeEach(() => {
   delete process.env.MATERIAL_SEMANTIC_DISABLED;
+  resetMaterialSemanticDiagnostics();
   embedMock.mockReset();
   rerankMock.mockReset();
   listMock.mockReset();
@@ -187,6 +192,37 @@ describe('recallMaterialChunks', () => {
     const hits = await recallMaterialChunks({ userId: 'user_probe', query: '健康', topK: 2, rerank: true });
     expect(hits).toHaveLength(2);
     expect(hits[0].text).toContain('健康');
+  });
+
+  // D5-03：超时不再静默返回 []——必须记 warn + 计数，并 abort 底层嵌入请求
+  it('超时可观测：收敛为 []，记 warn + 计数，并 abort 底层嵌入', async () => {
+    let capturedSignal: AbortSignal | undefined;
+    embedMock.mockImplementation((_request: unknown, options: { signal?: AbortSignal }) => {
+      capturedSignal = options?.signal;
+      return new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+      });
+    });
+    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+    try {
+      const hits = await recallMaterialChunks({ userId: 'user_probe', query: '健康', timeoutMs: 20 });
+      expect(hits).toEqual([]);
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(getMaterialSemanticDiagnostics().timeoutCount).toBe(1);
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('召回超时'),
+        expect.objectContaining({ code: SEMANTIC_TIMEOUT_CODE, timeoutMs: 20 })
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it('底层嵌入始终收到 AbortSignal（正常路径透传）', async () => {
+    await recallMaterialChunks({ userId: 'user_probe', query: '健康' });
+    const embedOptions = embedMock.mock.calls[0][1] as { signal?: AbortSignal };
+    expect(embedOptions?.signal).toBeInstanceOf(AbortSignal);
+    expect(embedOptions?.signal?.aborted).toBe(false);
   });
 });
 

@@ -30,6 +30,7 @@ import { reviewCompletedConsumer, type ReviewApplySummary } from './ReviewComple
 import { resolveActorTypeForUser } from './evidence-provenance';
 import { refreshLearnerViewsAfterReview } from './review-result-cache-refresh';
 import type { DurableDomainEvent } from '../../events/contracts';
+import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
 
 export type RetentionProbeMode = 'observation' | 'intervention';
 export const DEFAULT_RETENTION_PROBE_MODE: RetentionProbeMode = 'observation';
@@ -152,6 +153,8 @@ export interface RetentionProbeDeps {
   judgeShortAnswer?: typeof resolveCheckpointJudgement;
   /** 来源路径是否仍存在；缺省时由 defaultDeps 查库，测试不注入则不启用孤儿过滤。 */
   pathExists?: (pathId: string) => Promise<boolean>;
+  /** 用户是否仍存在（D4-01 删除后兜底）：默认查 users 表；测试可注入替身。 */
+  userExists?: (userId: string) => Promise<boolean>;
   now: () => Date;
 }
 
@@ -342,6 +345,10 @@ const defaultDeps: RetentionProbeDeps = {
     const path = await prisma.learning_paths.findUnique({ where: { id: pathId }, select: { id: true } });
     return !!path;
   },
+  userExists: async (userId) => {
+    const user = await prisma.users.findUnique({ where: { id: userId }, select: { id: true } });
+    return !!user;
+  },
   generateQuestion: async (input) => {
     const definition = auxSkillDefinitionMap['teaching-retention-probe'];
     if (!definition) return null;
@@ -519,6 +526,17 @@ export class RetentionProbeService {
    * best-effort：单条失败只跳过，不影响其它探针与课堂收束。
    */
   async scheduleForSession(input: ScheduleRetentionProbesInput): Promise<ScheduleRetentionProbesResult> {
+    // D4-05：后台任务租约丢失时尽早中止，不再为已失租的执行继续写探针投影。
+    throwIfJobAborted();
+    // D4-01：用户已删除时不再排探针——否则会为已删用户写 learner_projections（无后续清理入口），
+    // 到期后还会触发出题 LLM。删除与在途 outbox 消费存在竞态，这里做消费侧存在性复核。
+    if (this.deps.userExists && !(await this.deps.userExists(input.userId))) {
+      logger.info('[retention-probe] 用户已不存在，跳过探针排期', {
+        userId: input.userId,
+        sessionId: input.sessionId,
+      });
+      return { scheduled: 0, skipped: 0 };
+    }
     const now = input.lessonAt ?? this.deps.now();
     const concepts = selectRetentionProbeConcepts({
       lessonReport: input.lessonReport || null,
@@ -539,6 +557,7 @@ export class RetentionProbeService {
     let scheduled = 0;
     let skipped = 0;
     for (const label of concepts) {
+      throwIfJobAborted();
       const conceptKey = normalizeConceptKey(label);
       const probeId = retentionProbeIdFor(input.sessionId, conceptKey);
       const projectionKey = projectionKeyFor(probeId);
@@ -577,6 +596,7 @@ export class RetentionProbeService {
           createdAt,
           updatedAt: createdAt,
         };
+        throwIfJobAborted();
         await this.deps.createProjection({
           projectionKey,
           userId: input.userId,
@@ -586,6 +606,7 @@ export class RetentionProbeService {
         pendingConcepts.add(conceptKey);
         scheduled += 1;
       } catch (error) {
+        if (isJobAbortedOrError(error)) throw error;
         skipped += 1;
         logger.warn('[retention-probe] 排期失败（跳过该概念）', {
           sessionId: input.sessionId,

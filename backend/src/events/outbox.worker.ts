@@ -12,7 +12,8 @@ type OutboxRow = Awaited<ReturnType<typeof prisma.domain_event_outbox.findMany>>
 /** 兜底轮询区间（架构优化批 #5）：空闲指数退避 1s→30s；入队唤醒/有产出时复位到下限 */
 const POLL_MIN_MS = 1000;
 const POLL_MAX_MS = 30_000;
-const LOCK_TIMEOUT_MS = 5 * 60 * 1000;
+/** processing 锁超时（缺省 5 分钟）：超过该时长未续租的 processing 行可被其它 worker 回收 */
+export const OUTBOX_LOCK_TIMEOUT_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 8;
 
 /**
@@ -58,6 +59,13 @@ export interface DurableOutboxWorkerOptions {
   concurrency?: number;
   /** 是否自行注册入队唤醒（缺省 true；作为从泳道时由主泳道统一转发唤醒） */
   ownsWakeListener?: boolean;
+  /**
+   * processing 锁超时（缺省 {@link OUTBOX_LOCK_TIMEOUT_MS} = 5 分钟）。
+   * 消费者执行期间每 `lockRenewIntervalMs` 续租一次 lockedAt，避免长消费者被二次领取（D4-06）。
+   */
+  lockTimeoutMs?: number;
+  /** processing 锁续租间隔（缺省 lockTimeoutMs / 3）；必须小于 lockTimeoutMs */
+  lockRenewIntervalMs?: number;
 }
 
 export class DurableOutboxWorker {
@@ -72,6 +80,8 @@ export class DurableOutboxWorker {
   private readonly eventTypeFilter: { in: string[] } | { notIn: string[] } | null;
   private readonly concurrency: number;
   private readonly ownsWakeListener: boolean;
+  private readonly lockTimeoutMs: number;
+  private readonly lockRenewIntervalMs: number;
   /** 同一进程内的从泳道：主泳道负责把入队唤醒转发给它，关闭时一并停掉 */
   private readonly secondaries: DurableOutboxWorker[] = [];
 
@@ -97,6 +107,20 @@ export class DurableOutboxWorker {
     }
     this.concurrency = concurrency;
     this.ownsWakeListener = options.ownsWakeListener !== false;
+    const lockTimeoutMs = options.lockTimeoutMs ?? OUTBOX_LOCK_TIMEOUT_MS;
+    if (!Number.isFinite(lockTimeoutMs) || lockTimeoutMs <= 0) {
+      throw new Error(`outbox worker lockTimeoutMs 必须是正数，收到 ${lockTimeoutMs}`);
+    }
+    const lockRenewIntervalMs = options.lockRenewIntervalMs ?? Math.max(1_000, Math.floor(lockTimeoutMs / 3));
+    if (!Number.isFinite(lockRenewIntervalMs) || lockRenewIntervalMs <= 0) {
+      throw new Error(`outbox worker lockRenewIntervalMs 必须是正数，收到 ${lockRenewIntervalMs}`);
+    }
+    if (lockRenewIntervalMs >= lockTimeoutMs) {
+      // 续租间隔不短于锁超时：锁可能在续租前就过期被别的 worker 回收，失去续租意义。
+      throw new Error(`outbox worker lockRenewIntervalMs（${lockRenewIntervalMs}）必须小于 lockTimeoutMs（${lockTimeoutMs}）`);
+    }
+    this.lockTimeoutMs = lockTimeoutMs;
+    this.lockRenewIntervalMs = lockRenewIntervalMs;
     this.eventTypeFilter = options.includeEventTypes
       ? { in: [...options.includeEventTypes] }
       : options.excludeEventTypes
@@ -231,7 +255,7 @@ export class DurableOutboxWorker {
    */
   private async processBatch(): Promise<void> {
     const now = new Date();
-    const staleLock = new Date(now.getTime() - LOCK_TIMEOUT_MS);
+    const staleLock = new Date(now.getTime() - this.lockTimeoutMs);
     this.lastTickProductive = false;
     const records = await prisma.domain_event_outbox.findMany({
       where: {
@@ -326,6 +350,11 @@ export class DurableOutboxWorker {
 
   /** 消费一条已抢到锁的事件，落 published；失败按既有退避/死信策略回写 */
   private async dispatchAndSettle(record: OutboxRow): Promise<void> {
+    // D4-06：processing 锁轻量心跳续租。消费者（如 path:quality-review 的 LLM 评审、
+    // review:completed 连带 snapshot refresh）可能超过锁超时；执行期间按 lockRenewIntervalMs
+    // 延长 lockedAt，避免长消费者被另一 worker 二次领取。进程崩溃/事件循环卡死时定时器不再
+    // 触发，锁仍会按 lockTimeoutMs 正常过期回收。
+    const renewal = this.startLockRenewal(record);
     try {
       await this.registry.dispatch(mapOutboxRecord(record));
       await prisma.domain_event_outbox.updateMany({
@@ -370,7 +399,35 @@ export class DurableOutboxWorker {
       } else {
         logger.warn('持久事件消费失败', { eventId: record.id, eventType: record.eventType, attemptCount, dead });
       }
+    } finally {
+      clearInterval(renewal);
     }
+  }
+
+  /** 为执行中的 processing 行续租 lockedAt；每轮独立 CAS（仍持有锁才续），结算后清除 */
+  private startLockRenewal(record: OutboxRow): NodeJS.Timeout {
+    const renewal = setInterval(() => {
+      void prisma.domain_event_outbox.updateMany({
+        where: { id: record.id, status: 'processing', lockOwner: this.owner },
+        data: { lockedAt: new Date() }
+      }).then((result) => {
+        if (result.count === 0) {
+          logger.warn('[outbox] processing 锁续租被拒绝（锁已被回收或事件已终结）', {
+            eventId: record.id,
+            eventType: record.eventType
+          });
+        }
+      }).catch((error: unknown) => {
+        // 与 worker 主循环一致：续租写库异常不能变成 unhandledRejection。
+        logger.warn('[outbox] processing 锁续租失败（下个周期重试）', {
+          eventId: record.id,
+          eventType: record.eventType,
+          error: error instanceof Error ? error.message : String(error)
+        });
+      });
+    }, this.lockRenewIntervalMs);
+    renewal.unref?.();
+    return renewal;
   }
 }
 
@@ -429,6 +486,9 @@ export async function getDeadOutboxSummary() {
  *
  * #106②：`scheduledAt`（业务排期）刻意不清——排期是业务约束，不由运维重放解除；
  * 且死信只可能产生于「已被拾取过 8 次」的行，其排期早已到点，当前行为不受影响。
+ *
+ * D4-04：死信默认保留 90 天（LOG_RETENTION_DAYS_DEAD_OUTBOX 可调）后由 log-retention 清理；
+ * 保留窗内人工 requeue 出口保持不变。
  */
 export async function requeueDeadOutboxEvents(
   eventType?: string,

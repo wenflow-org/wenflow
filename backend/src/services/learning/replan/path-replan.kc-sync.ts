@@ -29,6 +29,7 @@ import {
   executeKcMapperWithRetry,
   extractExistingKcsFromTemplate,
   mergeKcStageAnnotation,
+  pruneKcAnnotationByRemainingStages,
   type KcAnnotation,
 } from '../generation/kc-annotation';
 import {
@@ -382,8 +383,19 @@ export function buildReplanKcAnnotationPatch(
       }),
     };
   }
-  // 仅在本次真的合并了新 KC 输出时重物化概念图（失败时沿用既有图，不做无意义重写）
-  sync.kcAnnotationForGraph = sync.stageKcAnnotation ? mergedKcAnnotation : null;
+  // D2-05：本阶段重映射后按剩余 byStage（含 legacy）裁剪顶层 conceptKcs/kcGraph，
+  // 清掉只属于被删任务的 KC 节点与边，避免并集只增不减、陈旧的 KC 继续作为 existingKcs 下发。
+  let kcAnnotationPruned = false;
+  if (mergedKcAnnotation) {
+    const pruned = pruneKcAnnotationByRemainingStages(mergedKcAnnotation);
+    if (pruned !== mergedKcAnnotation) {
+      kcAnnotationPruned = true;
+      mergedKcAnnotation = pruned;
+    }
+  }
+  // 本次真的合并了新 KC 输出，或裁剪掉了被删任务的孤儿 KC 时，重物化概念图；
+  // 两者都没有（例如映射失败且 byStage 无可裁剪项）沿用既有图，不做无意义重写。
+  sync.kcAnnotationForGraph = (sync.stageKcAnnotation || kcAnnotationPruned) ? mergedKcAnnotation : null;
 
   return {
     // #168：资料引用 / 迷思预判 sidecar（按新 subtaskId 键控，已清旧键）

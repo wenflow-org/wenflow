@@ -99,6 +99,8 @@ export interface AppliedKeyDrop {
   deletedMisconceptions: Array<Record<string, unknown>>;
   /** 信念投影改写的还原点（整行快照） */
   beliefEdits?: Array<{ projectionKey: string; previousRow: Record<string, unknown> }>;
+  /** 延迟保持探针被置 expired 的还原点（整行快照，D4-02） */
+  retentionProbeEdits?: Array<{ projectionKey: string; previousRow: Record<string, unknown> }>;
   appliedAt: string;
   rolledBackAt?: string | null;
 }

@@ -211,4 +211,66 @@ describe('P0-2：learning-path job handler 失败/重试语义', () => {
 
     expect(mockReviewRefreshInBackground).toHaveBeenCalledWith('user-1', 'lp-1');
   });
+
+  describe('D4-05：handler 消费 BackgroundJobContext.signal', () => {
+    function abortedSignal(): AbortSignal {
+      const controller = new AbortController();
+      controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+      return controller.signal;
+    }
+
+    it('signal 已 aborted → 阶段设计 handler 直接抛 AbortError，不复位围栏/不 enrich/不补刷 review', async () => {
+      const handler = mockHandlers.get('learning.path.stage-enrichment')!;
+
+      await expect(
+        handler(enrichmentPayload(), { ...job('learning.path.stage-enrichment', 2), signal: abortedSignal() })
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      expect(mockResetFence).not.toHaveBeenCalled();
+      expect(mockEnrich).not.toHaveBeenCalled();
+      expect(mockReviewRefreshInBackground).not.toHaveBeenCalled();
+    });
+
+    it('enrich 期间租约丢失（signal abort）→ 不补刷状态评审、AbortError 透传（不包成 NonRetryable）', async () => {
+      const controller = new AbortController();
+      mockEnrich.mockImplementationOnce(async () => {
+        controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+        throw Object.assign(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'), { name: 'AbortError' });
+      });
+      const handler = mockHandlers.get('learning.path.stage-enrichment')!;
+
+      const error = await handler(
+        enrichmentPayload(),
+        { ...job('learning.path.stage-enrichment', 1), signal: controller.signal }
+      ).catch((e: unknown) => e);
+      expect(error).toMatchObject({ name: 'AbortError' });
+      expect(error).not.toBeInstanceOf(NonRetryableBackgroundJobError);
+      expect(mockReviewRefreshInBackground).not.toHaveBeenCalled();
+    });
+
+    it('signal 已 aborted → 下一阶段设计 handler 直接抛 AbortError，不创建 run/不写状态/不 enrich', async () => {
+      mockPathFindUnique.mockResolvedValue({
+        description: '目标',
+        title: '目标',
+        name: '目标',
+        subject: '数学',
+        userId: 'user-1',
+        activeGenerationRunId: 'run-old',
+      });
+      const handler = mockHandlers.get(STAGE_DESIGN_NEXT_JOB_TYPE)!;
+
+      await expect(handler({
+        pathId: 'lp-1',
+        userId: 'user-1',
+        nextMilestoneId: 'ms-2',
+        nextStageNumber: 2,
+        previousStageNumber: 1,
+      }, { ...job(STAGE_DESIGN_NEXT_JOB_TYPE, 1), signal: abortedSignal() })).rejects.toMatchObject({ name: 'AbortError' });
+
+      expect(mockBuildPrevious).not.toHaveBeenCalled();
+      expect(mockCreateRun).not.toHaveBeenCalled();
+      expect(mockUpdateStatus).not.toHaveBeenCalled();
+      expect(mockEnrich).not.toHaveBeenCalled();
+      expect(mockReviewRefreshInBackground).not.toHaveBeenCalled();
+    });
+  });
 });

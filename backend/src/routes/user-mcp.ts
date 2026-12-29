@@ -61,6 +61,100 @@ function readErrorCode(error: unknown): string {
   return typeof code === 'string' ? code : '';
 }
 
+/**
+ * D5-08：执行失败时安全透传可用 MCP 工具清单（仅这两个错误码由 mcp-tool Skill 附带）。
+ * details 来自下层/上游，不能整体透传：只取 availableTools 白名单字段，限制数量与体积，
+ * 并丢弃任意额外字段（防止未来下层错误夹带配置、密钥或内部诊断信息）。
+ */
+const AVAILABLE_TOOLS_ERROR_CODES = new Set(['MCP_TOOL_ID_REQUIRED', 'MCP_TOOL_NOT_FOUND']);
+const MAX_AVAILABLE_TOOLS = 50;
+const MAX_TOOL_TEXT_LENGTH = 200;
+const MAX_TOOL_DESCRIPTION_LENGTH = 500;
+const MAX_INPUT_SCHEMA_CHARS = 8192;
+const MAX_INPUT_SCHEMA_DEPTH = 6;
+
+function readErrorDetails(error: unknown): Record<string, unknown> | null {
+  try {
+    if (!error || typeof error !== 'object') return null;
+    const details = (error as { details?: unknown }).details;
+    return details && typeof details === 'object' && !Array.isArray(details)
+      ? details as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function truncateText(value: string, maxLength: number): string {
+  return value.length > maxLength ? value.slice(0, maxLength) : value;
+}
+
+function sanitizeJsonValue(value: unknown, depth: number, seen: WeakSet<object>): unknown {
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : undefined;
+  if (depth > MAX_INPUT_SCHEMA_DEPTH || !value || typeof value !== 'object') return undefined;
+  if (seen.has(value)) return undefined;
+  seen.add(value);
+  let out: unknown;
+  if (Array.isArray(value)) {
+    out = value.slice(0, 100)
+      .map((item) => sanitizeJsonValue(item, depth + 1, seen))
+      .filter((item) => item !== undefined);
+  } else {
+    const record: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value).slice(0, 100)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      const safeItem = sanitizeJsonValue(item, depth + 1, seen);
+      if (safeItem !== undefined) record[key] = safeItem;
+    }
+    out = record;
+  }
+  seen.delete(value);
+  return out;
+}
+
+function sanitizeInputSchema(value: unknown): unknown {
+  if (value === undefined || value === null) return undefined;
+  const safe = sanitizeJsonValue(value, 0, new WeakSet<object>());
+  if (safe === undefined) return undefined;
+  try {
+    return JSON.stringify(safe).length > MAX_INPUT_SCHEMA_CHARS ? undefined : safe;
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeAvailableTools(value: unknown): Array<Record<string, unknown>> | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const tools: Array<Record<string, unknown>> = [];
+  for (const item of value.slice(0, MAX_AVAILABLE_TOOLS)) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    const toolId = typeof record.toolId === 'string' ? truncateText(record.toolId.trim(), MAX_TOOL_TEXT_LENGTH) : '';
+    if (!toolId) continue;
+    const tool: Record<string, unknown> = { toolId };
+    const serverId = typeof record.serverId === 'string' ? truncateText(record.serverId.trim(), MAX_TOOL_TEXT_LENGTH) : '';
+    const name = typeof record.name === 'string' ? truncateText(record.name.trim(), MAX_TOOL_TEXT_LENGTH) : '';
+    if (serverId) tool.serverId = serverId;
+    if (name) tool.name = name;
+    if (typeof record.description === 'string' && record.description.trim()) {
+      tool.description = truncateText(record.description.trim(), MAX_TOOL_DESCRIPTION_LENGTH);
+    }
+    const inputSchema = sanitizeInputSchema(record.inputSchema);
+    if (inputSchema !== undefined) tool.inputSchema = inputSchema;
+    tools.push(tool);
+  }
+  return tools;
+}
+
+function readSafeErrorDetails(error: unknown, rawCode: string, mapped: boolean): Record<string, unknown> | undefined {
+  if (!mapped || !AVAILABLE_TOOLS_ERROR_CODES.has(rawCode)) return undefined;
+  const details = readErrorDetails(error);
+  if (!details) return undefined;
+  const availableTools = sanitizeAvailableTools(details.availableTools);
+  return availableTools === undefined ? undefined : { availableTools };
+}
+
 function sendUserMcpValidationError(error: unknown, res: express.Response): boolean {
   if (!error || typeof error !== 'object') return false;
   const detail = error as { code?: unknown; status?: number; message?: string; details?: unknown };
@@ -381,11 +475,13 @@ router.post('/tools/:id/execute', validateBody(userMcpToolExecuteBodySchema), as
         : null;
     const code = mapped ? rawCode : 'MCP_TOOL_EXECUTION_FAILED';
     const status = mapped ? mapped.status : 500;
+    const safeDetails = readSafeErrorDetails(error, rawCode, Boolean(mapped));
     res.status(status).json({
       success: false,
       error: {
         code,
         message: mapped ? mapped.message : 'MCP 工具执行失败',
+        ...(safeDetails ? { details: safeDetails } : {}),
       },
     });
   } finally {

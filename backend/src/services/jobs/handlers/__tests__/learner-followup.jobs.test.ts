@@ -15,6 +15,9 @@ const mockDashboardRefresh = jest.fn();
 const mockStateReviewRefresh = jest.fn();
 const mockStoryCompleted = jest.fn();
 const mockConceptConsolidate = jest.fn();
+const mockLessonPrep = jest.fn(async (..._args: unknown[]) => ({ fetched: [], reused: [] }));
+const mockFinalAlignmentReview = jest.fn(async (..._args: unknown[]) => undefined);
+const mockDrainTransferEvidence = jest.fn(async (..._args: unknown[]) => undefined);
 const mockCurrentTeachingSessionId = jest.fn();
 const mockRunWithTeachingSession = jest.fn(
   (_sessionId: string, fn: () => unknown) => fn()
@@ -24,10 +27,14 @@ jest.mock('../../../../utils/logger', () => ({ logger: mockLogger }));
 jest.mock('../../background-job.service', () => ({
   enqueueBackgroundJob: (...args: unknown[]) => mockEnqueue(...args),
 }));
-jest.mock('../../background-job.context', () => ({
-  captureBackgroundJobContext: (...args: unknown[]) => mockCaptureContext(...args),
-  runWithBackgroundJobContext: (_context: unknown, fn: () => Promise<unknown>) => fn(),
-}));
+jest.mock('../../background-job.context', () => {
+  // D4-05：用真实 runWithBackgroundJobContext（ALS）验证 handler 把 signal 挂到 RequestContext。
+  const actual = jest.requireActual('../../background-job.context') as typeof import('../../background-job.context');
+  return {
+    captureBackgroundJobContext: (...args: unknown[]) => mockCaptureContext(...args),
+    runWithBackgroundJobContext: actual.runWithBackgroundJobContext,
+  };
+});
 jest.mock('../../background-job.worker', () => ({
   registerFollowupBackgroundJobHandler: (...args: unknown[]) => mockRegisterFollowup(...args),
 }));
@@ -47,13 +54,16 @@ jest.mock('../../../learner/ConceptConsolidatorService', () => ({
   conceptConsolidatorService: { consolidate: (...args: unknown[]) => mockConceptConsolidate(...args) },
 }));
 jest.mock('../../../ai-teaching/lesson-prep.service', () => ({
-  lessonPrepService: { prepareNextLesson: jest.fn(async () => ({ fetched: [], reused: [] })) },
+  lessonPrepService: { prepareNextLesson: (...args: unknown[]) => mockLessonPrep(...args) },
 }));
 jest.mock('../../../../modules/virtual-lab/services/story-chapter.service', () => ({
   onTeachingSessionCompleted: (...args: unknown[]) => mockStoryCompleted(...args),
 }));
+jest.mock('../../../ai-teaching/transfer-evidence/queue', () => ({
+  drainPendingTransferEvidenceJobs: (...args: unknown[]) => mockDrainTransferEvidence(...args),
+}));
 jest.mock('../../../learning/generation/final-alignment-review', () => ({
-  runFinalAlignmentReviewForPath: jest.fn(async () => undefined),
+  runFinalAlignmentReviewForPath: (...args: unknown[]) => mockFinalAlignmentReview(...args),
 }));
 jest.mock('../../../ai-teaching/teaching-session-context', () => ({
   currentTeachingSessionId: () => mockCurrentTeachingSessionId(),
@@ -86,6 +96,7 @@ import {
 } from '../../followup-tasks';
 import { registerFollowupBackgroundJobHandlers } from '../learner-followup.jobs';
 import { installFollowupJobActions } from '../../../../bootstrap/followup-job-actions';
+import { getRequestContext } from '../../../../core/request-context';
 
 const CONTEXT = {
   jobId: 'job-1',
@@ -111,6 +122,9 @@ beforeEach(() => {
   mockStateReviewRefresh.mockResolvedValue({});
   mockConceptConsolidate.mockResolvedValue(null);
   mockStoryCompleted.mockResolvedValue(undefined);
+  mockLessonPrep.mockResolvedValue({ fetched: [], reused: [] });
+  mockFinalAlignmentReview.mockResolvedValue(undefined);
+  mockDrainTransferEvidence.mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -392,5 +406,135 @@ describe('handlers', () => {
       ])
     );
     expect(registered).toHaveLength(9);
+  });
+});
+
+describe('D4-05：followup handler 消费 BackgroundJobContext.signal', () => {
+  type Handler = (payload: unknown, ctx: typeof CONTEXT & { signal?: AbortSignal }) => Promise<void>;
+
+  function handlerOf(jobType: string): Handler {
+    const handler = mockRegisterFollowup.mock.calls.find((call) => call[0] === jobType)?.[1] as Handler | undefined;
+    expect(handler).toBeTruthy();
+    return handler!;
+  }
+
+  function abortErrorFrom(controller: AbortController): Error {
+    controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+    return Object.assign(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'), { name: 'AbortError' });
+  }
+
+  it('signal 已 aborted → 9 个 handler 全部提前中止（不调用动作/不写库）并抛 AbortError', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const cases: Array<{ jobType: string; payload: Record<string, unknown>; mock: jest.Mock }> = [
+      {
+        jobType: RETENTION_PROBE_SCHEDULE_JOB_TYPE,
+        payload: { userId: 'u1', sessionId: 's1', lessonAt: '2026-12-15T08:00:00.000Z' },
+        mock: mockScheduleForSession,
+      },
+      {
+        jobType: STORY_CHAPTER_JOB_TYPE,
+        payload: { userId: 'u1', learningPathId: 'p1', wrapupReliable: true, sessionId: 's1' },
+        mock: mockStoryCompleted,
+      },
+      {
+        jobType: LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE,
+        payload: { userId: 'u1', pathId: 'p1', taskId: 't1', milestoneId: 'm1', scope: 'teaching' },
+        mock: mockSnapshotRefresh,
+      },
+      {
+        jobType: DASHBOARD_GUIDANCE_REFRESH_JOB_TYPE,
+        payload: { userId: 'u1', trigger: 'lesson-wrapup' },
+        mock: mockDashboardRefresh,
+      },
+      {
+        jobType: PROFILE_STATE_REVIEW_REFRESH_JOB_TYPE,
+        payload: { userId: 'u1', pathId: 'p1' },
+        mock: mockStateReviewRefresh,
+      },
+      {
+        jobType: PROFILE_CONCEPT_CONSOLIDATE_JOB_TYPE,
+        payload: { userId: 'u1' },
+        mock: mockConceptConsolidate,
+      },
+      {
+        jobType: LESSON_PREP_NEXT_LESSON_JOB_TYPE,
+        payload: { userId: 'u1', pathId: 'p1', completedTaskId: 't1' },
+        mock: mockLessonPrep,
+      },
+      {
+        jobType: PATH_FINAL_ALIGNMENT_REVIEW_JOB_TYPE,
+        payload: { pathId: 'p1', userId: 'u1' },
+        mock: mockFinalAlignmentReview,
+      },
+      {
+        jobType: TRANSFER_EVIDENCE_RETRY_JOB_TYPE,
+        payload: { userId: 'u1', pathId: 'p1', sessionId: 's1' },
+        mock: mockDrainTransferEvidence,
+      },
+    ];
+
+    for (const item of cases) {
+      const controller = new AbortController();
+      controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+      await expect(
+        handlerOf(item.jobType)(item.payload, { ...CONTEXT, signal: controller.signal })
+      ).rejects.toMatchObject({ name: 'AbortError' });
+      expect(item.mock).not.toHaveBeenCalled();
+    }
+    expect(mockLogger.warn).not.toHaveBeenCalled();
+  });
+
+  it('handler 把租约 signal 挂到 RequestContext.abortSignal（下游 LLM/learner 服务可透传中止）', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const controller = new AbortController();
+    let seen: AbortSignal | undefined;
+    mockSnapshotRefresh.mockImplementation(async () => {
+      seen = getRequestContext().abortSignal;
+      return {};
+    });
+
+    await handlerOf(LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE)(
+      { userId: 'u1', pathId: 'p1', taskId: 't1', milestoneId: 'm1', scope: 'teaching', context: { userId: 'u1' } },
+      { ...CONTEXT, signal: controller.signal }
+    );
+
+    expect(seen).toBe(controller.signal);
+    expect(mockSnapshotRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('动作执行中租约丢失（signal abort）→ fail-open handler 不吞 AbortError、不记业务 warn', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const controller = new AbortController();
+    mockSnapshotRefresh.mockImplementation(async () => {
+      throw abortErrorFrom(controller);
+    });
+
+    await expect(
+      handlerOf(LEARNER_SNAPSHOT_TASK_COMPLETED_JOB_TYPE)(
+        { userId: 'u1', pathId: 'p1', taskId: 't1', milestoneId: 'm1', scope: 'teaching', context: { userId: 'u1' } },
+        { ...CONTEXT, signal: controller.signal }
+      )
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mockLogger.warn).not.toHaveBeenCalledWith(
+      '[background-jobs] 教学快照刷新失败（fail-open）',
+      expect.anything()
+    );
+  });
+
+  it('动作在租约丢失后仍返回 → handler 返回前再查 signal，抛 AbortError 不当作完成', async () => {
+    await registerFollowupBackgroundJobHandlers();
+    const controller = new AbortController();
+    mockScheduleForSession.mockImplementation(async () => {
+      controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+      return { scheduled: 1, skipped: 0 };
+    });
+
+    await expect(
+      handlerOf(RETENTION_PROBE_SCHEDULE_JOB_TYPE)(
+        { userId: 'u1', sessionId: 's1', lessonAt: '2026-12-15T08:00:00.000Z', context: { userId: 'u1' } },
+        { ...CONTEXT, signal: controller.signal }
+      )
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mockLogger.warn).not.toHaveBeenCalled();
   });
 });

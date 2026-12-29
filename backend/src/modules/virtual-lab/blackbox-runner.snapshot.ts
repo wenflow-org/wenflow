@@ -10,6 +10,9 @@ import type { SkillDefinition } from '../../skills/protocol';
 import { shouldFreezeSimulatorRoute } from './simulator-route-policy';
 import { asErrorLike, type ActorProfileSnapshot, type ExperimentSnapshot, type SimulatorConfig, type SimulatorSkillOutput, type StageResults, type VirtualSessionRow } from './vlab-types';
 import { BLACKBOX_SIMULATOR_RETRY_ATTEMPTS, BLACKBOX_SIMULATOR_RETRY_DELAY_MS, BlackboxRunStateError, TERMINAL_SESSION_STATUSES, isTransientLlMFailure, parseStageResults, type BlackboxRunnerHost } from './blackbox-runner.errors';
+// D1-P2-02：实验快照/降级标记是业务可见时间（进指纹、座舱、审计），走模拟时钟；
+// 租约/命令行时间（blackbox-runner.commands.ts）仍用真墙钟，不在此列。
+import { now as clockNow } from '../../core/clock';
 
 export async function getExperimentSnapshot(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {
     const snapshot = state.experimentSnapshot
@@ -38,7 +41,7 @@ export async function getExperimentSnapshot(runner: BlackboxRunnerHost, session:
 export async function captureCurrentExperimentSnapshot(runner: BlackboxRunnerHost, session: VirtualSessionRow, state: StageResults): Promise<ExperimentSnapshot> {
     const profileRecord = await prisma.virtual_learner_profiles.findUnique({ where: { id: session.virtualProfileId } })
     if (!profileRecord) throw new Error('虚拟学习者画像不存在')
-    const capturedAt = new Date().toISOString()
+    const capturedAt = clockNow().toISOString()
     const actorProfile: ActorProfileSnapshot = {
       profile: safeJsonParse<Record<string, unknown>>(profileRecord.profile, {}),
       learningGoal: profileRecord.learningGoal,
@@ -315,7 +318,7 @@ export async function markSimulatorDegraded(runner: BlackboxRunnerHost, sessionI
       const record = {
         stage,
         retryAttempts: BLACKBOX_SIMULATOR_RETRY_ATTEMPTS,
-        degradedAt: new Date().toISOString(),
+        degradedAt: clockNow().toISOString(),
         error: String(error instanceof Error ? error.message : error).slice(0, 500)
       }
       const history = Array.isArray(state.blackbox?.simulatorDegradedHistory)
@@ -333,4 +336,3 @@ export async function markSimulatorDegraded(runner: BlackboxRunnerHost, sessionI
       // 降级标记失败不影响主流程（原始异常继续上抛）
     }
   }
-

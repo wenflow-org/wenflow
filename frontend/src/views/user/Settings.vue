@@ -343,6 +343,7 @@
               class="uc-field__input mcp-item__toolname"
               placeholder="工具名，如 search"
               :disabled="mcpTestingId === t.id"
+              @input="clearMcpToolHint(t.id)"
             />
             <div class="mcp-item__actions">
               <button type="button" class="uc-btn" :disabled="mcpTestingId === t.id" @click="testMcpTool(t)">
@@ -351,6 +352,7 @@
               <button type="button" class="uc-btn" :disabled="mcpSaving" @click="openMcpEdit(t)">编辑</button>
               <button type="button" class="uc-btn uc-btn--danger" :disabled="mcpSaving" @click="removeMcpTool(t)">删除</button>
             </div>
+            <p v-if="mcpToolHints[t.id]" class="mcp-item__hint" role="status">{{ mcpToolHints[t.id] }}</p>
           </li>
         </ul>
 
@@ -723,6 +725,8 @@ const mcpFormHadKey = ref(false);
 const mcpTestingId = ref('');
 /** 每个 MCP server 的测试工具名（用于拼 serverId:toolName 寻址） */
 const mcpToolName = reactive<Record<string, string>>({});
+/** D5-08：执行失败时展示后端透传的可用工具清单（按工具 ID 记录，重新测试/改工具名时清除） */
+const mcpToolHints = reactive<Record<string, string>>({});
 /* MCP 表单下拉选项（2026-10-27 原生 select → MkSelect 自绘弹层），文案与原 option 逐字一致 */
 const MCP_TRANSPORT_OPTIONS: ReadonlyArray<{ value: 'http' | 'mcp'; label: string }> = [
   { value: 'http', label: 'HTTP 接口' },
@@ -743,6 +747,26 @@ const mcpForm = reactive({
 
 const errorText = (error: any): string =>
   error?.response?.data?.error?.message || error?.response?.data?.error || error?.message || '未知错误';
+
+const clearMcpToolHint = (id: string) => {
+  delete mcpToolHints[id];
+};
+
+/** 兼容 http 客户端归一化后的 error.details 与原始 axios 错误体，只展示 toolId 清单 */
+const readAvailableMcpToolIds = (error: any): string[] => {
+  const raw = error?.details?.availableTools ?? error?.response?.data?.error?.details?.availableTools;
+  if (!Array.isArray(raw)) return [];
+  const ids: string[] = [];
+  for (const item of raw) {
+    const toolId = typeof item === 'string' ? item : item?.toolId;
+    if (typeof toolId !== 'string') continue;
+    const trimmed = toolId.trim();
+    if (!trimmed || ids.includes(trimmed)) continue;
+    ids.push(trimmed);
+    if (ids.length >= 20) break;
+  }
+  return ids;
+};
 
 const loadMcpConfig = async () => {
   mcpLoading.value = true;
@@ -861,13 +885,21 @@ const testMcpTool = async (tool: UserMcpToolConfig) => {
   }
 
   mcpTestingId.value = tool.id;
+  clearMcpToolHint(tool.id);
   try {
     const res = await executeMcpTool(callId, {});
     const data = res.data?.data ?? res.data;
     const preview = typeof data === 'string' ? data.slice(0, 80) : JSON.stringify(data).slice(0, 80);
     toast.success(`调用成功：${preview || '（空返回）'}`);
   } catch (error: any) {
-    toast.error(`调用失败：${errorText(error)}`);
+    const available = readAvailableMcpToolIds(error);
+    if (available.length) {
+      const list = available.join('、');
+      mcpToolHints[tool.id] = `可用工具：${list}`;
+      toast.error(`调用失败：${errorText(error)}；可用工具：${list}`);
+    } else {
+      toast.error(`调用失败：${errorText(error)}`);
+    }
   } finally {
     mcpTestingId.value = '';
   }
@@ -1428,6 +1460,14 @@ const handleDeactivate = async () => {
 .mcp-item__toolname {
   flex: 0 1 180px;
   min-width: 140px;
+}
+
+.mcp-item__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: calc(12px * var(--mk-fs-scale));
+  color: var(--amber-deep, #a15c07);
+  overflow-wrap: anywhere;
 }
 
 .mcp-item__actions {

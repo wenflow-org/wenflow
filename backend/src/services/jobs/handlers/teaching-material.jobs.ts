@@ -11,6 +11,12 @@ import {
 } from '../background-job.worker';
 import { fetchSupplementMaterial } from '../../ai-teaching/teaching-supplement.service';
 import { teachingSessionRepository } from '../../ai-teaching/TeachingSessionRepository';
+import {
+  attachJobAbortSignal,
+  isJobAbortError,
+  isJobSignalAborted,
+  throwIfJobSignalAborted,
+} from './job-abort';
 
 /**
  * 教师补充槽的后台采集任务（Phase 2.4）。
@@ -62,9 +68,14 @@ export const handleTeachingMaterialSupplement: BackgroundJobHandler<
   TeachingMaterialSupplementJobPayload
 > = async (payload, job) => {
   const { sessionId, userId, topic, query, requestedAt } = payload;
+  throwIfJobSignalAborted(job.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(job.signal);
+    throwIfJobSignalAborted(job.signal);
     try {
       const outcome = await fetchSupplementMaterial(userId, topic, query);
+      // 采集（含外部检索/LLM）返回后、写槽位前再确认租约仍有效：租约已丢则不再回写。
+      throwIfJobSignalAborted(job.signal);
       if (outcome.ok && outcome.materialId) {
         // 槽位回写（全量测试报告 #28）：晋升按采集链自己选中的 id 直取，不再依赖
         // 「查询词 × 网页标题」模糊匹配（实测两例全败：CPA 分值查询 →《22年CPA的调分规则来了》）。
@@ -97,6 +108,8 @@ export const handleTeachingMaterialSupplement: BackgroundJobHandler<
         jobId: job.jobId,
       });
     } catch (error) {
+      // D4-05：租约丢失/调用方取消不是业务失败，不按 fail-open 吞掉，交给 worker 记录中止。
+      if (isJobSignalAborted(job.signal) || isJobAbortError(error)) throw error;
       // 采集链设计上永不抛错；这里兜底任何意外，保持 fire-and-forget 的 fail-open 语义。
       logger.warn('[AITeaching] 补充材料后台任务异常（fail-open，不重试）', {
         sessionId,

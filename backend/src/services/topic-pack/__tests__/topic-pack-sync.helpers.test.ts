@@ -62,5 +62,15 @@ describe('topic-pack 同步纯函数', () => {
       expect(docs.length).toBe(1);
       expect(docs[0].markdown.trim()).toBe('# 只有标题');
     });
+
+    it('D5-15：maxDocs 截断，最多产出指定份数', () => {
+      const text = Array.from({ length: 6 }, (_, i) => `# 第${i + 1}章\n\n内容 ${i + 1}`).join('\n');
+      expect(splitMcpDocument('x', text, 3)).toHaveLength(3);
+      expect(splitMcpDocument('x', text, 1)).toHaveLength(1);
+      expect(splitMcpDocument('x', text, 0)).toEqual([]);
+      // 默认上限为单包资料上限，避免大响应切出无界文档
+      const many = Array.from({ length: 150 }, (_, i) => `# 文档${i + 1}\n\n内容`).join('\n');
+      expect(splitMcpDocument('x', many)).toHaveLength(100);
+    });
   });
 });

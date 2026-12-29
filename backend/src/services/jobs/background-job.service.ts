@@ -61,6 +61,13 @@ export interface ClaimBackgroundJobOptions {
 }
 
 export const BACKGROUND_JOB_DEFAULT_LEASE_MS = 60_000;
+/**
+ * 长耗时（LLM/followup）泳道的租约时长：5 分钟（D4-05）。
+ * 主泳道短任务 60s 足够；followup 里单次 LLM/资料采集可能持续数分钟，租约过短会在
+ * 事件循环抖动/DB busy 时被误回收导致重复执行。心跳间隔仍为租约的 1/3，
+ * 且 worker 在心跳确认租约丢失时会 abort handler。
+ */
+export const BACKGROUND_JOB_LONG_RUNNING_LEASE_MS = 5 * 60_000;
 export const BACKGROUND_JOB_DEFAULT_MAX_ATTEMPTS = 5;
 const RETRY_BASE_MS = 5_000;
 const RETRY_MAX_MS = 5 * 60_000;
@@ -317,6 +324,102 @@ export async function cancelBackgroundJob(id: string): Promise<boolean> {
     data: { status: 'cancelled', finishedAt: new Date(), lockedUntil: null },
   });
   return result.count === 1;
+}
+
+/** 按用户删除时取消后台任务所需的最小数据库面（可传入 Prisma 事务 client） */
+export interface BackgroundJobCancelDelegate {
+  background_jobs: {
+    findMany: (args: unknown) => Promise<Array<{ id: string; payloadJson?: string | null }>>;
+    updateMany: (args: unknown) => Promise<{ count: number }>;
+  };
+}
+
+export interface CancelUserBackgroundJobsInput {
+  userId: string;
+  /** 该用户（即将被删）的教学会话 id：匹配 payload.sessionId / teachingSessionId / context.sessionId */
+  sessionIds?: readonly string[];
+  /** 该用户（即将被删）的学习路径 id：匹配 payload.pathId / learningPathId / context.pathId */
+  pathIds?: readonly string[];
+  /** 默认只取消 pending / running；终态行不动 */
+  statuses?: readonly BackgroundJobStatus[];
+  now?: Date;
+}
+
+function payloadString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+/**
+ * 用户删除（虚拟学习者级联 / 硬清理）时取消该用户尚未完成的后台任务。
+ *
+ * `background_jobs` 没有 userId 列（用户归属只落在 payloadJson），FK 级联不会触及，
+ * 因此必须在删除事务内显式扫描并取消：
+ *   - payload.userId / payload.context.userId === 目标用户；
+ *   - payload.sessionId / payload.teachingSessionId / payload.context.sessionId 命中该用户会话；
+ *   - payload.pathId / payload.learningPathId / payload.context.pathId 命中该用户路径。
+ * 命中行统一置 `cancelled`（含 running：同时清掉 lockOwner/lockedUntil，使执行中的 worker
+ * 心跳/complete/fail 的 CAS 落空，且租约回收不会再把它放回 pending）。
+ * 不改 schema、不新增列。
+ */
+export async function cancelBackgroundJobsForUser(
+  delegate: BackgroundJobCancelDelegate,
+  input: CancelUserBackgroundJobsInput,
+): Promise<{ matched: number; cancelled: number }> {
+  const statuses = input.statuses?.length ? [...input.statuses] : (['pending', 'running'] as BackgroundJobStatus[]);
+  const sessionIds = new Set(input.sessionIds ?? []);
+  const pathIds = new Set(input.pathIds ?? []);
+  const rows = await delegate.background_jobs.findMany({
+    where: { status: { in: statuses } },
+    select: { id: true, payloadJson: true },
+  });
+  const matchedIds: string[] = [];
+  for (const row of rows) {
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(row.payloadJson ?? '{}');
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+    const payload = parsed as Record<string, unknown>;
+    const context = payload.context && typeof payload.context === 'object' && !Array.isArray(payload.context)
+      ? payload.context as Record<string, unknown>
+      : {};
+    const userIds = [payloadString(payload.userId), payloadString(context.userId)].filter(Boolean);
+    if (userIds.includes(input.userId)) {
+      matchedIds.push(row.id);
+      continue;
+    }
+    const payloadSessionIds = [
+      payloadString(payload.sessionId),
+      payloadString(payload.teachingSessionId),
+      payloadString(context.sessionId),
+    ].filter(Boolean);
+    if (payloadSessionIds.some((id) => sessionIds.has(id))) {
+      matchedIds.push(row.id);
+      continue;
+    }
+    const payloadPathIds = [
+      payloadString(payload.pathId),
+      payloadString(payload.learningPathId),
+      payloadString(context.pathId),
+    ].filter(Boolean);
+    if (payloadPathIds.some((id) => pathIds.has(id))) {
+      matchedIds.push(row.id);
+    }
+  }
+  if (matchedIds.length === 0) return { matched: 0, cancelled: 0 };
+  const result = await delegate.background_jobs.updateMany({
+    where: { id: { in: matchedIds }, status: { in: statuses } },
+    data: {
+      status: 'cancelled',
+      finishedAt: input.now ?? new Date(),
+      lockedUntil: null,
+      lockOwner: null,
+      lastError: 'USER_DELETED',
+    },
+  });
+  return { matched: matchedIds.length, cancelled: result.count };
 }
 
 export async function getBackgroundJob(id: string) {

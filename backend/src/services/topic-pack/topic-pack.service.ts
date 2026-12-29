@@ -388,6 +388,10 @@ export async function resolveTopicPackMaterialIds(packId: string): Promise<strin
  * 学习者查看引用原文时的跨目录授权解析（2026-12-26）：
  * 专题包资料落在 `topic-<packId>/` 而非 `<userId>/`；仅当专题包已开放，或该学习者已有绑定到
  * 该包的会话记录时，才允许回退读取其专题目录（拒绝未授权读取草稿/私密包）。
+ *
+ * 口令包（accessCodeHash 非空）不能仅凭 `isEntryOpen` 放行（D6-03）：入口开放只表示
+ * 「知道口令的人可以进」，不代表「任何登录用户都能按 materialId 读正文」。口令包必须
+ * 证明该学习者已实际进入过（存在绑定到该包的目标对话），否则知道 materialId 即可绕过口令。
  */
 export async function resolveTopicPackMaterialForLearner(
   userId: string,
@@ -400,7 +404,8 @@ export async function resolveTopicPackMaterialForLearner(
   for (const packId of packIds) {
     const pack = await findTopicPackById(packId);
     if (!pack) continue;
-    if (isEntryOpen(pack)) {
+    // 无口令的开放包：与入口一致，直接放行；口令包只认「已进入过」这一证明。
+    if (isEntryOpen(pack) && !pack.accessCodeHash) {
       return { packId: pack.id, ownerKey: topicOwnerKey(pack.id) };
     }
     if (await hasUserGoalConversationForPack(uid, pack.id)) {

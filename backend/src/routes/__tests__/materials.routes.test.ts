@@ -28,6 +28,12 @@ jest.mock('../../utils/logger', () => ({ logger: { error: jest.fn(), info: jest.
 
 import router from '../materials.routes';
 import { toErrorPayload } from '../../core/app-error';
+import {
+  MAX_CONCURRENT_MATERIAL_PARSES,
+  releaseMaterialParseSlot,
+  resetMaterialParseGateForTests,
+  tryAcquireMaterialParseSlot,
+} from '../../services/materials/parse-gate';
 
 type RouteLayer = {
   route?: {
@@ -70,6 +76,7 @@ function createRequest(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  resetMaterialParseGateForTests();
 });
 
 describe('POST /api/materials', () => {
@@ -127,6 +134,29 @@ describe('POST /api/materials', () => {
     await getRouteHandler('post', '/')(makeReq(), r4, createNext(r4));
     expect(r4.status).not.toHaveBeenCalledWith(429);
     expect(r4.json).toHaveBeenCalledWith({ success: true, data: { id: 'm2', name: 'b.txt' } });
+  });
+
+  it('用户上传与专题包共用同一解析闸门：专题包占满槽位时上传直接 429', async () => {
+    // 模拟专题包上传/导入/同步占满共享闸门（这些入口在 routes/admin/topic-packs.ts 使用同一模块）。
+    for (let i = 0; i < MAX_CONCURRENT_MATERIAL_PARSES; i += 1) {
+      expect(tryAcquireMaterialParseSlot()).toBe(true);
+    }
+    try {
+      const res = createResponse();
+      await getRouteHandler('post', '/')(
+        createRequest({ file: { originalname: 'a.txt', buffer: Buffer.from('x') } }),
+        res,
+        createNext(res)
+      );
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.json).toHaveBeenCalledWith({
+        success: false,
+        error: { message: '资料解析任务较多，请稍后重试', code: 'MATERIAL_PARSE_BUSY', status: 429 },
+      });
+      expect(mockSave).not.toHaveBeenCalled();
+    } finally {
+      for (let i = 0; i < MAX_CONCURRENT_MATERIAL_PARSES; i += 1) releaseMaterialParseSlot();
+    }
   });
 
   it('被拒收 → 400 且带机器可判的 reason', async () => {

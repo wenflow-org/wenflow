@@ -162,8 +162,6 @@ export interface HarnessArgs {
   keep: boolean;
   statePath: string | null;
   resumeSessionId: string | null;
-  /** 建议处置采样臂：keep/later/preview 只留痕，adopt 走真实 replan 并在成功后记执行档 */
-  advisoryResponse: 'keep' | 'later' | 'preview' | 'adopt' | null;
   /**
    * 本 case 是否预期「不生成学习路径」（answer-only / oneoff 直答 / referral 物理边界）。
    * true 时 goal 阶段正常终局（no-path / 学习者离场）按成功处理，不记 goal-not-converged。
@@ -512,7 +510,6 @@ export function parseHarnessArgs(argv: string[], env: Record<string, string | un
     keep: false,
     statePath: null,
     resumeSessionId: null,
-    advisoryResponse: null,
     expectNoPath: false,
     realisticPersona: false,
     stages: [],
@@ -549,14 +546,6 @@ export function parseHarnessArgs(argv: string[], env: Record<string, string | un
           throw new Error('--expect 只能是 path 或 no-path');
         }
         args.expectNoPath = expected === 'no-path';
-        break;
-      }
-      case 'advisory-response': {
-        const action = value.trim().toLowerCase();
-        if (!['keep', 'later', 'preview', 'adopt'].includes(action)) {
-          throw new Error('--advisory-response 只能是 keep/later/preview/adopt');
-        }
-        args.advisoryResponse = action as HarnessArgs['advisoryResponse'];
         break;
       }
       case 'stages': {

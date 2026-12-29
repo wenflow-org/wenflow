@@ -13,7 +13,7 @@ jest.mock('../../config/database', () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-var-requires
-const { findTestAccountUserIds, findRealUserIds, buildRealUserWhere, buildQaUserWhere, findQaAccountIds } = require('../test-account');
+const { findTestAccountUserIds, findRealUserIds, findNonVirtualUserIds, buildRealUserWhere, buildQaUserWhere, findQaAccountIds } = require('../test-account');
 
 describe('isTestAccountUser', () => {
   it('虚拟学习者：id 以 virtual_ 开头', () => {
@@ -243,4 +243,39 @@ describe('业务列表口径默认排除软删账号（2026-12-08 审计）', ()
     const where = await buildListUserWhere(true, { deletedAt: { not: null } });
     expect(where.deletedAt).toEqual({ not: null });
   });
-})
+});
+
+describe('id 清单可按软删过滤（D6-02：总览任务 KPI 与 statBizUserWhere 同源）', () => {
+  const rows = [
+    { id: 'u-real', name: '陈晓', email: 'chenxiao@example.com', isVirtualLearner: false, deletedAt: null },
+    { id: 'u-deleted', name: '已删账号', email: 'deleted@example.com', isVirtualLearner: false, deletedAt: new Date('2026-12-01T00:00:00Z') },
+    { id: 'u-test', name: 'e2e_scope', email: 'e2e_scope@example.com', isVirtualLearner: false, deletedAt: null },
+    { id: 'u-virtual', name: '虚拟', email: 'virtual_1@test.local', isVirtualLearner: true, deletedAt: null },
+  ];
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    usersFindMany.mockImplementation((args: { where?: { deletedAt?: unknown } }) =>
+      Promise.resolve(args?.where?.deletedAt === null ? rows.filter((row) => row.deletedAt === null) : rows)
+    );
+  });
+
+  it('findRealUserIds({ deletedAt: null }) 排除软删账号，同时保留虚拟/测试排除口径', async () => {
+    const ids = await findRealUserIds({ deletedAt: null });
+    expect(ids).toEqual(['u-real']);
+    expect(usersFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { deletedAt: null } }));
+  });
+
+  it('findNonVirtualUserIds({ deletedAt: null }) 排除软删账号，只保留非虚拟账号', async () => {
+    const ids = await findNonVirtualUserIds({ deletedAt: null });
+    expect(ids).toEqual(['u-real', 'u-test']);
+  });
+
+  it('不传 extra 时保持历史行为（不附加 where，运行量口径仍含软删账号）', async () => {
+    const real = await findRealUserIds();
+    expect(real).toEqual(expect.arrayContaining(['u-real', 'u-deleted']));
+    expect(usersFindMany.mock.calls[0][0]).not.toHaveProperty('where');
+    const nonVirtual = await findNonVirtualUserIds();
+    expect(nonVirtual).toEqual(expect.arrayContaining(['u-deleted', 'u-test']));
+  });
+});

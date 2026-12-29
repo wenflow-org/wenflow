@@ -11,6 +11,7 @@ import {
   rankSectionIndexes,
 } from '../material-semantic-order';
 import { buildPromptFriendlyMaterials, STAGE_MATERIAL_LIMITS } from '../material-prompt-projection';
+import { logger } from '../../../utils/logger';
 
 const section = (id: string, title: string, summary = '') => ({ id, title, summary });
 
@@ -60,6 +61,23 @@ describe('buildSectionSemanticOrder', () => {
       embed: async () => { throw new Error('upstream down'); },
     })).toBeNull();
     expect(await buildSectionSemanticOrder({ query: '导数', sections, embed: embedWith([[1, 0], [1, 0]]) })).toBeNull();
+  });
+
+  it('embedding 抛错时记录 warn（D5-03 失败可观测，不再静默）', async () => {
+    const warnSpy = jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+    try {
+      await buildSectionSemanticOrder({
+        query: '导数',
+        sections: [section('s-1', 'A'), section('s-2', 'B')],
+        embed: async () => { throw new Error('upstream down'); },
+      });
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('章节语义排序失败'),
+        expect.objectContaining({ error: 'upstream down' })
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
 

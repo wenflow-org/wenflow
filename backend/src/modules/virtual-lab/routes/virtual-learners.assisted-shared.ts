@@ -255,12 +255,18 @@ export async function runBlackboxDayLearning(
     pathWaitPollMs?: number;
     pathWaitMaxPolls?: number;
   },
-): Promise<{ started: boolean; chunks: number; error?: string }> {
+): Promise<{ started: boolean; chunks: number; error?: string; executedSteps?: number }> {
   const lessons = Math.max(1, Math.min(10, Math.round(input.lessonsPerDay) || 1));
   const maxSteps = Math.max(25, lessons * 25);
   const pathWaitPollMs = input.pathWaitPollMs ?? 2000;
   const pathWaitMaxPolls = input.pathWaitMaxPolls ?? 30;
   const runStartedAt = Date.now();
+
+  // D1-P2-01：提升到 runWithSimulatedClock 之外。中途异常/超时时，已完成的课时数
+  // （completedDelta）与已执行步数（executedSteps）不能随 Promise reject 一起丢掉——
+  // 当天已按 asOf 落库的 goal/教学/任务/记忆/outbox 不会回滚，调用方需要据此决定是否推进时钟。
+  let completedDelta = 0;
+  let executedSteps = 0;
 
   try {
     return await runWithSimulatedClock(input.asOf, async () => {
@@ -269,8 +275,6 @@ export async function runBlackboxDayLearning(
       const initialStageResults = parseJson<StageResults>(initial.stageResults, {});
       const initialControl = (initialStageResults.blackbox?.control || {}) as Record<string, unknown>;
       const initialCompletedTasks = Number(initialControl.completedTasks ?? 0) || 0;
-      let completedDelta = 0;
-      let executedSteps = 0;
       let pathPolls = 0;
       let lastError: string | undefined;
 
@@ -282,9 +286,11 @@ export async function runBlackboxDayLearning(
         }
         if (['completed', 'failed', 'abandoned'].includes(current.status)) {
           if (current.status === 'completed') {
+            // D1-P2-04：started 只由 completedDelta>0 决定；已终局的会话不再产生新课时。
             return {
-              started: executedSteps > 0 || completedDelta > 0,
-              chunks: Math.max(completedDelta, executedSteps > 0 ? 1 : 0),
+              started: completedDelta > 0,
+              chunks: completedDelta,
+              ...(completedDelta > 0 ? {} : { error: '会话已完成，当天未完成任何课程' }),
             };
           }
           lastError = `会话进入终态：${current.status}`;
@@ -330,6 +336,12 @@ export async function runBlackboxDayLearning(
         );
         executedSteps += 1;
 
+        // 平台回执的 taskCompleted 作为 completedTasks 计数缺失时的兜底；
+        // 放在读 after 之前，保证「课时已完成但 after 读库失败」时 catch 仍能带出 completedDelta。
+        const stepResult = command.result as { result?: { control?: { taskCompleted?: boolean } } } | undefined;
+        if (stepResult?.result?.control?.taskCompleted === true && completedDelta === 0) {
+          completedDelta = 1;
+        }
         const after = await findSessionById(sessionId);
         const afterState = parseJson<StageResults>(after?.stageResults, {});
         const afterControl = (afterState.blackbox?.control || {}) as Record<string, unknown>;
@@ -341,27 +353,37 @@ export async function runBlackboxDayLearning(
         }
         if (after && ['completed', 'failed', 'abandoned'].includes(after.status)) {
           if (after.status === 'completed') {
-            return { started: true, chunks: Math.max(1, completedDelta) };
+            return {
+              started: completedDelta > 0,
+              chunks: completedDelta,
+              ...(completedDelta > 0 ? {} : { error: '会话已完成，当天未完成任何课程' }),
+            };
           }
           lastError = `会话进入终态：${after.status}`;
           break;
-        }
-        const stepResult = command.result as { result?: { control?: { taskCompleted?: boolean } } } | undefined;
-        if (stepResult?.result?.control?.taskCompleted === true && completedDelta === 0) {
-          completedDelta = 1;
-          if (completedDelta >= lessons) return { started: true, chunks: completedDelta };
         }
       }
 
       if (completedDelta > 0) {
         return { started: true, chunks: completedDelta };
       }
-      if (executedSteps > 0 && !lastError) {
-        return { started: true, chunks: 1 };
-      }
-      return { started: false, chunks: 0, ...(lastError ? { error: lastError } : { error: '当天未推进任务' }) };
+      // D1-P2-04：executedSteps>0 只说明 goal/path 走了几步，不代表当天上过课。
+      // 未完成任何课时（completedDelta===0）不得返回 started:true，否则会白烧一个模拟日。
+      return {
+        started: false,
+        chunks: 0,
+        error: lastError || (executedSteps > 0 ? '当天未完成任何课程' : '当天未推进任务'),
+      };
     });
   } catch (error) {
-    return { started: false, chunks: 0, error: asErrorLike(error).message };
+    // D1-P2-01：runWithSimulatedClock 内的写入不会因异常回滚。如实返回已完成课时数：
+    // chunks>0 时路由会推进时钟（不再返回 reverted:true 后从旧 dayIndex 重跑同一天），
+    // 避免「模拟日—数据」口径错位与重复计课/记忆双算。
+    return {
+      started: completedDelta > 0,
+      chunks: completedDelta,
+      error: asErrorLike(error).message,
+      executedSteps,
+    };
   }
 }

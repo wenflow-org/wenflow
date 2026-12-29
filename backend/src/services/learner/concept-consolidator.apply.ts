@@ -23,6 +23,7 @@ import {
   minDateOf,
   type TraceRow,
 } from './concept-consolidator.rules';
+import { normalizeConceptKey } from '../memory/concept-key';
 
 
 export type ConsolidationRow = {
@@ -65,6 +66,8 @@ export interface ConsolidationTx {
   deleteMisconceptionRows: (args: Record<string, unknown>) => Promise<unknown>;
   /** scope='beliefs' 的信念投影（payload.beliefs 按概念键分条） */
   findBeliefProjections: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
+  /** scope='retention-probe' 的延迟保持探针投影（payload.conceptKey 随归并迁移/散键过期） */
+  findRetentionProbes: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   writeProjection: (args: Record<string, unknown>) => Promise<unknown>;
   /**
    * beliefs 投影的乐观锁写回（C5）：真实适配器必须用 updateMany where {projectionKey, version}，
@@ -109,6 +112,72 @@ interface ConsolidationApplyHost {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};
+}
+
+const RETENTION_PROBE_SCOPE = 'retention-probe';
+
+type RetentionProbeEdit = { projectionKey: string; previousRow: Record<string, unknown> };
+
+function parseJsonRecord(value: unknown): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(String(value ?? '{}')) as unknown;
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 取该用户 scope='retention-probe' 中 payload.conceptKey 归一键等于给定键的探针行。
+ * 归并/散键清理都要先看这些行：否则 24–72h 后旧键作答会重建已并入 toKey 或被 drop 的
+ * memory_traces，并让 review:result 证据重新分裂成旧键/新键两族（D4-02）。
+ */
+async function findRetentionProbesByConceptKey(
+  tx: ConsolidationTx,
+  userId: string,
+  conceptKey: string,
+): Promise<Array<{ row: ConsolidationRow; payload: Record<string, unknown> }>> {
+  const target = normalizeConceptKey(conceptKey);
+  if (!target) return [];
+  const rows = await tx.findRetentionProbes({ where: { userId, scope: RETENTION_PROBE_SCOPE } });
+  const matched: Array<{ row: ConsolidationRow; payload: Record<string, unknown> }> = [];
+  for (const row of rows) {
+    const payload = parseJsonRecord(row.payload);
+    if (!payload || typeof payload.conceptKey !== 'string') continue;
+    if (normalizeConceptKey(payload.conceptKey) !== target) continue;
+    matched.push({ row, payload });
+  }
+  return matched;
+}
+
+/** 只改写探针 payload（projectionKey/probeId 保留历史值，仅作幂等键），version 递增。 */
+async function writeRetentionProbePayload(
+  tx: ConsolidationTx,
+  userId: string,
+  row: ConsolidationRow,
+  nextPayload: Record<string, unknown>,
+): Promise<void> {
+  const payload = JSON.stringify(nextPayload);
+  await tx.writeProjection({
+    where: { projectionKey: String(row.projectionKey) },
+    create: {
+      id: String(row.id ?? `lrp_${Date.now()}`),
+      projectionKey: String(row.projectionKey),
+      userId: String(row.userId ?? userId),
+      scope: String(row.scope ?? RETENTION_PROBE_SCOPE),
+      pathId: (row.pathId as string | null) ?? null,
+      version: Number(row.version || 1),
+      payload,
+      generatedAt: row.generatedAt ? new Date(row.generatedAt as string | number | Date) : new Date(),
+    },
+    update: { payload, version: { increment: 1 } },
+  });
+}
+
+function toRetentionProbeEdit(row: ConsolidationRow): RetentionProbeEdit {
+  return { projectionKey: String(row.projectionKey), previousRow: { ...row } };
 }
 
 /**
@@ -187,6 +256,7 @@ function consolidationTxFrom(client: unknown): ConsolidationTx {
     updateMisconceptionMany: (args) => db.misconception_ledger.updateMany(args),
     deleteMisconceptionRows: (args) => db.misconception_ledger.deleteMany(args),
     findBeliefProjections: (args) => db.learner_projections.findMany(args),
+    findRetentionProbes: (args) => db.learner_projections.findMany(args),
     writeProjection: (args) => db.learner_projections.upsert(args),
     casWriteProjection: (args) => casWriteProjectionWithDelegate({
       updateMany: (updateArgs) => db.learner_projections.updateMany(updateArgs as unknown as Record<string, unknown>),
@@ -300,6 +370,9 @@ export async function applyKeyMergeImpl(this: unknown,
         const rows = await tx.findTraces({ where: { userId, conceptKey: { in: [fromKey, toKey] } } });
         const fromRow = rows.find((row) => String(row.conceptKey) === fromKey);
         const toRow = rows.find((row) => String(row.conceptKey) === toKey);
+        // D4-02：先取仍指向 fromKey 的延迟保持探针（payload.conceptKey 旧键）——
+        // 归并后旧键作答会复活 memory_traces，因此迁移面必须包含它们（并进幂等闸）。
+        const matchedRetentionProbes = await findRetentionProbesByConceptKey(tx, userId, fromKey);
 
         // ② 重放检测（幂等闸）：同一对已有**仍生效**（未 rolledBackAt）的凭据且 fromKey 行已不在
         //    → 直接返回已执行（忠实重放：合并后 fromKey 行必然已并掉）。
@@ -313,10 +386,12 @@ export async function applyKeyMergeImpl(this: unknown,
         });
         const existingRecord = existing?.payload ? parseMergeRecord(existing.payload as string | null | undefined) : null;
         const credentialLive = !!existingRecord && !existingRecord.rolledBackAt;
-        if (existing && credentialLive && !fromRow) {
+        if (existing && credentialLive && !fromRow && matchedRetentionProbes.length === 0) {
           return { status: 'already_applied' as const, applied: false, mergeId: existingRecord!.mergeId };
         }
-        if (!fromRow && !toRow) return { status: 'no_rows' as const, applied: false };
+        if (!fromRow && !toRow && matchedRetentionProbes.length === 0) {
+          return { status: 'no_rows' as const, applied: false };
+        }
 
         const appliedAt = new Date().toISOString();
         let winnerId = '';
@@ -337,10 +412,11 @@ export async function applyKeyMergeImpl(this: unknown,
           winnerId = String(fromRow.id);
           winnerBefore = { ...fromRow };
           await tx.updateTrace({ where: { id: winnerId }, data: mergedFields });
-        } else {
-          // 仅 toKey 有行：fromKey 行此前已被并掉，无事可迁移（不留凭据）
+        } else if (matchedRetentionProbes.length === 0) {
+          // 仅 toKey 有行：fromKey 行此前已被并掉，且没有旧键探针，无事可迁移（不留凭据）
           return { status: 'from_key_absent' as const, applied: false };
         }
+        // else：仅 toKey 有行、但仍有指向 fromKey 的探针 → 只迁移探针并留凭据（无 trace 改动）。
 
         // ③ 证据改指（learner_evidence 的 review:result: family——唯一含概念键的 evidenceKey 族）：
         //    保留双方、不删任何证据行；同 eventId 已有 toKey 行 → 该行跳过（唯一约束，toKey 行已代表该事件）
@@ -466,6 +542,15 @@ export async function applyKeyMergeImpl(this: unknown,
           });
         }
 
+        // ⑤b 延迟保持探针（D4-02）：payload.conceptKey 旧键 → 新键（projectionKey/probeId 保留历史值作幂等键），
+        // 回滚凭据记录整行快照。不迁移的话，24–72h 后旧键作答会重建已并入 toKey 的 memory_traces，
+        // 并把 review:result 证据重新分裂成旧键/新键两族。
+        const retentionProbeEdits: RetentionProbeEdit[] = [];
+        for (const { row, payload } of matchedRetentionProbes) {
+          retentionProbeEdits.push(toRetentionProbeEdit(row));
+          await writeRetentionProbePayload(tx, userId, row, { ...payload, conceptKey: toKey });
+        }
+
         // ⑥ 按次凭据（防重放闸）+ 审计快照（mode=apply）——与迁移同事务，要么全成要么全不动。
         //    重执行场景（回滚后重 apply / 失配自愈）：凭据行保留（eventId/evidenceKey/id 不变），覆写 payload
         //    （rolledBackAt 随新凭据归零，重新可回滚）。
@@ -482,6 +567,7 @@ export async function applyKeyMergeImpl(this: unknown,
           touchedEvidence,
           misconceptionMerges,
           beliefEdits,
+          retentionProbeEdits,
           userId,
           source: options.source ?? 'apply-engine',
           appliedAt,
@@ -556,7 +642,8 @@ export async function applyKeyMergeImpl(this: unknown,
           const record = committed?.payload ? parseMergeRecord(committed.payload as string | null | undefined) : null;
           if (!record || record.rolledBackAt) return false;
           const rows = await tx.findTraces({ where: { userId, conceptKey: { in: [fromKey, toKey] } } });
-          return !rows.some((row) => String(row.conceptKey) === fromKey);
+          const probes = await findRetentionProbesByConceptKey(tx, userId, fromKey);
+          return !rows.some((row) => String(row.conceptKey) === fromKey) && probes.length === 0;
         });
         if (replayed) return { status: 'already_applied', applied: false, mergeId: eventId };
         const message = error instanceof Error ? error.message : String(error);
@@ -577,7 +664,8 @@ export async function applyKeyMergeImpl(this: unknown,
           const record = committed?.payload ? parseMergeRecord(committed.payload as string | null | undefined) : null;
           if (!record || record.rolledBackAt) return false;
           const rows = await tx.findTraces({ where: { userId, conceptKey: { in: [fromKey, toKey] } } });
-          return !rows.some((row) => String(row.conceptKey) === fromKey);
+          const probes = await findRetentionProbesByConceptKey(tx, userId, fromKey);
+          return !rows.some((row) => String(row.conceptKey) === fromKey) && probes.length === 0;
         });
         if (replayed) return { status: 'already_applied', applied: false, mergeId: eventId };
         const cause = reportUnverifiedUniqueViolation(error, { userId, fromKey, toKey });
@@ -613,6 +701,10 @@ export async function applyKeyDropImpl(this: unknown,
         const appliedAt = new Date().toISOString();
         const traceRows = await tx.findTraces({ where: { userId, conceptKey: key } });
         const misconRows = await tx.findMisconceptionRows({ where: { userId, conceptKey: key } });
+        // D4-02：匹配的 pending 探针若不处理，24–72h 后作答会重建被 drop 的 memory_traces；
+        // 纳入幂等闸与清理面（置 expired，不删行，保留回滚还原点）。
+        const matchedPendingProbes = (await findRetentionProbesByConceptKey(tx, userId, key))
+          .filter(({ payload }) => payload.status === 'pending');
         // 幂等闸：仍生效凭据且行已清空 → 已执行（忠实重放）。两类例外允许重走清理并覆写凭据：
         // a) 凭据已 rolledBackAt（回滚已把行重建，残余真实存在，重新 drop 是正当出口）；
         // b) 凭据仍在但行复现（失配态自愈；忠实重放行必然已清空）。
@@ -622,10 +714,11 @@ export async function applyKeyDropImpl(this: unknown,
         });
         const existingRecord = existing?.payload ? parseMergeRecord(existing.payload as string | null | undefined) : null;
         const credentialLive = !!existingRecord && !existingRecord.rolledBackAt;
-        if (existing && credentialLive && traceRows.length === 0 && misconRows.length === 0) {
+        if (existing && credentialLive && traceRows.length === 0 && misconRows.length === 0
+          && matchedPendingProbes.length === 0) {
           return { status: 'already_applied' as const, applied: false, dropId: eventId };
         }
-        if (traceRows.length === 0 && misconRows.length === 0) {
+        if (traceRows.length === 0 && misconRows.length === 0 && matchedPendingProbes.length === 0) {
           return { status: 'no_rows' as const, applied: false };
         }
 
@@ -668,6 +761,18 @@ export async function applyKeyDropImpl(this: unknown,
           });
         }
 
+        // ⑤b 延迟保持探针（D4-02）：匹配的 pending 探针置 expired（作答入口只认 pending，
+        // 旧键无法再经探针作答复活）；整行快照入凭据以便回滚还原。
+        const retentionProbeEdits: RetentionProbeEdit[] = [];
+        for (const { row, payload } of matchedPendingProbes) {
+          retentionProbeEdits.push(toRetentionProbeEdit(row));
+          await writeRetentionProbePayload(tx, userId, row, {
+            ...payload,
+            status: 'expired',
+            updatedAt: appliedAt,
+          });
+        }
+
         // 凭据兼容 parseMergeRecord（mergeId+canonical+deletedRows）→ 回滚路径与 merge 凭据统一
         const credential = {
           mergeId: eventId,
@@ -681,6 +786,7 @@ export async function applyKeyDropImpl(this: unknown,
           deletedRows: traceRows,
           deletedMisconceptions: misconRows,
           beliefEdits,
+          retentionProbeEdits,
           reason: options.reason ?? '',
           userId,
           appliedAt,
@@ -720,6 +826,7 @@ export async function applyKeyDropImpl(this: unknown,
             deletedRows: traceRows as Array<Record<string, unknown>>,
             deletedMisconceptions: misconRows as Array<Record<string, unknown>>,
             beliefEdits,
+            retentionProbeEdits,
             appliedAt,
             rolledBackAt: null,
           }, ...(audit.appliedDrops ?? [])].slice(0, 100),
@@ -742,7 +849,10 @@ export async function applyKeyDropImpl(this: unknown,
             tx.findTraces({ where: { userId, conceptKey: key } }),
             tx.findMisconceptionRows({ where: { userId, conceptKey: key } }),
           ]);
-          return remainingTraces.length === 0 && remainingMisconceptions.length === 0;
+          const remainingPendingProbes = (await findRetentionProbesByConceptKey(tx, userId, key))
+            .filter(({ payload }) => payload.status === 'pending');
+          return remainingTraces.length === 0 && remainingMisconceptions.length === 0
+            && remainingPendingProbes.length === 0;
         });
         if (replayed) return { status: 'already_applied', applied: false, dropId: eventId };
         const message = error instanceof Error ? error.message : String(error);
@@ -766,7 +876,10 @@ export async function applyKeyDropImpl(this: unknown,
             tx.findTraces({ where: { userId, conceptKey: key } }),
             tx.findMisconceptionRows({ where: { userId, conceptKey: key } }),
           ]);
-          return remainingTraces.length === 0 && remainingMisconceptions.length === 0;
+          const remainingPendingProbes = (await findRetentionProbesByConceptKey(tx, userId, key))
+            .filter(({ payload }) => payload.status === 'pending');
+          return remainingTraces.length === 0 && remainingMisconceptions.length === 0
+            && remainingPendingProbes.length === 0;
         });
         if (replayed) return { status: 'already_applied', applied: false, dropId: eventId };
         const cause = reportUnverifiedUniqueViolation(error, { userId, conceptKey: key });

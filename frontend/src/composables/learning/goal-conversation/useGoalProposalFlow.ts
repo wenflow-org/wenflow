@@ -115,7 +115,9 @@ export function useGoalProposalFlow(
          失败态用同幂等键重放；不重复 confirm、不重复建路径；
        - 下一次确认（停止对账后仍未生成）：沿用保存的 confirmRetryKey，仍不重复建路。 */
     const stoppedNow = stoppedWaiting.value || live.stopped === 'confirm';
-    const retrying = confirmError.value || stoppedNow;
+    // D2-01：非终局的确认回包（并发普通回合抢先/重试仍失配）也会置 confirmError 提示再确认，
+    // 但 live.failed 仍为空——此时不能走 live.retry()（没有失败动作可重放），应按新确认重新提交。
+    const retrying = (confirmError.value || stoppedNow) && (stoppedNow || Boolean(live.failed));
     const retryKey = confirmRetryKey.value || (retrying ? live.getRetryKey() : undefined);
     confirmError.value = false;
     confirmErrorText.value = '';
@@ -181,6 +183,20 @@ export function useGoalProposalFlow(
         proposalReviewRequested.value = true;
         confirmError.value = true;
         confirmErrorText.value = (live.failedMessage || '').trim() || '确认失败，请重试。';
+        return;
+      }
+      // D2-01：确认回包不保证已到终局。并发普通回合抢先/重试仍失配时，服务端返回
+      // internal.core.isCompleted=false 的可重试信封（stage 仍为 proposing/understanding、
+      // learningPath=null）；此时绝不能切 done 面板假报「路径已创建」。回预览并提示再确认一次，
+      // 下一次确认使用新的幂等键重新提交。
+      const completed = live.isCompleted === true || live.stage === 'completed' || Boolean(live.learningPath?.id);
+      if (!completed) {
+        confirmRetryKey.value = undefined;
+        stoppedWaiting.value = false;
+        phase.value = 'preview';
+        proposalReviewRequested.value = true;
+        confirmError.value = true;
+        confirmErrorText.value = '刚才的对话有了新进展，学习路径还没有创建。请再确认一次，我会立即为你生成路径。';
         return;
       }
       // 成功后不再回 preview：路径已创建（骨架可能仍在生成），统一进 done 面板。

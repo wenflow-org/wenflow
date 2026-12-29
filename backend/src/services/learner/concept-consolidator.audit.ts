@@ -33,6 +33,7 @@ import {
   type ProposalTrack,
   type TraceRow,
 } from './concept-consolidator.rules';
+import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
 
 
 type ConsolidationRow = Record<string, unknown>;
@@ -48,6 +49,8 @@ export interface ConsolidationTx {
   deleteMisconceptionRows: (args: Record<string, unknown>) => Promise<unknown>;
   /** scope='beliefs' 的信念投影（payload.beliefs 按概念键分条） */
   findBeliefProjections: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
+  /** scope='retention-probe' 的延迟保持探针投影（payload.conceptKey 随归并迁移/散键过期） */
+  findRetentionProbes: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   writeProjection: (args: Record<string, unknown>) => Promise<unknown>;
   readAudit: (projectionKey: string) => Promise<{ payload: string } | null>;
   writeAudit: (args: Record<string, unknown>) => Promise<unknown>;
@@ -70,6 +73,7 @@ function consolidationTxFrom(client: Prisma.TransactionClient): ConsolidationTx 
     updateMisconceptionMany: (args) => client.misconception_ledger.updateMany(args as Prisma.misconception_ledgerUpdateManyArgs),
     deleteMisconceptionRows: (args) => client.misconception_ledger.deleteMany(args as Prisma.misconception_ledgerDeleteManyArgs),
     findBeliefProjections: (args) => client.learner_projections.findMany(args as Prisma.learner_projectionsFindManyArgs),
+    findRetentionProbes: (args) => client.learner_projections.findMany(args as Prisma.learner_projectionsFindManyArgs),
     writeProjection: (args) => client.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
     readAudit: (projectionKey) => client.learner_projections.findUnique({ where: { projectionKey }, select: { payload: true } }),
     writeAudit: (args) => client.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
@@ -243,10 +247,13 @@ export async function runPreGateImpl(this: unknown,
     userId: string,
     candidates: ConceptCandidate[],
   ): Promise<PreGateResult> {
+  throwIfJobAborted();
   let audit: ConceptConsolidationAudit | null;
   try {
     audit = await auditCtx(this).readAuditForGate(userId);
   } catch (error) {
+    // D4-05：租约丢失/调用方取消不是「审计不可读」，不能降级成跳过本轮。
+    if (isJobAbortedOrError(error)) throw error;
     const cause = degradationCause(error);
     logger.warn('[profile-concept-consolidate] 预闸门：归并审计不可读，本轮跳过（不归并、不调 LLM）', {
       userId, error: cause,
@@ -292,6 +299,8 @@ export async function runPreGateImpl(this: unknown,
           });
           continue;
         }
+        // 每个同形对执行归并（写库事务）前再确认租约仍有效；已失租立即中止剩余归并。
+        throwIfJobAborted();
         const result = await auditCtx(this).applyKeyMerge(userId, variant, winner, { source: autoCanonical ? 'auto-track' : 'pre-gate' });
         if (result.applied) {
           merged += 1;
@@ -412,7 +421,12 @@ export async function rollbackMergeImpl(this: unknown,
         deletedRows: item.deletedRows,
         appliedAt: item.appliedAt,
         rolledBackAt: item.rolledBackAt ?? null,
-        extras: { kind: 'drop', deletedMisconceptions: item.deletedMisconceptions, beliefEdits: item.beliefEdits },
+        extras: {
+          kind: 'drop',
+          deletedMisconceptions: item.deletedMisconceptions,
+          beliefEdits: item.beliefEdits,
+          retentionProbeEdits: item.retentionProbeEdits,
+        },
       }));
     const targets: Array<AppliedConceptMerge & { extras?: Record<string, unknown> }> = [
       ...durableTargets, ...durableDropTargets, ...blobTargets,
@@ -554,7 +568,8 @@ export async function revertMergeImpl(this: unknown, merge: AppliedConceptMerge)
    * - 证据改指还原（evidenceKey/payload 回到 fromKey）；
    * - 误解并入还原（目标行回退到并入前字段 + 被删行重建）；
    * - 散键清理的被删误解行重建；
-   * - 信念投影整行还原（payload 回到改写前）。
+   * - 信念投影整行还原（payload 回到改写前）；
+   * - 延迟保持探针整行还原（归并迁移 conceptKey / 散键置 expired 的还原点，D4-02）。
    * merge 凭据的 memory_traces 部分由 revertMerge 负责，本方法只管扩展面。
    */
 export async function revertKeyMergeExtrasImpl(this: unknown, merge: AppliedConceptMerge & { extras?: Record<string, unknown> }): Promise<void> {
@@ -564,6 +579,7 @@ export async function revertKeyMergeExtrasImpl(this: unknown, merge: AppliedConc
       misconceptionMerges?: Array<{ targetId: string; deletedRow: Record<string, unknown>; previous: Record<string, unknown> }>;
       deletedMisconceptions?: Array<Record<string, unknown>>;
       beliefEdits?: Array<{ projectionKey: string; previousRow: Record<string, unknown> }>;
+      retentionProbeEdits?: Array<{ projectionKey: string; previousRow: Record<string, unknown> }>;
     } | undefined;
     if (!extras) return;
     for (const item of extras.touchedEvidence ?? []) {
@@ -592,6 +608,23 @@ export async function revertKeyMergeExtrasImpl(this: unknown, merge: AppliedConc
           projectionKey: item.projectionKey,
           userId: String(previous.userId ?? ''),
           scope: String(previous.scope ?? 'beliefs'),
+          pathId: previous.pathId ?? null,
+          version: Number(previous.version || 1),
+          payload: String(previous.payload ?? '{}'),
+          generatedAt: previous.generatedAt ? new Date(previous.generatedAt as string | number | Date) : new Date(),
+        },
+        update: { payload: String(previous.payload ?? '{}'), version: { increment: 1 } },
+      });
+    }
+    for (const item of extras.retentionProbeEdits ?? []) {
+      const previous = item.previousRow;
+      await (auditCtx(this).deps.writeProjection ?? defaultDeps.writeProjection!)({
+        where: { projectionKey: item.projectionKey },
+        create: {
+          id: String(previous.id ?? `lrp_rb_${Date.now()}`),
+          projectionKey: item.projectionKey,
+          userId: String(previous.userId ?? ''),
+          scope: String(previous.scope ?? 'retention-probe'),
           pathId: previous.pathId ?? null,
           version: Number(previous.version || 1),
           payload: String(previous.payload ?? '{}'),

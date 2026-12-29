@@ -21,6 +21,8 @@ import { enqueueLessonEnrichmentEvent } from './lesson-enrichment-event';
 import { learnerProfileService } from '../services/learner/LearnerProfileService';
 import { learnerSnapshotRefreshService } from '../services/learner/LearnerSnapshotRefreshService';
 import { runSideEffectHooks, type SideEffectHook } from '../core/lifecycle-hooks';
+import prisma from '../config/database';
+import { logger } from '../utils/logger';
 import type { DurableDomainEvent, DurableEventType } from './contracts';
 
 /**
@@ -126,5 +128,18 @@ export const PROFILE_EVENT_HOOKS: readonly ProfileEventHook[] = [
 ];
 
 export async function handleLearnerEvent(event: DurableDomainEvent): Promise<void> {
+  // D4-01：用户删除与在途 outbox 消费存在竞态——消费侧入口先复核用户仍存在，
+  // 已删用户的事件直接早退（不写证据投影/快照/课后增强事件）。
+  if (event.userId) {
+    const user = await prisma.users.findUnique({ where: { id: event.userId }, select: { id: true } });
+    if (!user) {
+      logger.info('[learner-event-consumer] 用户已不存在，跳过事件消费', {
+        userId: event.userId,
+        eventId: event.id,
+        type: event.type,
+      });
+      return;
+    }
+  }
   await runSideEffectHooks(PROFILE_EVENT_HOOKS, event);
 }

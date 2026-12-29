@@ -716,15 +716,25 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
               patched,
               elapsedMs: Date.now() - designStartedAt,
             });
-            try {
-              streamReq.onStream?.({
-                type: 'board',
-                board: studentVisibleBoard(nextBoard),
-                sessionId: session.id,
-                taskId: taskIdStr,
+            if (patched) {
+              try {
+                streamReq.onStream?.({
+                  type: 'board',
+                  board: studentVisibleBoard(nextBoard),
+                  sessionId: session.id,
+                  taskId: taskIdStr,
+                });
+              } catch {
+                // 客户端已断开时忽略推送错误，DB 已持久化
+              }
+            } else {
+              // D3-05：会话已终态（或板版本落后/任务不匹配）时未落库，不得再把板书推到已结束 SSE。
+              logger.info('[AITeaching] 异步白板未写入（会话已终态或板版本落后），跳过 event: board 推送', {
+                sessionId,
+                taskId: session.taskId,
+                revision: nextBoard.revision,
+                elapsedMs: Date.now() - designStartedAt,
               });
-            } catch {
-              // 客户端已断开时忽略推送错误，DB 已持久化
             }
           } else {
             logger.info('[AITeaching] 异步生成式白板未产出（fail-open）', {

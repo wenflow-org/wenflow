@@ -280,10 +280,10 @@ describe('parseHarnessArgs', () => {
     expect(args.adminPassword).toBeNull();
   });
 
-  it('--advisory-response 只接受四种处置臂', () => {
-    expect(parseHarnessArgs(['--advisory-response=adopt'], {}).advisoryResponse).toBe('adopt');
-    expect(parseHarnessArgs([], {}).advisoryResponse).toBeNull();
-    expect(() => parseHarnessArgs(['--advisory-response=confirm'], {})).toThrow(/advisory-response/);
+  it('--advisory-response 已随 D1-P2-03 退役：按未知参数拒绝', () => {
+    expect(() => parseHarnessArgs(['--advisory-response=adopt'], {})).toThrow(/未知参数/);
+    expect(() => parseHarnessArgs(['--advisory-response'], {})).toThrow(/未知参数/);
+    expect('advisoryResponse' in parseHarnessArgs([], {})).toBe(false);
   });
 
   it('--expect 区分预期排课/不排课；--realistic-persona 开关生效', () => {

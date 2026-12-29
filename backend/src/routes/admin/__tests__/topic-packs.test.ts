@@ -19,6 +19,8 @@ const mockSetCode = jest.fn();
 const mockMaterials = jest.fn();
 const mockIsAdmin = jest.fn();
 const mockSyncUpload = jest.fn();
+const mockSyncLocal = jest.fn();
+const mockSyncMcp = jest.fn();
 
 jest.mock('../../../services/admin/admin-access.service', () => ({
   checkIsAdmin: (...args: unknown[]) => mockIsAdmin(...args),
@@ -51,8 +53,8 @@ jest.mock('../../../services/topic-pack/topic-pack-sync.service', () => ({
   detachPackMaterial: jest.fn(),
   reorderPackMaterials: jest.fn(),
   syncFromUpload: (...args: unknown[]) => mockSyncUpload(...args),
-  syncFromLocalDir: jest.fn(),
-  syncFromMcp: jest.fn(),
+  syncFromLocalDir: (...args: unknown[]) => mockSyncLocal(...args),
+  syncFromMcp: (...args: unknown[]) => mockSyncMcp(...args),
 }));
 
 const mockStartValidation = jest.fn();
@@ -89,6 +91,12 @@ import router, { topicPackUploadErrorMessage } from '../topic-packs';
 import { TopicPackError } from '../../../services/topic-pack/topic-pack.service';
 import { TOPIC_PACK_IMPORT_BODY_LIMIT, isTopicPackImportRequest } from '../../../services/topic-pack/topic-pack.contract';
 import { toErrorPayload } from '../../../core/app-error';
+import {
+  MAX_CONCURRENT_MATERIAL_PARSES,
+  getActiveMaterialParseCount,
+  resetMaterialParseGateForTests,
+  tryAcquireMaterialParseSlot,
+} from '../../../services/materials/parse-gate';
 
 type RouteHandler = (req: unknown, res: unknown, next?: unknown) => unknown;
 interface RouteLayer {
@@ -407,5 +415,94 @@ describe('专题资料上传的 multer 错误映射', () => {
   it('upload 路由在 handler 前挂了 multer 错误映射中间件', () => {
     const stack = getRouteStack(router as unknown as RouterLike, '/:id/materials/upload', 'post');
     expect(stack.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe('专题包解析并发闸门（D5-10）', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    resetMaterialParseGateForTests();
+    mockIsAdmin.mockResolvedValue(true);
+  });
+
+  afterEach(() => {
+    resetMaterialParseGateForTests();
+  });
+
+  function occupyAllSlots(): void {
+    for (let i = 0; i < MAX_CONCURRENT_MATERIAL_PARSES; i += 1) {
+      expect(tryAcquireMaterialParseSlot()).toBe(true);
+    }
+  }
+
+  it('上传在槽位占满时返回 429，不进入 service，也不占新槽位', async () => {
+    occupyAllSlots();
+    const handler = getRouteHandler(router as unknown as RouterLike, '/:id/materials/upload', 'post');
+    const next = createNext();
+    const res = createResponse();
+    await handler(
+      createRequest({
+        params: { id: 'p1' },
+        files: [{ originalname: 'a.md', buffer: Buffer.from('# a') }],
+      }),
+      res,
+      next
+    );
+    const payload = errorResponse(next);
+    expect(payload.status).toBe(429);
+    expect(payload.body.error).toMatchObject({ code: 'MATERIAL_PARSE_BUSY', status: 429 });
+    expect(mockSyncUpload).not.toHaveBeenCalled();
+    expect(res.json).not.toHaveBeenCalled();
+    expect(getActiveMaterialParseCount()).toBe(MAX_CONCURRENT_MATERIAL_PARSES);
+  });
+
+  it('本地目录 / MCP / 导入同步共用同一闸门：槽位占满时一律 429', async () => {
+    occupyAllSlots();
+    const cases: Array<[string, string, Record<string, unknown>, jest.Mock]> = [
+      ['post', '/:id/materials/sync-local', { params: { id: 'p1' }, body: { path: 'kb' } }, mockSyncLocal],
+      ['post', '/:id/materials/sync-mcp', { params: { id: 'p1' }, body: { toolId: 'kb:search' } }, mockSyncMcp],
+      ['post', '/import', { body: { format: 'topic-pack' } }, mockImport],
+    ];
+    for (const [method, path, request, service] of cases) {
+      const handler = getRouteHandler(router as unknown as RouterLike, path, method);
+      const next = createNext();
+      const res = createResponse();
+      await handler(createRequest(request), res, next);
+      const payload = errorResponse(next);
+      expect([path, payload.status]).toEqual([path, 429]);
+      expect(payload.body.error).toMatchObject({ code: 'MATERIAL_PARSE_BUSY' });
+      expect(service).not.toHaveBeenCalled();
+      expect(res.json).not.toHaveBeenCalled();
+    }
+  });
+
+  it('上传完成（含 service 抛错）后释放槽位，后续请求可继续', async () => {
+    mockSyncUpload.mockResolvedValueOnce({ added: [], updated: [], removed: [], failed: [] });
+    const handler = getRouteHandler(router as unknown as RouterLike, '/:id/materials/upload', 'post');
+    const res = createResponse();
+    await handler(
+      createRequest({
+        params: { id: 'p1' },
+        files: [{ originalname: 'a.md', buffer: Buffer.from('# a') }],
+      }),
+      res,
+      createNext()
+    );
+    expect(mockSyncUpload).toHaveBeenCalledTimes(1);
+    expect(res.json).toHaveBeenCalledWith({ success: true, data: expect.objectContaining({ added: [] }) });
+    expect(getActiveMaterialParseCount()).toBe(0);
+
+    mockSyncUpload.mockRejectedValueOnce(new Error('boom'));
+    const next = createNext();
+    await handler(
+      createRequest({
+        params: { id: 'p1' },
+        files: [{ originalname: 'a.md', buffer: Buffer.from('# a') }],
+      }),
+      createResponse(),
+      next
+    );
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(getActiveMaterialParseCount()).toBe(0);
   });
 });

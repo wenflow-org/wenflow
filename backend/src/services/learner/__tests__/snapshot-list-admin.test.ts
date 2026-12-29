@@ -33,6 +33,8 @@ jest.mock('../../../config/database', () => ({
           ? Promise.resolve(mockTestAccountRows)
           : usersFindMany(args),
       count: (...args: unknown[]) => usersCount(...args),
+      // D4-01：快照刷新前复核用户仍存在
+      findUnique: jest.fn().mockResolvedValue({ id: 'u1' }),
     },
     learning_paths: {
       findMany: (...args: unknown[]) => learningPathsFindMany(...args),

@@ -34,6 +34,16 @@ export interface WarmupReviewItem {
   rating: ReturnType<typeof mapReviewStatusToRating>['rating'];
 }
 
+export interface CollectWarmupReviewOptions {
+  /**
+   * 是否把「问过但无 outcome、且学员之后有发言」推断为 not-recalled/again（默认 true）。
+   * D3-06（2026-12-29）：超时兜底传 false——兜底只回写已有明确 outcome 的温故点，
+   * 避免把「超时离开、后面没来得及答」误判成 again，并用旧评分占住
+   * (sessionId, evidenceKey) 去重键，导致恢复后真正答出的新结果被消费端丢弃。
+   */
+  includeInferredNotRecalled?: boolean;
+}
+
 /** 温故点在会话里的持久化子集（ReviewPlanItem 的收束侧视图） */
 interface PersistedWarmupItem {
   conceptKey?: string;
@@ -53,7 +63,9 @@ interface PersistedWarmupItem {
 export function collectWarmupReviewItems(
   items: PersistedWarmupItem[] | null | undefined,
   hasLearnerTurnAfter: (iso: string) => boolean,
+  options: CollectWarmupReviewOptions = {},
 ): WarmupReviewItem[] {
+  const includeInferredNotRecalled = options.includeInferredNotRecalled !== false;
   const result: WarmupReviewItem[] = [];
   for (const item of items || []) {
     const conceptKey = String(item?.conceptKey || '').trim();
@@ -68,7 +80,7 @@ export function collectWarmupReviewItems(
       continue;
     }
 
-    if (item?.askedAt && hasLearnerTurnAfter(String(item.askedAt))) {
+    if (includeInferredNotRecalled && item?.askedAt && hasLearnerTurnAfter(String(item.askedAt))) {
       // 'not-recalled' 不是看板状态，只是回写口径：映射器对未知状态回落为 again
       const { rating, masteryScore } = mapReviewStatusToRating('not-recalled', 0);
       result.push({ conceptKey, label, status: 'not-recalled', progress: 0, masteryScore, rating });
@@ -137,13 +149,16 @@ export async function enqueueReviewCompletedEvent(
  * 由**所有**课堂收束路径调用（正常 end_only / complete_task，以及 18 号报告 N10 修好的**超时兜底**）——
  * 否则课上作答后直接超时/放弃，结果永不落地。
  */
-export async function applyWarmupExtractionForSession(session: TeachingSessionRecord): Promise<void> {
+export async function applyWarmupExtractionForSession(
+  session: TeachingSessionRecord,
+  options: CollectWarmupReviewOptions = {},
+): Promise<void> {
   try {
     const teachingState = session.teachingState as Record<string, unknown> | null | undefined;
     const sessionArtifacts = teachingState?.sessionArtifacts as Record<string, unknown> | undefined;
     const plan = sessionArtifacts?.memoryWarmup as { items?: unknown } | undefined;
     const items = Array.isArray(plan?.items) ? (plan.items as PersistedWarmupItem[]) : [];
-    const payload = collectWarmupReviewItems(items, (iso) => hasLearnerTurnAfter(session, iso));
+    const payload = collectWarmupReviewItems(items, (iso) => hasLearnerTurnAfter(session, iso), options);
     if (payload.length === 0) return;
     await enqueueReviewCompletedEvent(session, payload);
     logger.info('[warmup-writeback] 课内温故结果已回写记忆引擎', {

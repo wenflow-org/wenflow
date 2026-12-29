@@ -41,6 +41,7 @@ import {
   type TeachingLearningStateCommit,
   type TeachingFinalizationClaim,
   parseJsonSafe,
+  mergeFinalizationTeachingState,
   mapRecordHydrated,
 } from './teaching-session-repository.types';
 
@@ -575,6 +576,18 @@ export async function completeWithEventImpl(
         await tx.learning_metrics.create({ data: metricCommit.data as unknown as Parameters<typeof tx.learning_metrics.create>[0]['data'] });
       }
 
+      // D3-01：收束窗口（wrapup LLM 数十秒~数分钟）内异步板书/补充材料回写可能已写进当前行。
+      // 事务内重读当前 teachingState，与 claim 快照合并后再写回——不再用旧快照整包覆盖，
+      // 保留 sessionArtifacts.board / supplement.materialId / boardHistory 等异步写字段。
+      const currentStateRow = await tx.teaching_sessions.findUnique({
+        where: { id: sessionId },
+        select: { teachingState: true },
+      });
+      const mergedTeachingState = mergeFinalizationTeachingState(
+        payload.teachingState,
+        parseJsonSafe<Record<string, unknown> | null>(currentStateRow?.teachingState ?? null, null),
+      );
+
       const completed = await tx.teaching_sessions.updateMany({
         where: {
           id: sessionId,
@@ -591,7 +604,7 @@ export async function completeWithEventImpl(
           // 老会话回退仍读列（teaching-storage-reclaim.ts 只清「有侧表行」的完结会话）。
           knowledgeState: JSON.stringify(payload.knowledgeState),
           teachingState: JSON.stringify(updateSessionFinalizationState(
-            payload.teachingState,
+            mergedTeachingState,
             'end_only',
             idempotencyKey,
             'sessionClosure',

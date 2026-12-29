@@ -304,6 +304,60 @@ export function mergeSupplementMaterialId(
   return true;
 }
 
+/**
+ * 收束落库的 teachingState 合并（D3-01，2026-12-29）。
+ *
+ * 背景：`completeWithEventImpl` 旧实现直接写回 endSession 在 claim 时拿到的快照，
+ * 而收束窗口（wrapup LLM 数十秒~数分钟）内异步板书 `patchSessionBoard`、补充材料
+ * `patchSessionSupplementMaterial` 可能已把 `sessionArtifacts.board` /
+ * `supplement.materialId` / `boardHistory` 写进当前行——快照整包覆盖会静默丢掉这些回写。
+ *
+ * 这里在事务内以「当前行」为底、叠加本次收束要写的字段（claim 快照 + 终评指标 +
+ * 新 endReason），并把当前行里的异步写字段抢救回本次写出的 sessionArtifacts。
+ * 只覆盖本轮拥有的键，其余保持当前行；结束态清理（pendingCheckpoint）合并后重新执行。
+ */
+export function mergeFinalizationTeachingState(
+  outgoing: Record<string, unknown> | null | undefined,
+  current: Record<string, unknown> | null | undefined
+): Record<string, unknown> {
+  const out = outgoing && typeof outgoing === 'object' && !Array.isArray(outgoing) ? outgoing : {};
+  const cur = current && typeof current === 'object' && !Array.isArray(current) ? current : {};
+  const asArtifacts = (value: unknown): Record<string, unknown> => (
+    value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  );
+  const outArtifacts = asArtifacts(out.sessionArtifacts);
+  const curArtifacts = asArtifacts(cur.sessionArtifacts);
+  const mergedArtifacts: Record<string, unknown> = { ...curArtifacts, ...outArtifacts };
+
+  // 板书：异步 patchSessionBoard 只会写更高 revision；当前行更新（revision 更大）时保留当前行。
+  const curBoard = asArtifacts(curArtifacts.board);
+  const outBoard = asArtifacts(outArtifacts.board);
+  if (Object.keys(curBoard).length > 0) {
+    const curRevision = typeof curBoard.revision === 'number' ? curBoard.revision : null;
+    const outRevision = typeof outBoard.revision === 'number' ? outBoard.revision : null;
+    if (outRevision === null || (curRevision !== null && curRevision >= outRevision)) {
+      mergedArtifacts.board = curArtifacts.board;
+    }
+  }
+  // 板书 revision 历史：当前行更长（收束窗口内被追加）时保留当前行。
+  if (
+    Array.isArray(curArtifacts.boardHistory)
+    && (!Array.isArray(outArtifacts.boardHistory)
+      || curArtifacts.boardHistory.length >= (outArtifacts.boardHistory as unknown[]).length)
+  ) {
+    mergedArtifacts.boardHistory = curArtifacts.boardHistory;
+  }
+  // 结束态清理（与 mergeFinalTeachingState 同口径）：以当前行为底时需重新清掉旧 pending。
+  delete mergedArtifacts.pendingCheckpoint;
+
+  const merged: Record<string, unknown> = { ...cur, ...out, sessionArtifacts: mergedArtifacts };
+  // 补充材料 materialId：同一笔 requested 槽位、当前行已回写 → 抢救进本次提交。
+  mergeSupplementMaterialId(merged, cur);
+  delete merged.pendingCheckpoint;
+  delete merged.lastCheckpointTurn;
+  return merged;
+}
+
 type TeachingSessionRow = {
   id: string;
   userId: string;

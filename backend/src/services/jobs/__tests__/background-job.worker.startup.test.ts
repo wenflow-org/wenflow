@@ -12,6 +12,7 @@ const mockRecoverExpiredLeases = jest.fn();
 
 jest.mock('../background-job.service', () => ({
   BACKGROUND_JOB_DEFAULT_LEASE_MS: 60_000,
+  BACKGROUND_JOB_LONG_RUNNING_LEASE_MS: 5 * 60_000,
   NonRetryableBackgroundJobError: class NonRetryableBackgroundJobError extends Error {},
   claimNextBackgroundJob: (...args: unknown[]) => mockClaimNextBackgroundJob(...args),
   completeBackgroundJob: jest.fn(),
@@ -136,5 +137,10 @@ describe('P1-9 运行期开关与 handler 注册一致性', () => {
     const source = fs.readFileSync(WORKER_SOURCE, 'utf8');
     expect(source).toContain('includeJobTypes: () => resolveFollowupJobTypes()');
     expect(source).toContain('filterJobTypesByRegisteredHandlers: true');
+  });
+
+  it('D4-05：followup 长任务泳道使用 5 分钟租约（心跳仍为 1/3）', () => {
+    const source = fs.readFileSync(WORKER_SOURCE, 'utf8');
+    expect(source).toContain('leaseMs: BACKGROUND_JOB_LONG_RUNNING_LEASE_MS');
   });
 });

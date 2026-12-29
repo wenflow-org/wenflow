@@ -181,6 +181,90 @@ describe('startTopicPackValidation 编排', () => {
     }));
   });
 
+  it('D1-P1-03：单会话成本按四路归属归集（虚拟会话 / goal / 课堂 / path 元数据），只计 api-gateway 行', async () => {
+    mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
+    mockPrisma.virtual_sessions.findUnique.mockResolvedValue({
+      stageResults: JSON.stringify({
+        blackbox: { publicTrace: [] },
+        teaching: {
+          teachingSessionId: 't-1',
+          teachingSessionHistory: [{ teachingSessionId: 't-old' }],
+        },
+      }),
+      goalConversationId: 'gc-1',
+      learningPathId: 'path-1',
+      userId: 'u-p1',
+      createdAt: new Date('2026-12-01T00:00:00Z'),
+    });
+    mockBlackboxRunner.autoStep.mockResolvedValue({
+      result: {
+        observation: { stage: 'path', availableActions: ['start_learning'] },
+        control: { conversationId: 'gc-1', learningPathId: 'path-1' },
+      },
+    });
+    mockPrisma.learning_paths.findUnique.mockResolvedValue({
+      title: '二次函数', name: null, aiPromptTemplate: JSON.stringify({}),
+      milestones: [{ title: '认识图像', description: '描点', subtasks: [{ title: '画图', description: '' }] }],
+    });
+    mockPrisma.agent_call_logs.findMany.mockImplementation(async (args: {
+      where?: { sessionId?: { in?: string[] }; metadata?: { contains?: string } };
+    }) => {
+      if (args?.where?.sessionId?.in) {
+        // 四路中的前三路：模拟器自身（sess-1）、goal 对话（gc-1）、两节课堂（t-1 / t-old）
+        return [
+          { model: 'deepseek-v4.1-flash', promptTokens: 10, completionTokens: 1 },
+          { model: 'deepseek-v4.1-flash', promptTokens: 20, completionTokens: 2 },
+          { model: 'deepseek-v4.1-flash', promptTokens: 30, completionTokens: 3 },
+          { model: 'deepseek-v4.1-flash', promptTokens: 40, completionTokens: 4 },
+        ];
+      }
+      if (args?.where?.metadata?.contains) {
+        // 第四路：path 归属只认 metadata.pathId 精确匹配
+        return [
+          { model: 'deepseek-v4.1-flash', promptTokens: 50, completionTokens: 5, metadata: JSON.stringify({ pathId: 'path-1' }) },
+          { model: 'deepseek-v4.1-flash', promptTokens: 999, completionTokens: 99, metadata: JSON.stringify({ pathId: 'path-other' }) },
+          { model: 'deepseek-v4.1-flash', promptTokens: 999, completionTokens: 99, metadata: 'not-json' },
+        ];
+      }
+      return [];
+    });
+
+    await startTopicPackValidation('pack-1', 'admin-1', { profileIds: ['p1'], count: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const update = mockPrisma.topic_pack_validation_runs.update.mock.calls.at(-1)?.[0] as {
+      data: { resultsJson: string; summaryJson: string };
+    };
+    const results = JSON.parse(update.data.resultsJson) as Array<{
+      promptTokens: number; completionTokens: number; usd: number | null;
+    }>;
+    const summary = JSON.parse(update.data.summaryJson) as {
+      totalPromptTokens: number; totalCompletionTokens: number; totalUsd: number | null;
+    };
+    // 直接归属 10+20+30+40=100；path 归属只认 path-1 的 50；合计 150 / 15
+    expect(results[0].promptTokens).toBe(150);
+    expect(results[0].completionTokens).toBe(15);
+    // deepseek-v4.1-flash 已定价：input 0.3 / output 1.2 USD per 1M tokens
+    expect(results[0].usd).toBeCloseTo(150 * 0.3 / 1e6 + 15 * 1.2 / 1e6, 12);
+    expect(summary.totalPromptTokens).toBe(150);
+    expect(summary.totalCompletionTokens).toBe(15);
+    expect(summary.totalUsd).toBeCloseTo(0.000063, 12);
+
+    // 查询口径：前三路按 sessionId 直接归属；第四路按 metadata.pathId 且排除已直接归属的行；均限 api-gateway
+    const whereList = mockPrisma.agent_call_logs.findMany.mock.calls.map(
+      (call) => (call[0] as { where: Record<string, unknown> }).where
+    );
+    expect(whereList[0]).toMatchObject({
+      executionLayer: 'api-gateway',
+      sessionId: { in: ['sess-1', 'gc-1', 't-1', 't-old'] },
+    });
+    expect(whereList[1]).toMatchObject({
+      executionLayer: 'api-gateway',
+      metadata: { contains: 'path-1' },
+      NOT: { sessionId: { in: ['sess-1', 'gc-1', 't-1', 't-old'] } },
+    });
+  });
+
   it('排除项出现在路径里 → canary 命中并写进 summary', async () => {
     mockCreateSession.mockResolvedValue({ id: 'sess-1', userId: 'u-p1' });
     mockPrisma.virtual_sessions.findUnique.mockResolvedValue({ stageResults: JSON.stringify({ blackbox: { publicTrace: [] } }) });

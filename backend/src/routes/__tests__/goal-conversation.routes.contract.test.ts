@@ -437,6 +437,37 @@ describe('goal-conversation public route contracts', () => {
     expect(response.data).not.toHaveProperty('meta');
   });
 
+  it('synthetic projection 注入 syntheticTopicPackId 时透传 topicPackValidation:true（D1-P1-02）', async () => {
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'synthetic-user-1', projection: { grantSource: 'synthetic' } },
+      syntheticTopicPackId: 'pack-draft-1',
+      body: { input: { text: '学习 TypeScript' } },
+    }, res, res.next);
+
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledTimes(1);
+    const [, , options] = mockRequirementOrchestrator.start.mock.calls[0] as [string, string, Record<string, unknown>];
+    expect(options).toMatchObject({ topicPackId: 'pack-draft-1', topicPackValidation: true });
+  });
+
+  it('普通学习者入口不带 topicPackValidation（不因验课开关放宽发布态门槛）', async () => {
+    mockRequirementOrchestrator.start.mockResolvedValue(goalResult());
+    const handler = getRouteHandler('/start');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      body: { input: { text: '学习 TypeScript' } },
+    }, res, res.next);
+
+    expect(mockRequirementOrchestrator.start).toHaveBeenCalledTimes(1);
+    const [, , options] = mockRequirementOrchestrator.start.mock.calls[0] as [string, string, Record<string, unknown>];
+    expect(options.topicPackValidation).toBeUndefined();
+  });
+
   describe('SSE 流式', () => {
     type SseResponse = {
       status: jest.Mock;

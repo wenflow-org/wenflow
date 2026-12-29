@@ -137,9 +137,9 @@ describe('buildStagePulseAgentIds（与拓扑同源名册）', () => {
       expect(ids[0]).toBe(`${stage}-agent`)
       expect(ids.slice(1).every((id) => id.startsWith('skill:'))).toBe(true)
     }
-    // 与拓扑 31 个挂载 Skill 对齐（去重后）；工具类 Skill 未挂载，不在名册里
+    // 与拓扑当前 30 个挂载 Skill 对齐（去重后；simulation-path-evaluate 已随 21503a771 退役）；工具类 Skill 未挂载，不在名册里
     const mounted = new Set(Object.values(roster).flat().filter((id) => id.startsWith('skill:')))
-    expect(mounted.size).toBe(31)
+    expect(mounted.size).toBe(30)
     expect(mounted.has('skill:mcp-tool')).toBe(false)
     expect(mounted.has('skill:decision-gate')).toBe(false)
   })

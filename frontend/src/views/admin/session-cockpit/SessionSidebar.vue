@@ -42,13 +42,8 @@
             <h4 class="mk-card__title">路径评审 <span class="cp-aside-dot" :class="pathReviewStatus ? 'is-ok' : 'is-muted'"></span></h4>
           </div>
           <div class="cp-aside-body">
-            <!-- 已接受后动作行整行撤下（2026-10-31 五轮评审 P6）：此前「评审/接受」按钮与
-                 已接受徽章同屏复读 4 遍；决策未落定时才渲染操作 -->
-            <div v-if="pathReviewDecision !== 'accept'" class="cp-review-panel__actions">
-              <button type="button" class="mk-btn mk-btn--sm" :disabled="reviewPathDisabled" :title="reviewPathTitle" @click="act('reviewPath')">评审</button>
-              <button v-if="acceptPathVisible" type="button" class="mk-btn mk-btn--primary mk-btn--sm" :disabled="acceptPathDisabled" :title="acceptPathTitle" @click="act('acceptPath')">接受</button>
-              <button v-if="replanPathVisible" type="button" class="mk-btn mk-btn--primary mk-btn--sm" :disabled="replanPathDisabled" :title="replanPathTitle" @click="act('replanPath')">按意见重规划</button>
-            </div>
+            <!-- 2026-12-29 D1-P2-03：评审/接受/按意见重规划三个 assisted 时代手动动作已退役
+                 （后端端点已删、单轨下按钮恒不可见），只保留评审结论只读展示。 -->
             <div v-if="pathReviewStatus" class="cp-review">
               <div class="cp-review__badges">
                 <span class="cp-review__badge" :data-decision="pathReviewDecision">{{ pathReviewDecisionLabel }}</span>
@@ -89,13 +84,8 @@
               :available-models="availableModels"
               :friction-saving="frictionSaving"
               :sim-model-saving="simModelSaving"
-              v-model:experiment-arm="experimentArm"
-              v-model:extension-probe="extensionProbe"
-              v-model:advisory-response="advisoryResponse"
-              :flags-saving="simFlagsSaving"
               @save-friction="saveFriction"
               @save-model="saveModel"
-              @save-flags="saveSimFlags"
             />
           </div>
         </section>
@@ -154,13 +144,8 @@
               :available-models="availableModels"
               :friction-saving="frictionSaving"
               :sim-model-saving="simModelSaving"
-              v-model:experiment-arm="experimentArm"
-              v-model:extension-probe="extensionProbe"
-              v-model:advisory-response="advisoryResponse"
-              :flags-saving="simFlagsSaving"
               @save-friction="saveFriction"
               @save-model="saveModel"
-              @save-flags="saveSimFlags"
             />
           </div>
         </section>
@@ -203,14 +188,6 @@ defineProps<{
   pathReviewConcern: string
   pathReviewChanges: string[]
   pathReviewReplan: string
-  reviewPathDisabled: boolean
-  reviewPathTitle: string
-  acceptPathVisible: boolean
-  acceptPathDisabled: boolean
-  acceptPathTitle: string
-  replanPathVisible: boolean
-  replanPathDisabled: boolean
-  replanPathTitle: string
   autopilotHealth: string
   sessionStatusLabel: string
   autopilotResultText: string
@@ -228,22 +205,16 @@ defineProps<{
   availableModels: string[]
   frictionSaving: boolean
   simModelSaving: boolean
-  simFlagsSaving: boolean
   hasWrapup: boolean
   lessonTree: ReturnType<typeof buildLessonTree>
-  act: (kind: string) => void
   saveFriction: () => void
   saveModel: () => void
-  saveSimFlags: () => void
 }>()
 
 /* 折叠态仍只有一份（工作区的 reactive.runOpen），用 model 双向绑定而不是改写 prop */
 const runOpen = defineModel<boolean>('runOpen', { required: true })
 const frictionBudget = defineModel<'none' | 'low' | 'normal' | 'high' | 'stress_test'>('frictionBudget', { required: true })
 const simModel = defineModel<string>('simModel', { required: true })
-const experimentArm = defineModel<'' | 'A' | 'B'>('experimentArm', { required: true })
-const extensionProbe = defineModel<boolean>('extensionProbe', { required: true })
-const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisoryResponse', { required: true })
 
 </script>
 
@@ -320,9 +291,6 @@ const advisoryResponse = defineModel<'' | 'keep' | 'later' | 'preview'>('advisor
 .cp-sidebar__toggle-icon { font-size: var(--mk-fs-micro); color: var(--mk-faint); width: 14px; flex-shrink: 0; text-align: center; }
 .cp-sidebar__toggle-hint { font-size: var(--mk-admin-fs-aux); color: var(--mk-faint); font-weight: 400; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
 .cp-sidebar__body { display: grid; gap: var(--wf-space-2); }
-
-/* ----- Review in sidebar ----- */
-.cp-review-panel__actions { display: flex; flex-wrap: wrap; gap: 5px; }
 
 /* Review（2026-12-09 框套框审计）：原先正文整体铺 --mk-surface-2 灰底，
    是「白卡内大面积灰底铺块」。改为无底色、只留上下细线分段。 */

@@ -34,6 +34,18 @@ describe('课内温故收束：失败的入库通道（回归 §3.9/§3.11 —�
     expect(collectWarmupReviewItems(items, never)).toEqual([]);
   });
 
+  // D3-06：超时兜底只回写已有明确 outcome 的温故点；askedAt 无 outcome 的 not-recalled 推断
+  // 留给后续正式收束，避免「超时离开」被误判成 again 并占住 (sessionId, evidenceKey) 去重键。
+  it('includeInferredNotRecalled=false（超时兜底）→ 跳过 askedAt 无 outcome 的推断，明确结果照常收集', () => {
+    const items = [
+      { conceptKey: 'a', label: 'A', outcome: { status: 'mastered', progress: 90 } },
+      { conceptKey: 'b', label: 'B', askedAt: '2026-09-16T10:00:00.000Z' },
+    ];
+    const collected = collectWarmupReviewItems(items, after, { includeInferredNotRecalled: false });
+    expect(collected).toHaveLength(1);
+    expect(collected[0]).toMatchObject({ conceptKey: 'a', label: 'A', status: 'mastered', progress: 90, rating: 'good' });
+  });
+
   it('压根没问过的点不留痕（没有回捞发生，就没有观测）', () => {
     expect(collectWarmupReviewItems([{ conceptKey: 'e', label: 'E' }], after)).toEqual([]);
   });

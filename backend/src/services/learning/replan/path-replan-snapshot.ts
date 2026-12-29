@@ -40,6 +40,12 @@ function asIsoOrNull(v: unknown): string | null {
   const d = v instanceof Date ? v : new Date(String(v));
   return Number.isNaN(d.getTime()) ? null : d.toISOString();
 }
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object' && !Array.isArray(v);
+}
+function hasOwn(obj: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(obj, key);
+}
 
 /** 快照里的任务原文（还原所需全部字段；与 subtasks 表列对齐） */
 export interface ReplanTaskSnapshot {
@@ -89,6 +95,14 @@ export interface ReplanSidecarsSnapshot {
   kcCriteria?: Record<string, Array<{ id: string; text: string }>>;
   taskAdjustability?: Record<string, string>;
   taskKcLinks?: unknown[];
+  /** 重排前各快照阶段的 kcAnnotation.byStage[String(stage)] 原值；null=原本无该阶段快照（回退时删除） */
+  kcByStage?: Record<string, unknown>;
+  /** 重排前 kcAnnotation 是否已有 byStage；false=v1 无阶段快照（回退时一并移除合并产生的 legacy/byStage/version） */
+  kcHadByStage?: boolean;
+  /** 重排前各快照阶段的 stageDesigns['stage-N'] 原值；null=原本无该设计（回退时删除） */
+  stageDesigns?: Record<string, unknown>;
+  /** 重排前 _generation.stageDesign 原值；null=原本无该键（回退时删除） */
+  generationStageDesign?: string | null;
 }
 
 export interface PathReplanContentSnapshot {
@@ -183,25 +197,179 @@ function pickByTaskSubset(
 function captureSidecarsSnapshot(
   template: Record<string, unknown> | null | undefined,
   priorTaskIds: string[],
+  stageNumbers: number[],
 ): ReplanSidecarsSnapshot | undefined {
-  if (!template || priorTaskIds.length === 0) return undefined;
-  const idSet = new Set(priorTaskIds);
+  if (!template) return undefined;
   const sidecars: ReplanSidecarsSnapshot = {};
-  for (const key of SIDECAR_BY_TASK_KEYS) {
-    const subset = pickByTaskSubset(template[key], idSet);
-    if (subset) {
-      (sidecars as Record<string, unknown>)[key] = subset;
+  if (priorTaskIds.length > 0) {
+    const idSet = new Set(priorTaskIds);
+    for (const key of SIDECAR_BY_TASK_KEYS) {
+      const subset = pickByTaskSubset(template[key], idSet);
+      if (subset) {
+        (sidecars as Record<string, unknown>)[key] = subset;
+      }
+    }
+    const kcAnnotation = isRecord(template.kcAnnotation) ? template.kcAnnotation : null;
+    if (kcAnnotation && Array.isArray(kcAnnotation.taskKcLinks)) {
+      const links = kcAnnotation.taskKcLinks.filter((link) => {
+        const taskId = link && typeof link === 'object' ? (link as { taskId?: unknown }).taskId : null;
+        return typeof taskId === 'string' && idSet.has(taskId);
+      });
+      if (links.length > 0) sidecars.taskKcLinks = links;
     }
   }
-  const kcAnnotation = template.kcAnnotation as { taskKcLinks?: unknown } | undefined;
-  if (kcAnnotation && Array.isArray(kcAnnotation.taskKcLinks)) {
-    const links = kcAnnotation.taskKcLinks.filter((link) => {
-      const taskId = link && typeof link === 'object' ? (link as { taskId?: unknown }).taskId : null;
-      return typeof taskId === 'string' && idSet.has(taskId);
-    });
-    if (links.length > 0) sidecars.taskKcLinks = links;
+  // D2-02：阶段级 sidecar（KC 阶段快照 / 阶段设计 / 生成状态）也随快照保存，
+  // 回退时才能与任务级 sidecar 对称还原，而不是只回滚任务却留下重排后的 KC/设计。
+  if (stageNumbers.length > 0) {
+    const kcAnnotation = isRecord(template.kcAnnotation) ? template.kcAnnotation : null;
+    const byStage = kcAnnotation && isRecord(kcAnnotation.byStage) ? kcAnnotation.byStage : null;
+    const kcByStage: Record<string, unknown> = {};
+    for (const stage of stageNumbers) {
+      const key = String(stage);
+      kcByStage[key] = byStage && hasOwn(byStage, key) ? byStage[key] : null;
+    }
+    sidecars.kcByStage = kcByStage;
+    sidecars.kcHadByStage = !!byStage;
+
+    const stageDesigns = isRecord(template.stageDesigns) ? template.stageDesigns : null;
+    const savedDesigns: Record<string, unknown> = {};
+    for (const stage of stageNumbers) {
+      const key = `stage-${stage}`;
+      savedDesigns[key] = stageDesigns && hasOwn(stageDesigns, key) ? stageDesigns[key] : null;
+    }
+    sidecars.stageDesigns = savedDesigns;
+
+    const generation = isRecord(template._generation) ? template._generation : null;
+    sidecars.generationStageDesign = generation && typeof generation.stageDesign === 'string'
+      ? generation.stageDesign
+      : null;
   }
   return Object.keys(sidecars).length > 0 ? sidecars : undefined;
+}
+
+/**
+ * D2-02：按剩余 byStage 重算顶层 conceptKcs / kcGraph。
+ * 合并口径与 kc-annotation.ts 的 mergeKcStageAnnotation 一致：conceptKcs 按 conceptId 归并、
+ * kcs 按 kcId 并集（后出现覆盖、缺 truthCard 时保留前值）；扁平项按 kcId 并集；
+ * kcGraph.nodes 按 kcId、edges 按 from->to:type 去重。这样回退删除某阶段后，
+ * 顶层不会继续残留只属于被回退设计的 KC/节点/边。
+ */
+function rebuildKcTopLevelFromByStage(kcObj: Record<string, unknown>, byStage: Record<string, unknown>): void {
+  const annotations = Object.values(byStage).filter(isRecord);
+  if (annotations.length === 0) {
+    delete kcObj.conceptKcs;
+    delete kcObj.kcGraph;
+    return;
+  }
+  const byConcept = new Map<string, Record<string, unknown>>();
+  const flatByKc = new Map<string, Record<string, unknown>>();
+  for (const annotation of annotations) {
+    const items = Array.isArray(annotation.conceptKcs) ? annotation.conceptKcs : [];
+    for (const item of items) {
+      if (!isRecord(item)) continue;
+      const conceptId = String(item.conceptId ?? '');
+      if (!conceptId) {
+        const kcId = String(item.kcId ?? item.name ?? '');
+        if (kcId) flatByKc.set(kcId, item);
+        continue;
+      }
+      const existing = byConcept.get(conceptId);
+      if (!existing) {
+        byConcept.set(conceptId, { ...item, kcs: Array.isArray(item.kcs) ? [...item.kcs] : [] });
+        continue;
+      }
+      const kcMap = new Map<string, unknown>();
+      for (const kc of [
+        ...(Array.isArray(existing.kcs) ? existing.kcs : []),
+        ...(Array.isArray(item.kcs) ? item.kcs : []),
+      ]) {
+        if (!isRecord(kc)) continue;
+        const kcId = String(kc.kcId ?? kc.name ?? '');
+        if (!kcId) continue;
+        const previous = kcMap.get(kcId);
+        const previousRecord = isRecord(previous) ? previous : undefined;
+        const nextKc = previousRecord && previousRecord.truthCard && !kc.truthCard
+          ? { ...kc, truthCard: previousRecord.truthCard }
+          : kc;
+        kcMap.set(kcId, nextKc);
+      }
+      byConcept.set(conceptId, { ...existing, ...item, kcs: Array.from(kcMap.values()) });
+    }
+  }
+  kcObj.conceptKcs = [...byConcept.values(), ...flatByKc.values()];
+
+  const nodeMap = new Map<string, Record<string, unknown>>();
+  const edgeMap = new Map<string, Record<string, unknown>>();
+  for (const annotation of annotations) {
+    const graph = isRecord(annotation.kcGraph) ? annotation.kcGraph : null;
+    if (!graph) continue;
+    for (const node of Array.isArray(graph.nodes) ? graph.nodes : []) {
+      if (!isRecord(node)) continue;
+      const kcId = String(node.kcId ?? '');
+      if (kcId) nodeMap.set(kcId, node);
+    }
+    for (const edge of Array.isArray(graph.edges) ? graph.edges : []) {
+      if (!isRecord(edge)) continue;
+      edgeMap.set(`${edge.from ?? ''}->${edge.to ?? ''}:${edge.type ?? ''}`, edge);
+    }
+  }
+  kcObj.kcGraph = {
+    ...(isRecord(kcObj.kcGraph) ? kcObj.kcGraph : {}),
+    nodes: Array.from(nodeMap.values()),
+    edges: Array.from(edgeMap.values()),
+  };
+}
+
+/** 回退阶段级 sidecar：stageDesigns['stage-N'] / _generation.stageDesign / kcAnnotation.byStage + 顶层重算。 */
+function restoreStageLevelSidecars(
+  next: Record<string, unknown>,
+  saved: ReplanSidecarsSnapshot | undefined,
+): void {
+  if (!saved) return;
+  if (saved.stageDesigns && isRecord(saved.stageDesigns)) {
+    const existing = isRecord(next.stageDesigns) ? { ...next.stageDesigns } : {};
+    for (const [key, value] of Object.entries(saved.stageDesigns)) {
+      if (value === null || value === undefined) delete existing[key];
+      else existing[key] = value;
+    }
+    if (Object.keys(existing).length > 0) next.stageDesigns = existing;
+    else delete next.stageDesigns;
+  }
+  if (hasOwn(saved as Record<string, unknown>, 'generationStageDesign')) {
+    const generation = isRecord(next._generation) ? { ...next._generation } : {};
+    if (saved.generationStageDesign === null || saved.generationStageDesign === undefined) delete generation.stageDesign;
+    else generation.stageDesign = saved.generationStageDesign;
+    if (Object.keys(generation).length > 0) next._generation = generation;
+    else delete next._generation;
+  }
+  if (saved.kcByStage && isRecord(saved.kcByStage)) {
+    const kcObj = isRecord(next.kcAnnotation) ? { ...next.kcAnnotation } : {};
+    const byStage = isRecord(kcObj.byStage) ? { ...kcObj.byStage } : {};
+    for (const [stageKey, value] of Object.entries(saved.kcByStage)) {
+      if (value === null || value === undefined) delete byStage[stageKey];
+      else byStage[stageKey] = value;
+    }
+    const remainingKeys = Object.keys(byStage);
+    const nonLegacyKeys = remainingKeys.filter((key) => key !== 'legacy');
+    if (saved.kcHadByStage === false && nonLegacyKeys.length === 0) {
+      // 重排前是 v1 标注（无 byStage）：合并时生成的 byStage.legacy 只是旧整包存档，
+      // 回退后按 legacy 还原顶层并整体移除 byStage/version，保持与重排前同形。
+      rebuildKcTopLevelFromByStage(kcObj, byStage);
+      delete kcObj.byStage;
+      delete kcObj.version;
+    } else if (remainingKeys.length > 0) {
+      kcObj.byStage = byStage;
+      kcObj.version = 2;
+      rebuildKcTopLevelFromByStage(kcObj, byStage);
+    } else {
+      delete kcObj.byStage;
+      delete kcObj.version;
+      delete kcObj.conceptKcs;
+      delete kcObj.kcGraph;
+    }
+    if (Object.keys(kcObj).length > 0) next.kcAnnotation = kcObj;
+    else delete next.kcAnnotation;
+  }
 }
 
 /** 回退时清理新增任务 sidecar 并恢复快照中保存的旧任务 sidecar。 */
@@ -254,6 +422,8 @@ export function restoreSidecarsOnTemplate(
     next.kcAnnotation = kcObj;
   }
 
+  restoreStageLevelSidecars(next, saved);
+
   return next;
 }
 
@@ -272,7 +442,8 @@ export function buildReplanContentSnapshot(input: {
 }): PathReplanContentSnapshot {
   const milestones = (input.milestones || []).map(toMilestoneSnapshot);
   const priorTaskIds = milestones.flatMap((m) => m.subtasks.map((t) => t.id)).sort();
-  const sidecars = captureSidecarsSnapshot(input.template, priorTaskIds);
+  const stageNumbers = milestones.map((m) => m.stageNumber).sort((a, b) => a - b);
+  const sidecars = captureSidecarsSnapshot(input.template, priorTaskIds, stageNumbers);
   const now = input.now || new Date();
   return {
     id: input.snapshotId || `rps_${now.getTime()}_${Math.random().toString(36).slice(2, 8)}`,
@@ -282,7 +453,7 @@ export function buildReplanContentSnapshot(input: {
     triggerSource: input.triggerSource ?? null,
     mode: input.mode || 'overwrite',
     fromStageNumber: input.fromStageNumber ?? null,
-    stageNumbers: milestones.map((m) => m.stageNumber).sort((a, b) => a - b),
+    stageNumbers,
     priorTaskIds,
     ...(sidecars ? { sidecars } : {}),
     pathEstimatedHours: asNumberOrNull(input.pathEstimatedHours),

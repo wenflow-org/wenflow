@@ -16,6 +16,7 @@ const prismaMock = {
     create: jest.fn(),
     findUnique: jest.fn(),
     update: jest.fn(),
+    delete: jest.fn(),
   },
   topic_pack_materials: {
     upsert: jest.fn(),
@@ -27,6 +28,7 @@ const prismaMock = {
 const materialStoreMock = {
   readMaterialFromOwners: jest.fn(),
   writeMaterial: jest.fn(),
+  purgeOwnerMaterials: jest.fn(),
 };
 
 jest.mock('../../../config/database', () => ({ __esModule: true, default: prismaMock }));
@@ -43,9 +45,18 @@ jest.mock('../../materials/document-parser', () => ({
     warnings: [],
   })),
 }));
+jest.mock('../topic-pack-atlas.service', () => ({
+  enqueueTopicPackIndex: jest.fn(),
+}));
 
-import { exportTopicPack, importTopicPack, TOPIC_PACK_EXPORT_VERSION } from '../topic-pack-transfer.service';
-import { TOPIC_PACK_MATERIAL_LIMIT } from '../topic-pack.contract';
+import {
+  exportTopicPack,
+  importTopicPack,
+  TOPIC_PACK_EXPORT_VERSION,
+  TOPIC_PACK_IMPORT_FAILED_DETAIL_LIMIT,
+  TOPIC_PACK_IMPORT_HARD_MATERIAL_LIMIT,
+} from '../topic-pack-transfer.service';
+import { TOPIC_PACK_MATERIAL_LIMIT, topicOwnerKey } from '../topic-pack.contract';
 import { TopicPackError } from '../topic-pack.service';
 
 function sha256(text: string): string {
@@ -142,6 +153,8 @@ describe('专题包导入', () => {
     expect(result.packId).toBe('pack-new');
     expect(result.added).toEqual(['第一章.md']);
     expect(result.failed).toEqual([]);
+    expect(result.failedCount).toBe(0);
+    expect(result.failedTruncated).toBe(0);
     expect(prismaMock.topic_packs.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: 'draft', entryEnabled: false, createdBy: 'admin-1' }),
     }));
@@ -197,5 +210,86 @@ describe('专题包导入', () => {
     bundle.pack = { ...bundle.pack, title: '长'.repeat(81) };
     await expect(importTopicPack(bundle, null)).rejects.toThrow('方向名称不能超过 80 字');
     expect(prismaMock.topic_packs.create).not.toHaveBeenCalled();
+  });
+
+  it('D5-09：failed 明细只保留前 N 条，其余汇总为 failedCount/failedTruncated', async () => {
+    const valid = Array.from({ length: TOPIC_PACK_MATERIAL_LIMIT }, (_, index) => {
+      const displayName = `有效${index + 1}.md`;
+      const markdown = `# 有效${index + 1}\n\n正文 ${index + 1}`;
+      return { displayName, sourceKind: 'upload', checksum: sha256(markdown), markdown };
+    });
+    const overflow = 25;
+    const extras = Array.from({ length: overflow }, (_, index) => ({
+      displayName: `超限${index + 1}.md`,
+      sourceKind: 'upload',
+      checksum: sha256('x'),
+      markdown: '# x',
+    }));
+    const result = await importTopicPack(validBundle({ materials: [...valid, ...extras] }), 'admin-1');
+
+    expect(result.added).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
+    expect(result.failed).toHaveLength(TOPIC_PACK_IMPORT_FAILED_DETAIL_LIMIT);
+    expect(result.failedCount).toBe(overflow);
+    expect(result.failedTruncated).toBe(overflow - TOPIC_PACK_IMPORT_FAILED_DETAIL_LIMIT);
+    expect(result.failed[0]).toEqual({ name: '超限1.md', reason: `超过 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限，未导入` });
+  });
+
+  it('D5-09：materialsRaw 超过硬上限直接 400，不建包也不逐条展开', async () => {
+    const materials = Array.from({ length: TOPIC_PACK_IMPORT_HARD_MATERIAL_LIMIT + 1 }, (_, index) => ({
+      displayName: `第${index + 1}章.md`,
+      markdown: '# x',
+    }));
+    await expect(importTopicPack(validBundle({ materials }), null)).rejects.toMatchObject({
+      name: 'TopicPackError',
+      status: 400,
+      message: expect.stringContaining(String(TOPIC_PACK_IMPORT_HARD_MATERIAL_LIMIT)),
+    });
+    expect(prismaMock.topic_packs.create).not.toHaveBeenCalled();
+  });
+
+  it('D5-14：全部资料失败 → 回滚删除空包并清理资料目录，不返回成功', async () => {
+    const bundle = validBundle();
+    bundle.materials = [
+      { displayName: '空.md', sourceKind: 'upload', checksum: '', markdown: '   ' },
+      { displayName: '坏.md', sourceKind: 'upload', checksum: sha256('原始'), markdown: '# 被改过' },
+    ];
+    await expect(importTopicPack(bundle, 'admin-1')).rejects.toMatchObject({
+      name: 'TopicPackError',
+      status: 400,
+      message: expect.stringContaining('没有任何资料通过校验'),
+    });
+    expect(prismaMock.topic_packs.delete).toHaveBeenCalledWith({ where: { id: 'pack-new' } });
+    expect(materialStoreMock.purgeOwnerMaterials).toHaveBeenCalledWith(topicOwnerKey('pack-new'));
+    expect(prismaMock.topic_packs.update).not.toHaveBeenCalled();
+  });
+
+  it('D5-14：写入中途抛错 → 补偿删除已建包与已写正文（不留半成品）', async () => {
+    materialStoreMock.writeMaterial
+      .mockImplementationOnce(() => undefined)
+      .mockImplementationOnce(() => {
+        throw new Error('disk full');
+      });
+    const markdown = '# 第一章\n\n内容';
+    const bundle = validBundle();
+    bundle.materials = [
+      { displayName: '一.md', sourceKind: 'upload', checksum: sha256(markdown), markdown },
+      { displayName: '二.md', sourceKind: 'upload', checksum: sha256(markdown), markdown },
+    ];
+    await expect(importTopicPack(bundle, 'admin-1')).rejects.toThrow('disk full');
+    expect(prismaMock.topic_packs.delete).toHaveBeenCalledWith({ where: { id: 'pack-new' } });
+    expect(materialStoreMock.purgeOwnerMaterials).toHaveBeenCalledWith(topicOwnerKey('pack-new'));
+  });
+
+  it('D5-14：建包遇 P2002 slug 竞态 → 重新查重取下一个后缀重试，不落 500', async () => {
+    prismaMock.topic_packs.findUnique
+      .mockResolvedValueOnce(null) // 第一次查重：linear-algebra 可用
+      .mockResolvedValueOnce(PACK_ROW) // 重试查重：已被并发请求占用
+      .mockResolvedValueOnce(null); // linear-algebra-2 可用
+    prismaMock.topic_packs.create.mockImplementationOnce(async () => {
+      throw Object.assign(new Error('Unique constraint failed'), { code: 'P2002', meta: { target: ['slug'] } });
+    });
+    const result = await importTopicPack(validBundle(), 'admin-1');
+    expect(result.slug).toBe('linear-algebra-2');
+    expect(prismaMock.topic_packs.create).toHaveBeenCalledTimes(2);
   });
 });

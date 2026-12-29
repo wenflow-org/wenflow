@@ -354,6 +354,123 @@ export function mergeKcStageAnnotation(
   };
 }
 
+/** 收集一份 KC 标注里出现过的全部 kcId（v2 分组 conceptKcs / v1 扁平 conceptKcs / kcGraph.nodes / taskKcLinks）。 */
+function collectKcIdsFromAnnotation(annotation: unknown, target: Set<string>): void {
+  if (!annotation || typeof annotation !== 'object' || Array.isArray(annotation)) return;
+  const record = annotation as Record<string, unknown>;
+  for (const item of Array.isArray(record.conceptKcs) ? record.conceptKcs : []) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const nested = Array.isArray(row.kcs) ? row.kcs as Array<Record<string, unknown>> : null;
+    if (nested) {
+      for (const kc of nested) {
+        const id = String(kc?.kcId ?? kc?.name ?? '').trim();
+        if (id) target.add(id);
+      }
+    } else {
+      const id = String(row.kcId ?? row.name ?? '').trim();
+      if (id) target.add(id);
+    }
+  }
+  const graph = record.kcGraph && typeof record.kcGraph === 'object' && !Array.isArray(record.kcGraph)
+    ? record.kcGraph as Record<string, unknown>
+    : null;
+  for (const node of Array.isArray(graph?.nodes) ? graph.nodes as Array<Record<string, unknown>> : []) {
+    const id = String(node?.kcId ?? '').trim();
+    if (id) target.add(id);
+  }
+  // 链接里引用的 KC 也算「仍被剩余阶段使用」，避免裁剪后留下悬空 linkedKCs。
+  for (const link of Array.isArray(record.taskKcLinks) ? record.taskKcLinks as Array<Record<string, unknown>> : []) {
+    for (const raw of Array.isArray(link?.linkedKCs) ? link.linkedKCs as unknown[] : []) {
+      const id = String(raw ?? '').trim();
+      if (id) target.add(id);
+    }
+  }
+}
+
+/**
+ * D2-05：重排删除任务后，顶层 conceptKcs / kcGraph 的并集只增不减，会残留只属于被删任务的 KC。
+ * 按剩余 byStage（含 v1 升级来的 legacy）里实际出现的 kcId 裁剪顶层并集：
+ *  - conceptKcs：分组形态裁 kcs 数组并丢弃空组，v1 扁平项按 kcId 保留/删除；
+ *  - kcGraph.nodes：按 kcId 保留；kcGraph.edges：按剩余节点过滤（兼容无 nodes 数组时退回 kcId 集合）。
+ * 没有 byStage（旧 v1 标注、未发生阶段合并）时原样返回，避免误删归属不明的存量标注。
+ */
+export function pruneKcAnnotationByRemainingStages(annotation: KcAnnotation): KcAnnotation {
+  const byStage = annotation?.byStage;
+  if (!byStage || typeof byStage !== 'object' || Array.isArray(byStage)) return annotation;
+  const stageEntries = Object.values(byStage as Record<string, unknown>);
+  if (stageEntries.length === 0) return annotation;
+  const allowed = new Set<string>();
+  for (const entry of stageEntries) collectKcIdsFromAnnotation(entry, allowed);
+
+  const conceptKcs = Array.isArray(annotation.conceptKcs) ? annotation.conceptKcs : null;
+  const graph = annotation.kcGraph && typeof annotation.kcGraph === 'object' && !Array.isArray(annotation.kcGraph)
+    ? annotation.kcGraph as Record<string, unknown>
+    : null;
+  const nodes = graph && Array.isArray(graph.nodes) ? graph.nodes as Array<Record<string, unknown>> : null;
+  const edges = graph && Array.isArray(graph.edges) ? graph.edges as Array<Record<string, unknown>> : null;
+
+  let removed = false;
+  const nextConceptKcs = conceptKcs
+    ? conceptKcs.flatMap((item) => {
+        if (!item || typeof item !== 'object') return [item];
+        const row = item as Record<string, unknown>;
+        const nested = Array.isArray(row.kcs) ? row.kcs as Array<Record<string, unknown>> : null;
+        if (nested) {
+          const kept = nested.filter((kc) => {
+            const id = String(kc?.kcId ?? kc?.name ?? '').trim();
+            return !id || allowed.has(id);
+          });
+          if (kept.length !== nested.length) removed = true;
+          return kept.length ? [{ ...row, kcs: kept }] : [];
+        }
+        const id = String(row.kcId ?? row.name ?? '').trim();
+        if (id && !allowed.has(id)) {
+          removed = true;
+          return [];
+        }
+        return [item];
+      })
+    : undefined;
+  let nextNodes = nodes;
+  if (nodes) {
+    nextNodes = nodes.filter((node) => {
+      const id = String(node?.kcId ?? '').trim();
+      return !id || allowed.has(id);
+    });
+    if (nextNodes.length !== nodes.length) removed = true;
+  }
+  const remainingNodeIds = new Set<string>();
+  for (const node of nextNodes ?? []) {
+    const id = String(node?.kcId ?? '').trim();
+    if (id) remainingNodeIds.add(id);
+  }
+  const endpointAllowed = nodes ? remainingNodeIds : allowed;
+  let nextEdges = edges;
+  if (edges) {
+    nextEdges = edges.filter((edge) => {
+      const from = String(edge?.from ?? '').trim();
+      const to = String(edge?.to ?? '').trim();
+      return (!from || endpointAllowed.has(from)) && (!to || endpointAllowed.has(to));
+    });
+    if (nextEdges.length !== edges.length) removed = true;
+  }
+  if (!removed) return annotation;
+  return {
+    ...annotation,
+    ...(conceptKcs ? { conceptKcs: nextConceptKcs } : {}),
+    ...(graph
+      ? {
+          kcGraph: {
+            ...graph,
+            ...(nodes ? { nodes: nextNodes } : {}),
+            ...(edges ? { edges: nextEdges } : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 /**
  * 把 path-kc-mapping 链接绑到真实任务 id 上（issue #179）。
  *

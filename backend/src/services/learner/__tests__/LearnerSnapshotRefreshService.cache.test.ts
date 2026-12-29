@@ -7,13 +7,17 @@
  */
 export {}
 
+import { runWithContext } from '../../../core/request-context';
+
 const projectionsFindUnique = jest.fn();
 const projectionsUpsert = jest.fn();
 const projectionsDeleteMany = jest.fn();
+const usersFindUnique = jest.fn();
 
 jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
+    users: { findUnique: (...args: unknown[]) => usersFindUnique(...args) },
     learner_projections: {
       findUnique: (...args: unknown[]) => projectionsFindUnique(...args),
       upsert: (...args: unknown[]) => projectionsUpsert(...args),
@@ -46,6 +50,7 @@ const snapshotOf = learnerSnapshotService.getSnapshot as jest.Mock;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  usersFindUnique.mockResolvedValue({ id: 'u-any' });
   projectionsFindUnique.mockResolvedValue(null);
   projectionsUpsert.mockResolvedValue({});
   projectionsDeleteMany.mockResolvedValue({ count: 0 });
@@ -301,5 +306,51 @@ describe('maxAgeMs：按调用场景收紧可接受的陈旧度', () => {
     );
 
     expect(snapshotOf).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('D4-01 删除用户兜底：不再为已删用户写孤儿快照投影', () => {
+  it('用户不存在：refresh 不写投影/缓存，仍返回只读快照', async () => {
+    usersFindUnique.mockResolvedValueOnce(null);
+    const key = 'learner-snapshot-v1:u-deleted:global:global:none:none';
+
+    const got = await learnerSnapshotRefreshService.refresh({ userId: 'u-deleted', scope: 'global' });
+
+    expect(got).toBeDefined();
+    expect(usersFindUnique).toHaveBeenCalledWith({ where: { id: 'u-deleted' }, select: { id: true } });
+    expect(projectionsFindUnique).not.toHaveBeenCalled();
+    expect(projectionsUpsert).not.toHaveBeenCalled();
+    expect(serviceInternals.cache.has(key)).toBe(false);
+  });
+});
+
+describe('D4-05 租约信号：快照 refresh 在写投影前中止', () => {
+  it('signal 已 aborted → 不读用户/不算快照/不写投影，抛 AbortError', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+
+    await expect(
+      runWithContext({ abortSignal: controller.signal }, () =>
+        learnerSnapshotRefreshService.refresh({ userId: 'u-abort', scope: 'global' }))
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(usersFindUnique).not.toHaveBeenCalled();
+    expect(snapshotOf).not.toHaveBeenCalled();
+    expect(projectionsUpsert).not.toHaveBeenCalled();
+  });
+
+  it('快照计算期间租约丢失 → 写投影前检查 signal，不 upsert', async () => {
+    const controller = new AbortController();
+    snapshotOf.mockImplementationOnce(async (input: { userId: string }) => {
+      controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+      return snapshotFor(input.userId);
+    });
+
+    await expect(
+      runWithContext({ abortSignal: controller.signal }, () =>
+        learnerSnapshotRefreshService.refresh({ userId: 'u-abort-mid', scope: 'global' }))
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(projectionsUpsert).not.toHaveBeenCalled();
   });
 });

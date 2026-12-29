@@ -195,6 +195,17 @@ export class ReviewCompletedConsumer {
     const items = Array.isArray(data.reviewItems) ? data.reviewItems : [];
     if (items.length === 0) return { ...EMPTY_APPLY_SUMMARY, totalItems: 0 };
 
+    // D4-01：用户已被删除（虚拟学习者级联 / 软删硬清理）时不再为已删用户写证据/记忆/投影。
+    // 删除事务与在途 outbox 消费存在竞态，消费侧入口的存在性复核是最终防线。
+    const userExists = await prisma.users.findUnique({ where: { id: userId }, select: { id: true } });
+    if (!userExists) {
+      logger.info('[ReviewCompletedConsumer] 用户已不存在，跳过复习结果消费', {
+        userId,
+        eventId: event.id,
+      });
+      return { ...EMPTY_APPLY_SUMMARY, totalItems: items.length };
+    }
+
     // #94 写入侧稳定键：概念锚定解析必须在**事务外**做（注册表用独立连接写 concepts/
     // concept_aliases；SQLite 写事务期间再写库会争锁）。best-effort：读不到路径/解析失败
     // 一律退回文本名（map 里没有该键 → conceptId 不写 = 「未挂靠」），绝不影响复习落库。

@@ -130,6 +130,33 @@ describe('handleTeachingMaterialSupplement', () => {
       expect.objectContaining({ sessionId: 'session-1', error: 'unexpected' })
     );
   });
+
+  it('D4-05：signal 已 aborted → 不采集、不回写槽位，抛 AbortError', async () => {
+    const controller = new AbortController();
+    controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+
+    await expect(
+      handleTeachingMaterialSupplement(PAYLOAD, { ...CONTEXT, signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mockFetchSupplementMaterial).not.toHaveBeenCalled();
+    expect(mockPatchSessionSupplementMaterial).not.toHaveBeenCalled();
+    expect(mockLogger.warn).not.toHaveBeenCalled();
+  });
+
+  it('D4-05：采集期间租约丢失 → 采集返回后写槽位前中止，不回写且抛 AbortError', async () => {
+    const controller = new AbortController();
+    mockFetchSupplementMaterial.mockImplementation(async () => {
+      controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+      return { ok: true, materialId: 'material-1', sourceUrl: 'https://example.com/a' };
+    });
+
+    await expect(
+      handleTeachingMaterialSupplement(PAYLOAD, { ...CONTEXT, signal: controller.signal })
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mockFetchSupplementMaterial).toHaveBeenCalledTimes(1);
+    expect(mockPatchSessionSupplementMaterial).not.toHaveBeenCalled();
+    expect(mockLogger.warn).not.toHaveBeenCalled();
+  });
 });
 
 describe('enqueueTeachingMaterialSupplementJob', () => {

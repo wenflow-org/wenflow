@@ -79,6 +79,31 @@ async function requirePack(packId: string) {
   return pack;
 }
 
+/**
+ * 同一 packId 的写操作单飞队列：upload / sync-local / sync-mcp / detach / reorder 串行执行。
+ * slots 与 nextOrdinal 是「读 → 内存递减 → 写」三步，不加锁时并发请求会同时看到同一个剩余名额、
+ * 拿到相同 ordinal，最终突破 100 份上限或排序号重复。单实例部署下进程内锁足够；
+ * 多实例部署需改为 DB 事务/行锁（见审计 D5-11）。
+ */
+const packWriteChains = new Map<string, Promise<void>>();
+
+async function withPackWriteLock<T>(packId: string, run: () => Promise<T>): Promise<T> {
+  const previous = packWriteChains.get(packId) ?? Promise.resolve();
+  let release!: () => void;
+  const currentGate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.catch(() => {}).then(() => currentGate);
+  packWriteChains.set(packId, tail);
+  await previous.catch(() => {});
+  try {
+    return await run();
+  } finally {
+    release();
+    if (packWriteChains.get(packId) === tail) packWriteChains.delete(packId);
+  }
+}
+
 /** 剩余可挂份数（TOPIC_PACK_MATERIAL_LIMIT 份上限）。 */
 async function remainingSlots(packId: string): Promise<number> {
   const used = await countPackMaterials(packId);
@@ -107,10 +132,17 @@ interface WriteMaterialInput {
 /** 写正文 + 索引；已存在则覆盖正文、更新索引（幂等）。
  *  2026-12-26：正文哈希未变时保留既有 brief/quality/fitScores（避免重传/重扫毁掉摘要缓存）；
  *  新增或正文变化时后台触发向量预热，消除首名学习者面对整包资料（最多 100 份）的冷启动卡顿。 */
-async function writeOne(input: WriteMaterialInput, ordinal: number): Promise<'added' | 'updated'> {
+async function writeOne(
+  input: WriteMaterialInput,
+  ordinal: number,
+  knownExisting?: { ordinal: number } | null
+): Promise<'added' | 'updated'> {
   const owner = topicOwnerKey(input.packId);
   const contentHash = hashText(input.markdown);
-  const existing = await findPackMaterialRow(input.packId, input.materialId);
+  // 调用方已拿到现有行（或明确知道不存在）时不再重复查 DB：满额时避免逐份查询（D5-15）。
+  const existing = knownExisting === undefined
+    ? await findPackMaterialRow(input.packId, input.materialId)
+    : knownExisting;
   const prevRecord = readRecord(owner, input.materialId);
   const unchangedBody = Boolean(prevRecord && prevRecord.contentHash && prevRecord.contentHash === contentHash);
   const record: MaterialRecord = {
@@ -158,6 +190,7 @@ export async function syncFromUpload(
   packId: string,
   files: Array<{ originalName: string; buffer: Buffer }>
 ): Promise<TopicSyncResult> {
+  return withPackWriteLock(packId, async () => {
   await requirePack(packId);
   const result = emptySyncResult();
   let slots = await remainingSlots(packId);
@@ -197,7 +230,8 @@ export async function syncFromUpload(
         warnings: parsed.warnings,
         sizeBytes: Math.min(file.buffer.byteLength, MAX_UPLOAD_BYTES),
       },
-      nextOrdinal
+      nextOrdinal,
+      existing
     );
     if (outcome === 'added') {
       result.added.push(displayName);
@@ -213,6 +247,7 @@ export async function syncFromUpload(
     enqueueTopicPackIndex(packId);
   }
   return result;
+  });
 }
 
 interface LocalDirListing {
@@ -263,6 +298,7 @@ export async function syncFromLocalDir(
   packId: string,
   subPath: string
 ): Promise<TopicSyncResult> {
+  return withPackWriteLock(packId, async () => {
   await requirePack(packId);
   const roots = resolveAllowedLocalRoots();
   if (roots.length === 0) {
@@ -361,7 +397,8 @@ export async function syncFromLocalDir(
         warnings: parsed.warnings,
         sizeBytes,
       },
-      nextOrdinal
+      nextOrdinal,
+      existing ?? null
     );
     if (outcome === 'added') {
       result.added.push(displayName);
@@ -403,6 +440,7 @@ export async function syncFromLocalDir(
     enqueueTopicPackIndex(packId);
   }
   return result;
+  });
 }
 
 async function isWithinAnyRoot(realDir: string, roots: string[]): Promise<boolean> {
@@ -465,31 +503,55 @@ export function extractMcpText(payload: unknown): string {
 /**
  * 长文本按一级/二级标题切分为多份文档。无标题时整篇作为单份。
  * 每份都强制带 H1，保证后续 `material-chunker` 的章节锚点可识别。
+ *
+ * maxDocs：最多产出多少份（默认 TOPIC_PACK_MATERIAL_LIMIT）。外部 MCP 响应最长 2MB，
+ * 每行一个标题可产出数万份文档；不设上限会让同步循环与 failed 列表无界膨胀（D5-15）。
  */
-export function splitMcpDocument(title: string, text: string): Array<{ title: string; markdown: string }> {
+export function splitMcpDocument(
+  title: string,
+  text: string,
+  maxDocs: number = TOPIC_PACK_MATERIAL_LIMIT
+): Array<{ title: string; markdown: string }> {
   const body = String(text || '').trim();
   if (!body) return [];
+  const limit = Number.isFinite(maxDocs)
+    ? Math.max(0, Math.floor(maxDocs))
+    : TOPIC_PACK_MATERIAL_LIMIT;
+  if (limit === 0) return [];
   const lines = body.split(/\r?\n/);
   const sections: Array<{ title: string; lines: string[] }> = [];
   let current: { title: string; lines: string[] } | null = null;
+  let truncated = false;
+
+  const flushCurrent = (): void => {
+    if (!current || !current.lines.join('\n').trim()) return;
+    if (sections.length >= limit) {
+      truncated = true;
+      return;
+    }
+    sections.push(current);
+  };
 
   for (const line of lines) {
     const heading = /^(#{1,2})\s+(.+?)\s*$/.exec(line);
     if (heading) {
-      if (current && current.lines.join('\n').trim()) sections.push(current);
+      if (current) {
+        flushCurrent();
+        if (truncated) break;
+      }
       current = { title: heading[2].trim(), lines: [line] };
       continue;
     }
     if (!current) current = { title, lines: [] };
     current.lines.push(line);
   }
-  if (current && current.lines.join('\n').trim()) sections.push(current);
+  if (!truncated && current) flushCurrent();
 
   if (sections.length === 0) return [];
   if (sections.length === 1) {
     const only = sections[0];
-    const body = only.lines.join('\n').trim();
-    const markdown = /^#{1,2}\s/.test(body) ? body : `# ${only.title || title}\n\n${body}`;
+    const onlyBody = only.lines.join('\n').trim();
+    const markdown = /^#{1,2}\s/.test(onlyBody) ? onlyBody : `# ${only.title || title}\n\n${onlyBody}`;
     return [{ title: only.title || title, markdown }];
   }
   return sections.map((section) => ({
@@ -509,6 +571,7 @@ export interface McpSyncInput {
 
 /** 3) MCP 知识库同步：调一次工具，按标题切分为多份资料快照。 */
 export async function syncFromMcp(packId: string, input: McpSyncInput): Promise<TopicSyncResult> {
+  return withPackWriteLock(packId, async () => {
   const pack = await requirePack(packId);
   const toolId = String(input.toolId ?? '').trim();
   if (!toolId) throw new TopicPackError('请选择 MCP 工具');
@@ -530,15 +593,42 @@ export async function syncFromMcp(packId: string, input: McpSyncInput): Promise<
   const text = extractMcpText(payload).trim();
   if (!text) throw new TopicPackError('MCP 工具未返回可解析文本', 502);
 
-  const docs = splitMcpDocument(input.titlePrefix || pack.title, text);
-  let slots = await remainingSlots(packId);
-  let nextOrdinal = maxOrdinal(await listPackMaterialRows(packId)) + 1;
+  // 多切 1 份用于识别「响应超过单包上限」，避免把 2MB 响应切出数万份文档。
+  const docsAll = splitMcpDocument(input.titlePrefix || pack.title, text, TOPIC_PACK_MATERIAL_LIMIT + 1);
+  const truncated = docsAll.length > TOPIC_PACK_MATERIAL_LIMIT;
+  const docs = truncated ? docsAll.slice(0, TOPIC_PACK_MATERIAL_LIMIT) : docsAll;
+  if (truncated) {
+    result.failed.push({
+      name: 'MCP 同步',
+      reason: `MCP 返回文档超过 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限，仅同步前 ${TOPIC_PACK_MATERIAL_LIMIT} 份`,
+    });
+  }
+  // 文档序号进 materialId 种子：同名标题（如多个「概述」）不再互相覆盖；改名/删除后旧快照可被消失检测摘除。
+  const entries = docs.map((doc, index) => ({
+    doc,
+    displayName: `${doc.title}.md`,
+    materialId: stableMaterialId(packId, `mcp::${toolId}::${index}::${doc.title}`),
+  }));
+  const seenMaterialIds = new Set(entries.map((entry) => entry.materialId));
+  const existingRows = await listPackMaterialRows(packId);
+  // 消失检测只圈定同一 toolId 的 mcp 来源；截断时清单不完整，不摘除任何旧快照（与本地目录同口径）。
+  const staleRows = truncated
+    ? []
+    : existingRows.filter(
+        (row) => row.sourceKind === 'mcp' && row.sourceRef === toolId && !seenMaterialIds.has(row.materialId)
+      );
+  const staleIds = new Set(staleRows.map((row) => row.materialId));
+  const activeRows = existingRows.filter((row) => !staleIds.has(row.materialId));
+  // 满额判断与「是否已存在」全走内存：避免每份文档先查一次 DB（尤其满额后仍逐份查询）。
+  const existingById = new Map<string, { ordinal: number }>(
+    activeRows.map((row) => [row.materialId, { ordinal: row.ordinal }])
+  );
+  let slots = Math.max(0, TOPIC_PACK_MATERIAL_LIMIT - activeRows.length);
+  let nextOrdinal = maxOrdinal(existingRows) + 1;
 
-  for (const doc of docs) {
-    const displayName = `${doc.title}.md`;
-    const materialId = stableMaterialId(packId, `mcp::${toolId}::${doc.title}`);
-    // 同 upload：满额时同名同标题的快照更新应照常覆盖已有资料，不占新名额。
-    const existing = await findPackMaterialRow(packId, materialId);
+  for (const entry of entries) {
+    const { doc, displayName, materialId } = entry;
+    const existing = existingById.get(materialId) ?? null;
     if (slots <= 0 && !existing) {
       result.failed.push({ name: displayName, reason: `已达到 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限` });
       continue;
@@ -563,36 +653,49 @@ export async function syncFromMcp(packId: string, input: McpSyncInput): Promise<
         warnings: parsed.warnings,
         sizeBytes: Buffer.byteLength(doc.markdown, 'utf-8'),
       },
-      nextOrdinal
+      nextOrdinal,
+      existing
     );
     if (outcome === 'added') {
       result.added.push(displayName);
       slots -= 1;
+      existingById.set(materialId, { ordinal: nextOrdinal });
       nextOrdinal += 1;
     } else {
       result.updated.push(displayName);
     }
   }
 
-  if (result.added.length || result.updated.length) {
+  // 本次响应里没出现的同来源快照 → 软归档 + 删索引行（上游改名/删除不再留下僵尸快照）。
+  for (const row of staleRows) {
+    archiveMaterial(topicOwnerKey(packId), row.materialId);
+    await deletePackMaterialRow(packId, row.materialId);
+    result.removed.push(row.displayName);
+  }
+
+  if (result.added.length || result.updated.length || result.removed.length) {
     await touchTopicPackSyncedAt(packId, new Date());
     enqueueTopicPackIndex(packId);
   }
   return result;
+  });
 }
 
 /** 摘除单份资料（DB 行移除 + 磁盘软归档，保留历史原文供在学路径引用回看）。 */
 export async function detachPackMaterial(packId: string, materialId: string): Promise<void> {
+  return withPackWriteLock(packId, async () => {
   await requirePack(packId);
   const row = await findPackMaterialRow(packId, materialId);
   if (!row) throw new TopicPackError('资料不存在', 404);
   await deletePackMaterialRow(packId, materialId);
   archiveMaterial(topicOwnerKey(packId), materialId);
   enqueueTopicPackIndex(packId);
+  });
 }
 
 /** 批量重排（按传入 materialId 顺序写 ordinal）。 */
 export async function reorderPackMaterials(packId: string, orderedMaterialIds: string[]): Promise<void> {
+  return withPackWriteLock(packId, async () => {
   await requirePack(packId);
   const rows = await listPackMaterialRows(packId);
   const known = new Set(rows.map((row) => row.materialId));
@@ -614,6 +717,7 @@ export async function reorderPackMaterials(packId: string, orderedMaterialIds: s
     ordinal += 1;
   }
   enqueueTopicPackIndex(packId);
+  });
 }
 
 /** 删除专题包时清理其资料目录（DB 行由外键级联删除）。 */

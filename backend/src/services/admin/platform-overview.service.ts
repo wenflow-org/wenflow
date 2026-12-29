@@ -371,7 +371,13 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
     /* 业务量口径（2026-12-05）：excludeTest 时与业务列表页同源（排除测试/审计账号），
        否则退回非虚拟口径。只作用于用户/路径/任务/对话这四组业务事实；
        调用量、token、成本仍用上面的非虚拟口径（理由见函数头注释）。 */
-    const bizUserIds = excludeTest ? await findRealUserIds() : realUserIds;
+    /* D6-02（2026-12-29 审计）：任务 KPI 走 subtasks.userId 归属过滤，这里的 id 清单必须与
+       statBizUserWhere 同源——同样叠加 deletedAt: null，否则已软删用户的 subtasks 仍被计入
+       「总任务数/已完成任务数」，与同页用户/路径/对话（走 statBizUserWhere）不是同一批人。
+       运行量口径 realUserSet 保持非虚拟全量（含软删账号的历史调用仍计入成本/调用观测）。 */
+    const bizUserIds = excludeTest
+      ? await findRealUserIds({ deletedAt: null })
+      : await findNonVirtualUserIds({ deletedAt: null });
     const bizUserSet = new Set(bizUserIds);
     const statBizUserWhere = excludeTest
       ? await buildRealUserWhere({ deletedAt: null })
@@ -470,6 +476,7 @@ export async function computeOverviewStats(force = false, excludeTest = false): 
       // 总任务数（业务量口径）
       // 口径修复：subtasks.users 关系建在 usersId 上，而生产创建路径只写 userId（usersId 全为 null），
       // 用 users 关系过滤会恒为 0 → 漏斗「任务/完成」永久 0。改为按 userId 归属过滤。
+      // D6-02：bizUserSet 已与 statBizUserWhere 同源（含 deletedAt: null），不再计入软删用户。
       prisma.subtasks.count({
         where: { userId: { in: [...bizUserSet] } },
       }),

@@ -16,7 +16,6 @@
  * learning_paths / agent_call_logs；本表只存本次运行的快照，便于抽屉直接展示与复盘重跑。
  */
 import prisma from '../../config/database';
-import telemetryPrisma from '../../config/telemetry-database';
 import { logger } from '../../utils/logger';
 import { createSessionForProfile } from '../../modules/virtual-lab/session-factory';
 import blackboxVirtualLearnerRunner from '../../modules/virtual-lab/blackbox-runner';
@@ -24,6 +23,11 @@ import { runBackgroundTask } from './topic-pack-background';
 import { summarizeCosts } from '../cost/model-cost';
 import { extractMaterialUsageFromTemplate } from '../materials/topic-pack-bridge';
 import { runWithContext } from '../../gateway/api-gateway/context';
+import { safeJsonParse } from '../../utils/safe-json';
+import {
+  listSessionAiCallRows,
+  teachingSessionIdsFromStageResults,
+} from '../../core/session-ai-calls';
 import { isTopicStatus, scopeListFromColumn, type TopicStatus } from './topic-pack.contract';
 import { findTopicPackById, listPackMaterialRows } from './topic-pack.repo';
 import { TopicPackError } from './topic-pack.service';
@@ -339,14 +343,38 @@ async function collectPathMetrics(input: {
   };
 }
 
-async function sessionCost(sessionId: string): Promise<{
+/**
+ * 单会话成本（D1-P1-03）：复用 session-ai-calls 的四路归属口径——
+ * ① 虚拟会话 id、② goalConversationId、③ teachingSessionIds、④ metadata.pathId = learningPathId，
+ * 只认 api-gateway 汇总行（skill 明细行不重复计），再对去重后的行做 token/金额汇总。
+ * 此前只按 sessionId = 虚拟会话 id 归集，会系统性漏掉平台侧 goal/teaching/path 调用。
+ */
+async function sessionCost(sessionId: string, known?: {
+  conversationId?: string | null;
+  pathId?: string | null;
+}): Promise<{
   promptTokens: number;
   completionTokens: number;
   usd: number | null;
 }> {
-  const rows = await telemetryPrisma.agent_call_logs.findMany({
-    where: { sessionId },
-    select: { model: true, promptTokens: true, completionTokens: true },
+  const session = await prisma.virtual_sessions.findUnique({
+    where: { id: sessionId },
+    select: {
+      userId: true,
+      goalConversationId: true,
+      learningPathId: true,
+      stageResults: true,
+      createdAt: true,
+    },
+  });
+  const stageResults = safeJsonParse<Record<string, unknown>>(session?.stageResults ?? null, {});
+  const rows = await listSessionAiCallRows({
+    id: sessionId,
+    userId: session?.userId ?? null,
+    goalConversationId: session?.goalConversationId ?? known?.conversationId ?? null,
+    learningPathId: session?.learningPathId ?? known?.pathId ?? null,
+    teachingSessionIds: teachingSessionIdsFromStageResults(stageResults),
+    since: session?.createdAt ?? null,
   });
   const summary = summarizeCosts(rows.map((row) => ({
     model: row.model || '',
@@ -659,7 +687,10 @@ export async function startTopicPackValidation(
             result.materialCount = materialIds.length;
           }
           if (result.sessionId) {
-            const cost = await sessionCost(result.sessionId);
+            const cost = await sessionCost(result.sessionId, {
+              conversationId: result.conversationId,
+              pathId: result.pathId,
+            });
             Object.assign(result, cost);
           }
           results.push(result);

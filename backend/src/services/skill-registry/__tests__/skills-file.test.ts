@@ -102,7 +102,7 @@ describe('skills-file loader（P0 户口簿）', () => {
       'skill:profile-concept-consolidate',
       'skill:profile-concept-load',
     ]);
-    expect(members.get('simulation-agent')).toHaveLength(9);
+    expect(members.get('simulation-agent')).toHaveLength(8);
     expect(members.has('mcp-tool')).toBe(false);
   });
 

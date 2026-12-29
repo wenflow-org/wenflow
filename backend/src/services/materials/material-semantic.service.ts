@@ -49,6 +49,34 @@ export const DEFAULT_SAMPLING_HEAD_RATIO = 0.4;
 /** 单次语义调用的超时（毫秒）——到点按无结果处理。 */
 export const DEFAULT_SEMANTIC_TIMEOUT_MS = 12_000;
 
+/** 语义超时的错误码：由 withTimeout 抛出，外层 catch 统一记 warn + 计数（D5-03）。 */
+export const SEMANTIC_TIMEOUT_CODE = 'SEMANTIC_TIMEOUT';
+
+/** 语义层可观测计数（进程内；用于日志/诊断，不做持久化）。 */
+let semanticTimeoutCount = 0;
+let semanticFailureCount = 0;
+
+export function getMaterialSemanticDiagnostics(): { timeoutCount: number; failureCount: number } {
+  return { timeoutCount: semanticTimeoutCount, failureCount: semanticFailureCount };
+}
+
+/** 测试用：重置进程内语义诊断计数。 */
+export function resetMaterialSemanticDiagnostics(): void {
+  semanticTimeoutCount = 0;
+  semanticFailureCount = 0;
+}
+
+class SemanticTimeoutError extends Error {
+  readonly code = SEMANTIC_TIMEOUT_CODE;
+  readonly timeoutMs: number;
+
+  constructor(timeoutMs: number) {
+    super(`语义检索超时（${timeoutMs}ms）`);
+    this.name = 'SemanticTimeoutError';
+    this.timeoutMs = timeoutMs;
+  }
+}
+
 /** 语义层总开关（默认开；`MATERIAL_SEMANTIC_DISABLED=1` 关闭 → 全站退回纯结构化取回）。 */
 export function isMaterialSemanticEnabled(): boolean {
   return process.env.MATERIAL_SEMANTIC_DISABLED !== '1';
@@ -68,17 +96,23 @@ export interface RecallHit {
   rerankScore?: number;
 }
 
-/** 给 promise 加超时；超时/异常都收敛成 fallback（默认 null）。 */
-async function withTimeout<T>(task: Promise<T>, ms: number, fallback: T): Promise<T> {
+/**
+ * 给 promise 加超时：超时抛 `SEMANTIC_TIMEOUT`（不再静默 resolve fallback），
+ * 由调用方统一 `logger.warn` + 计数；异常同样向上抛，由调用方 fail-open。
+ * `onTimeout` 用于取消底层请求（如 abort 正在跑的嵌入）。
+ */
+async function withTimeout<T>(task: Promise<T>, ms: number, onTimeout?: () => void): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
-  const gate = new Promise<T>((resolve) => {
-    timer = setTimeout(() => resolve(fallback), ms);
+  const gate = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      // 先以 SEMANTIC_TIMEOUT 结束竞速，再取消底层请求（避免 abort 导致的其它拒绝抢先落定）
+      reject(new SemanticTimeoutError(ms));
+      onTimeout?.();
+    }, ms);
     if (typeof timer.unref === 'function') timer.unref();
   });
   try {
     return await Promise.race([task, gate]);
-  } catch {
-    return fallback;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -204,6 +238,8 @@ export async function recallMaterialChunks(params: {
   if (!query) return [];
   const topK = Math.max(1, params.topK ?? DEFAULT_RECALL_TOP_K);
   const timeoutMs = params.timeoutMs ?? DEFAULT_SEMANTIC_TIMEOUT_MS;
+  // 超时后 abort 底层嵌入请求，避免上游慢请求继续占用配额（D5-03）。
+  const controller = new AbortController();
 
   try {
     return await withTimeout(
@@ -218,7 +254,7 @@ export async function recallMaterialChunks(params: {
         if (records.length === 0) return [];
 
         // 嵌入查询词（一次）；块向量走各自侧车索引
-        const queryEmbedded = await embedTexts({ input: query }, { timeoutMs });
+        const queryEmbedded = await embedTexts({ input: query }, { timeoutMs, signal: controller.signal });
         const queryVec = queryEmbedded.vectors[0]?.embedding;
         if (!queryVec || queryVec.length === 0) return [];
 
@@ -226,7 +262,10 @@ export async function recallMaterialChunks(params: {
         for (const record of records) {
           const found = readMaterial(record.userId, record.id);
           if (!found) continue;
-          const index = await ensureMaterialVectorIndex(found.record, found.markdown, { timeoutMs });
+          const index = await ensureMaterialVectorIndex(found.record, found.markdown, {
+            timeoutMs,
+            signal: controller.signal,
+          });
           if (!index) continue;
           for (const chunk of index.chunks) {
             if (!chunk.vector || chunk.vector.length !== queryVec.length) continue;
@@ -254,13 +293,26 @@ export async function recallMaterialChunks(params: {
         return hits;
       })(),
       timeoutMs,
-      []
+      () => controller.abort()
     );
   } catch (error) {
-    logger.warn('[material-semantic] 召回失败（fail-open）', {
-      userId: params.userId,
-      error: error instanceof Error ? error.message : String(error),
-    });
+    const code = error && typeof error === 'object' ? (error as { code?: unknown }).code : undefined;
+    if (code === SEMANTIC_TIMEOUT_CODE) {
+      semanticTimeoutCount += 1;
+      logger.warn('[material-semantic] 召回超时，按空结果降级（fail-open）', {
+        userId: params.userId,
+        timeoutMs,
+        code: SEMANTIC_TIMEOUT_CODE,
+        timeoutCount: semanticTimeoutCount,
+      });
+    } else {
+      semanticFailureCount += 1;
+      logger.warn('[material-semantic] 召回失败（fail-open）', {
+        userId: params.userId,
+        error: error instanceof Error ? error.message : String(error),
+        failureCount: semanticFailureCount,
+      });
+    }
     return [];
   }
 }

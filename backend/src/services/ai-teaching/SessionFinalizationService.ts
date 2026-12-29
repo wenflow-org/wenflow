@@ -38,8 +38,15 @@ const OPEN_TEACHING_STATUSES = ['initializing', 'active', 'paused', 'timeout', '
  * 而界面上又没有「暂停/放弃当前任务」入口——学员被卡死在无法完成、无法重排的死路里。
  * 复位只动 in_progress，不碰 completed；会话与学习痕迹全部保留。
  */
-async function resetTaskAfterEndOnly(taskId?: string | null, userId?: string | null): Promise<void> {
+async function resetTaskAfterEndOnly(
+  taskId?: string | null,
+  userId?: string | null,
+  mode?: string | null,
+): Promise<void> {
   if (!taskId || !userId) return;
+  // D3-08（2026-12-29）：review/extension 借用主任务 taskId，结束一节复习课/延伸课
+  // 不能把学员正在学的主任务 in_progress 复位成 todo；仅 tutor（或历史/空 mode）复位。
+  if (mode === 'review' || mode === 'extension') return;
   try {
     const openLeft = await prisma.teaching_sessions.count({
       where: { taskId, userId, status: { in: [...OPEN_TEACHING_STATUSES] } }
@@ -258,21 +265,8 @@ export class SessionFinalizationService {
         };
       }
       const completedSession = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
-      // 复习课完成标记：前端以 reviewCompletion==='completed' 判定收束完成（否则永远走兜底文案）。
-      // 判据同 #239：收束完成看状态机（status==='completed'），不看 wrapup——短复习课也可能是
-      // 幽灵课（wrapup 留 NULL），若以此拦住标记，前端会一直判「未完成」而反复重试。
-      if (completedSession.status === 'completed') {
-        await teachingSessionRepository.markReviewCompleted(input.sessionId).catch((error: unknown) => {
-          logger.warn('[finalize] 复习课完成标记写入失败（不影响收束）:', error);
-        });
-      }
-      // 断链修复 P0-1/2 + 单一写入者（2026-09-17）：复习结果**只采集**，写入统一走 review:completed
-      // 事件消费者（幂等/可重放）。此前这里还直写记忆引擎，与消费者叠加成 2~3 次应用（审计 §4.2(1)）。
-      // 入队前置（F2 收紧）：endSession 已真正成功（completed + wrapup），且非弃跑等非正常终态。
-      const reviewItems = await this.collectReviewOutcomes(completedSession);
-      if (reviewItems.length > 0 && shouldEnqueueWarmupWriteback(completedSession, input.endReason)) {
-        await enqueueReviewCompletedEvent(completedSession, reviewItems);
-      }
+      // 复习结果收束落库 + 入队抽为公共实现（D3-07：自动重试成功路径复用同一段）。
+      await this.persistReviewCompletion(completedSession, input.endReason);
       return this.completedResponse(completedSession, result.operationId, {
         status: 'skipped',
         alreadyCompleted: false
@@ -314,7 +308,11 @@ export class SessionFinalizationService {
         // 否则可能把已结算任务（或重启后的 in_progress 任务）错误复位为 todo。
         const wasTerminal = session.status === 'completed' || session.status === 'abandoned';
         if (!wasTerminal && abandonedSession?.status === 'abandoned') {
-          await resetTaskAfterEndOnly(abandonedSession.taskId || session.taskId, abandonedSession.userId || session.userId);
+          await resetTaskAfterEndOnly(
+            abandonedSession.taskId || session.taskId,
+            abandonedSession.userId || session.userId,
+            abandonedSession.mode || session.mode,
+          );
         }
         return this.completedResponse(abandonedSession, operationId, {
           // taskCompletion='skipped'（批 21，CRIT_METRICS_MISMATCH u04 reeval22 critical）：结算确实被
@@ -342,7 +340,7 @@ export class SessionFinalizationService {
       }
       const completedSession = await teachingSessionRepository.assertOwnership(input.sessionId, input.userId);
       await this.applyWarmupExtractionGuarded(completedSession, input.endReason);
-      await resetTaskAfterEndOnly(completedSession.taskId, completedSession.userId);
+      await resetTaskAfterEndOnly(completedSession.taskId, completedSession.userId, completedSession.mode);
       return this.completedResponse(completedSession, result.operationId, {
         status: 'skipped',
         alreadyCompleted: false
@@ -597,6 +595,48 @@ export class SessionFinalizationService {
       projectionStatus: await this.resolveProjectionStatus(session),
       finalization: finalizationState(session)
     };
+  }
+
+  /**
+   * 复习结果收束落库 + 入队（D3-07 抽公共实现）：
+   * `complete_review` 正常路径与「收束失败自动重试成功」路径共用同一段。
+   * - 复习课完成标记：前端以 reviewCompletion==='completed' 判定收束完成（否则永远走兜底文案）。
+   *   判据同 #239：收束完成看状态机（status==='completed'），不看 wrapup——短复习课也可能是
+   *   幽灵课（wrapup 留 NULL），若以此拦住标记，前端会一直判「未完成」而反复重试。
+   * - 断链修复 P0-1/2 + 单一写入者（2026-09-17）：复习结果**只采集**，写入统一走 review:completed
+   *   事件消费者（幂等/可重放）。入队前置（F2 收紧）：endSession 已真正成功（completed + wrapup），
+   *   且非弃跑等非正常终态。
+   */
+  private async persistReviewCompletion(
+    completedSession: TeachingSessionRecord,
+    endReason: string | undefined,
+  ): Promise<void> {
+    if (completedSession.status === 'completed') {
+      await teachingSessionRepository.markReviewCompleted(completedSession.id).catch((error: unknown) => {
+        logger.warn('[finalize] 复习课完成标记写入失败（不影响收束）:', error);
+      });
+    }
+    const reviewItems = await this.collectReviewOutcomes(completedSession);
+    if (reviewItems.length > 0 && shouldEnqueueWarmupWriteback(completedSession, endReason)) {
+      await enqueueReviewCompletedEvent(completedSession, reviewItems);
+    }
+  }
+
+  /**
+   * D3-07（2026-12-29）：收束失败由 `retryFailedFinalizations` 用 `end_only` 自动重试成功后，
+   * 若会话是复习课（mode=review 或失败请求原本是 complete_review），补跑
+   * markReviewCompleted + collectReviewOutcomes + enqueueReviewCompletedEvent。
+   * 正常 complete_review 已走上面的分支；这里只服务自动重试成 end_only 的补偿路径。
+   */
+  async completeReviewAfterRetry(
+    sessionId: string,
+    userId: string,
+    endReason?: string,
+  ): Promise<boolean> {
+    const session = await teachingSessionRepository.assertOwnership(sessionId, userId);
+    if (session.status !== 'completed') return false;
+    await this.persistReviewCompletion(session, endReason);
+    return true;
   }
 
   /**

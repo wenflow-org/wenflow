@@ -11,7 +11,7 @@ import { teachingSessionRepository } from '../../../services/ai-teaching/Teachin
 import { findTeachingSessionsByPathId } from '../../../services/admin/session-console.repo';
 import { teachingSessionHistoryOf } from '../../../services/admin/session-console.history';
 import { signProjectionToken } from '../../../utils/projection-token';
-import { countSessionAiCalls, mergeSessionAiCalls, teachingSessionIdsFromStageResults } from '../services/session-ai-calls';
+import { countSessionAiCalls, mergeSessionAiCalls, teachingSessionIdsFromStageResults } from '../../../core/session-ai-calls';
 import { virtualSessionReclaimService } from '../../../modules/virtual-lab/session-reclaim.service';
 import { simulatedDayService } from '../services/simulated-day.service';
 import { resolveSessionBudget } from '../../../modules/virtual-lab/session-budget';

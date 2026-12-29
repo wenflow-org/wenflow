@@ -41,7 +41,7 @@
     },
     "tools": {
       "type": "array",
-      "description": "平台 MCP 工具。transport=http（默认）时为通用 HTTP 端点；transport=mcp 时该条目代表一个真 MCP server（endpoint 为其地址，工具运行时经 tools/list 发现，按 <id>:<toolName> 寻址）。type 常见取值：http | code | search（对远程工具不参与执行分支）。本机进程（endpoint=local）通道已下线。",
+      "description": "平台 MCP 工具。transport=http（默认）时为通用 HTTP 端点；transport=mcp 时该条目代表一个真 MCP server（工具运行时经 tools/list 发现，按 <id>:<toolName> 寻址），线上传输由 config.mcpTransport 选择：streamable-http（默认，endpoint 为服务地址）/ sse（旧版 HTTP+SSE 双通道，endpoint 为 SSE 地址）/ stdio（子进程，用 config.command/args/cwd/env，endpoint 可留空，命令必须命中 MCP_STDIO_ALLOWED_COMMANDS 白名单）。type 常见取值：http | code | search（对远程工具不参与执行分支）。本机进程（endpoint=local）通道已下线。",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -52,11 +52,48 @@
           "description": { "type": "string" },
           "type": { "type": "string" },
           "transport": { "enum": ["http", "mcp"] },
-          "endpoint": { "type": "string" },
+          "endpoint": { "type": "string", "description": "服务地址（streamable-http/sse）；stdio 传输可留空。" },
           "apiKey": { "type": "string" },
           "userAccessible": { "type": "boolean" },
+          "allowedTools": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "工具级白名单（transport=mcp）：普通用户只能调用列出的工具名；未配置/空数组视为不开放任何工具（fail-closed）；管理员不受限。"
+          },
+          "auth": {
+            "type": "object",
+            "description": "MCP server 鉴权（D5-07）：bearer（默认，使用 apiKey）/ header（自定义 headerName）/ none / oauth。OAuth 走 tokenUrl 动态取 token 并在过期前或 401 时刷新重试；clientSecret/refreshToken/accessToken 落盘加密、接口不回显、不写日志。",
+            "additionalProperties": false,
+            "properties": {
+              "type": { "enum": ["bearer", "header", "none", "oauth"] },
+              "headerName": { "type": "string" },
+              "tokenUrl": { "type": "string" },
+              "clientId": { "type": "string" },
+              "clientSecret": { "type": "string" },
+              "refreshToken": { "type": "string" },
+              "scope": { "type": "string" },
+              "audience": { "type": "string" },
+              "accessToken": { "type": "string" },
+              "refreshSkewSeconds": { "type": "integer", "minimum": 0, "maximum": 3600 }
+            }
+          },
           "enabled": { "type": "boolean" },
-          "config": { "type": "object", "additionalProperties": true }
+          "config": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "运行时配置。受管键：timeout/toolsTtlMs/sessionTtlMs/authHeader/mcpTransport/command/args/cwd/env。",
+            "properties": {
+              "timeout": { "type": "integer", "minimum": 100, "maximum": 300000 },
+              "toolsTtlMs": { "type": "integer", "minimum": 0, "maximum": 86400000 },
+              "sessionTtlMs": { "type": "integer", "minimum": 1 },
+              "authHeader": { "type": "string" },
+              "mcpTransport": { "enum": ["streamable-http", "sse", "stdio"] },
+              "command": { "type": "string", "description": "STDIO 可执行文件路径；必须命中 MCP_STDIO_ALLOWED_COMMANDS 白名单（未配置则 fail-closed）" },
+              "args": { "type": "array", "items": { "type": "string" }, "maxItems": 64 },
+              "cwd": { "type": "string" },
+              "env": { "type": "object", "additionalProperties": { "type": "string" } }
+            }
+          }
         }
       }
     },

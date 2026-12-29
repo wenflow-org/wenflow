@@ -187,6 +187,34 @@ export interface ProcessStudentMessageOptions {
   settlementResult?: (base: Record<string, unknown>) => object;
 }
 
+/**
+ * D3-02（2026-12-29）：从失败 end_only 操作的 requestJson 取回原始 endReason。
+ *
+ * complete_task 的自动关课若失败，`sessionArtifacts.endReason` 仍是最后一个回合写入的
+ * 回合态值（如 completion-candidate）。旧重试从 artifacts 猜 endReason → 把 task-completed
+ * 改写成回合态值，之后 retryPendingTaskCompletions / findCompletionPendingSession 只认
+ * endReason==='task-completed'，任务结算补偿永不触发（课已 completed、任务仍 in_progress）。
+ * 原始意图持久化在 operation.requestJson.endReason 里，重试时原样取回。
+ *
+ * D3-07（2026-12-29）：同一份 requestJson 里的 action 还能识别失败请求原本是否为
+ * complete_review（endSession 内部统一记成 action=end_only），供重试成功后补复习结算。
+ */
+function readFailedOperationRequest(requestJson: string | null | undefined): {
+  endReason: string | null;
+  action: string | null;
+} {
+  if (!requestJson) return { endReason: null, action: null };
+  try {
+    const parsed = JSON.parse(requestJson) as { endReason?: unknown; action?: unknown };
+    return {
+      endReason: typeof parsed?.endReason === 'string' && parsed.endReason ? parsed.endReason : null,
+      action: typeof parsed?.action === 'string' && parsed.action ? parsed.action : null,
+    };
+  } catch {
+    return { endReason: null, action: null };
+  }
+}
+
 export class AITeachingOrchestrator {
   private idleTimeoutMs = 120 * 60 * 1000;
   /** 长时间未恢复的 paused 会话视为放弃：超过该阈值按超时兜底处理（用户可随时通过下一轮教学回合恢复） */
@@ -381,7 +409,7 @@ export class AITeachingOrchestrator {
       },
       orderBy: { updatedAt: 'asc' },
       take: 5,
-      select: { id: true, userId: true, revision: true, teachingState: true },
+      select: { id: true, userId: true, revision: true, teachingState: true, mode: true },
     });
     if (candidates.length === 0) return 0;
 
@@ -389,7 +417,7 @@ export class AITeachingOrchestrator {
     for (const session of candidates) {
       const retryKey = `auto-finalize-retry:${session.id}`;
       try {
-        const [retryLedger, latestFailure] = await Promise.all([
+        const [retryLedger, latestFailure, latestFailedEndOnly] = await Promise.all([
           prisma.session_finalization_operations.findUnique({
             where: { sessionId_idempotencyKey: { sessionId: session.id, idempotencyKey: retryKey } },
             select: { status: true, attemptCount: true, retryable: true },
@@ -398,6 +426,12 @@ export class AITeachingOrchestrator {
             where: { sessionId: session.id },
             orderBy: { createdAt: 'desc' },
             select: { status: true, retryable: true, errorCode: true },
+          }),
+          // D3-02：最近一次失败 end_only 的 requestJson 保存了原始 endReason（如 task-completed）
+          prisma.session_finalization_operations.findFirst({
+            where: { sessionId: session.id, action: 'end_only', status: 'failed' },
+            orderBy: { createdAt: 'desc' },
+            select: { requestJson: true },
           }),
         ]);
         if (latestFailure?.status === 'failed' && latestFailure.retryable === false) continue;
@@ -415,9 +449,19 @@ export class AITeachingOrchestrator {
           }
           return parseSessionArtifacts(teachingState);
         })();
-        const endReason = typeof artifacts.endReason === 'string' && artifacts.endReason
-          ? artifacts.endReason
-          : 'manual-end';
+        const failedRequest = readFailedOperationRequest(latestFailedEndOnly?.requestJson);
+        // D3-07：复习课（mode=review）或原失败请求就是 complete_review（endSession 内部
+        // 以 action=end_only 记账，原 action 保留在 requestJson.action）→ 重试成功后补复习结算。
+        const isReviewRetry = session.mode === 'review' || failedRequest.action === 'complete_review';
+        // D3-02：优先取失败 end_only 操作的 requestJson.endReason（complete_task 自动关课失败后
+        // 仍能保留 task-completed 标记）；缺失/不可解析才回退 artifacts.endReason / manual-end。
+        // 复习课缺省回退 review-completed（与 complete_review 正常入口口径一致）。
+        const endReason = failedRequest.endReason
+          ?? (isReviewRetry
+            ? 'review-completed'
+            : (typeof artifacts.endReason === 'string' && artifacts.endReason
+              ? artifacts.endReason
+              : 'manual-end'));
         // 动态导入：SessionFinalizationService 反向依赖本模块的实例（endSession），静态导入成环
         const { sessionFinalizationService } = await import('./SessionFinalizationService');
         const result: { status?: string } = await sessionFinalizationService.finalize({
@@ -435,6 +479,27 @@ export class AITeachingOrchestrator {
           status: result?.status ?? 'ok',
           lastErrorCode: latestFailure?.errorCode ?? null,
         });
+        if (isReviewRetry && result?.status !== 'processing') {
+          // D3-07：自动重试只跑 end_only（不经过 complete_review 分支），成功后补跑
+          // markReviewCompleted + collectReviewOutcomes + enqueueReviewCompletedEvent。
+          try {
+            const completed = await sessionFinalizationService.completeReviewAfterRetry(
+              session.id,
+              session.userId,
+              endReason,
+            );
+            logger.info('[AITeaching] 复习课自动重试后补齐复习结算', {
+              sessionId: session.id,
+              endReason,
+              completed,
+            });
+          } catch (reviewError) {
+            logger.warn('[AITeaching] 复习课自动重试后补齐复习结算失败（不影响已闭合课堂）', {
+              sessionId: session.id,
+              error: reviewError instanceof Error ? reviewError.message : String(reviewError),
+            });
+          }
+        }
       } catch (error) {
         // 预检失败（revision 竞争/租约占用等）不产生 operation 行：推进冷却时间窗，避免热循环
         await prisma.teaching_sessions

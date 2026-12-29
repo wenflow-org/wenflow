@@ -37,6 +37,7 @@ const projectionsFindUnique = jest.fn();
 jest.mock('../../config/database', () => ({
   __esModule: true,
   default: {
+    users: { findUnique: jest.fn(async () => ({ id: 'user-1' })) },
     learning_paths: { findFirst: (...args: unknown[]) => learningPathsFindFirst(...args) },
     learner_projections: {
       findUnique: (...args: unknown[]) => projectionsFindUnique(...args),

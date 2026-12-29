@@ -85,8 +85,9 @@ jest.mock('../ReplanAdvisoryService', () => ({
     build: jest.fn().mockReturnValue({ shouldSuggest: false, recommendation: 'keep', ui: { options: [] } }),
     applyAttribution: jest.fn(),
   },
+  // 与真实实现同口径：extension/review 不产建议，其余照常；review 分支走 NO_ADVISORY
+  NO_ADVISORY: { shouldSuggest: false, recommendation: 'keep', ui: { options: [] } },
   toAttributionRecall: jest.fn(),
-  // 与真实实现同口径：extension/review 不产建议，其余照常
   shouldBuildReplanAdvisory: (mode: string | null | undefined) => mode !== 'extension' && mode !== 'review',
 }));
 jest.mock('../ReplanAttributionService', () => ({
@@ -495,5 +496,36 @@ describe('#200 lesson:completed 载荷：可见对话切片只带 role/content',
       expect(Object.keys(item).sort()).toEqual(['content', 'role']);
     }
     expect(dialogue[0]).toEqual({ role: 'user', content: '开始吧' });
+  });
+});
+/**
+ * D3-03（P0）：mode=review 结课时，看板点的 FSRS 排程由 review:completed 消费者单一写入。
+ * endSession 调 recordSessionOutcome 必须带 skipFsrs=true（只更新掌握度、不 +extractionCount），
+ * 否则同一批点被 recordSessionOutcome 与 review:completed 各推进一次（双写）。
+ * tutor 模式行为不变：仍带 skipFsrs=false，照常由 endSession 推进 FSRS。
+ */
+describe('D3-03：review 模式结课不再二次推进 FSRS', () => {
+  it('review 会话：recordSessionOutcome 收到 skipFsrs=true', async () => {
+    mockClaimFinalization.mockResolvedValue({
+      status: 'claimed',
+      operationId: 'end-op-review',
+      leaseOwner: 'lease-review',
+      session: session({ mode: 'review', status: 'finalizing' }),
+    });
+
+    const result = await endSession('sess-review-1', 'manual-end', 7, 'end-op-review');
+
+    expect(result.status).toBe('completed');
+    expect(mockRecordSessionOutcome).toHaveBeenCalledTimes(1);
+    // recordSessionOutcome(userId, knowledgeState, source, calibrationBias, pathId, sessionId, options)
+    expect(mockRecordSessionOutcome.mock.calls[0][6]).toEqual({ skipFsrs: true, skipEvidence: true });
+  });
+
+  it('tutor 会话：recordSessionOutcome 收到 skipFsrs=false（原 FSRS 回写不变）', async () => {
+    const result = await endSession('sess-abandon-1', 'manual-end', 7, 'end-op-tutor');
+
+    expect(result.status).toBe('completed');
+    expect(mockRecordSessionOutcome).toHaveBeenCalledTimes(1);
+    expect(mockRecordSessionOutcome.mock.calls[0][6]).toEqual({ skipFsrs: false, skipEvidence: false });
   });
 });

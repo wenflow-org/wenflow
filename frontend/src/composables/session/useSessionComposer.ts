@@ -8,7 +8,6 @@ import { askConfirm } from '@/views/admin/useConfirm'
 import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { toast } from '@/utils/toast'
 import { errMsg } from '@/views/admin/live'
-import { firstText } from '@/views/admin/cockpitFormat'
 import { VS_CONTROL_DEFS } from '@/views/admin/vlab-controls'
 import { openSubPage, subPage } from '@/views/admin/store'
 import { stageFlow, type StageKey } from '@/views/admin/cockpitStages'
@@ -22,8 +21,7 @@ export function useSessionComposer(ws: SessionWorkspace) {
     session, sessionId, busy, isBlackbox, isTerminal, isFailedTerminal, currentStage,
     goalConverged, hasPath, learningActive, pathStartable, learningBlockedReason,
     hasRunnablePathTask, wrapupAvailable, wrapupTaskSettled, hasWrapup, hasLearnHistoryOrProgress,
-    pathGeneratedOrReady, pathReviewAccepted, pathReviewStatus, pathReviewDecision, pathReview,
-    pathGenerationFailed, pathGenerationInProgress, autopilotRunning, autopilotQueued,
+    autopilotRunning, autopilotQueued,
     blackboxTraceCount, refresh, selectStageTab, frictionBudget, frictionSaving,
     simModel, simModelSaving, learnAutoTurnCap, pollingActive, startPolling
   } = ws
@@ -75,41 +73,6 @@ export function useSessionComposer(ws: SessionWorkspace) {
     if (hasPath.value) return '已有路径，不能重复生成'
     return '根据已确认的目标生成路径'
   })
-  /* 评审后的两个人工动作：接受（仅 decision=accept）或按意见重规划（decision=modify/reject） */
-  const reviewMatchesCurrentPath = computed(() =>
-    !!ws.pathId.value && firstText(pathReview.value.reviewedPathId) === ws.pathId.value
-  )
-  const reviewAwaitingDecision = computed(() => pathReviewStatus.value === 'pending' && reviewMatchesCurrentPath.value)
-  const reviewPathDisabled = computed(() =>
-    !!assistedControlBlockReason.value || !pathGeneratedOrReady.value || pathReviewAccepted.value || reviewAwaitingDecision.value
-  )
-  const reviewPathTitle = computed(() => {
-    if (assistedControlBlockReason.value) return assistedControlBlockReason.value
-    if (pathReviewAccepted.value) return '当前路径已通过评审'
-    if (reviewAwaitingDecision.value) return '已有评审结论待处理：接受或按意见重规划'
-    if (pathGenerationFailed.value) return '路径生成失败，请重新生成路径'
-    if (pathGenerationInProgress.value) return '路径正在生成或补全课程'
-    if (!pathGeneratedOrReady.value) return '请先生成并等待路径就绪'
-    return '以虚拟学习者视角评审当前路径'
-  })
-  /* 评审是独立质量旁路，不得成为 Learn 闸门：
-     decision=accept → 确认接受；decision=modify/reject → 仍提供「强制接受当前 Path」逃生口，
-     避免评审把下一步学习堵死（也可点「按意见重规划」继续修正）。 */
-  const acceptPathVisible = computed(() => reviewAwaitingDecision.value)
-  const acceptPathDisabled = computed(() => !!assistedControlBlockReason.value)
-  const acceptPathTitle = computed(() => {
-    if (assistedControlBlockReason.value) return assistedControlBlockReason.value
-    return pathReviewDecision.value === 'accept'
-      ? '确认接受评审结论。之后仍需手动启动教学'
-      : '强制接受当前路径（评审不通过也可启动教学）。之后仍需手动启动教学'
-  })
-  const replanPathVisible = computed(() =>
-    reviewAwaitingDecision.value && ['modify', 'reject'].includes(pathReviewDecision.value)
-  )
-  const replanPathDisabled = computed(() => !!assistedControlBlockReason.value)
-  const replanPathTitle = computed(() =>
-    assistedControlBlockReason.value || '根据评审意见重新生成路径方案，完成后需再次评审'
-  )
   const startLearningDisabled = computed(() =>
     !!assistedControlBlockReason.value || !pathStartable.value || learningActive.value
   )
@@ -233,21 +196,12 @@ export function useSessionComposer(ws: SessionWorkspace) {
         const ok = await askConfirm({ title: c.confirm.title, message: c.confirm.message, confirmText: c.confirm.confirmText })
         if (!ok) return
       }
-      /* 重建路径/按评审意见重规划：都会替换现有 Path 方案（覆盖型操作），必须确认 */
+      /* 重建路径：会替换现有 Path 方案（覆盖型操作），必须确认 */
       if (kind === 'resetPath') {
         const ok = await askConfirm({
           title: '重建学习路径',
           message: '将删除当前路径方案并重新生成（目标上下文保留）。\n已有教学历史或进度时会拒绝执行。',
           confirmText: '重建路径',
-          danger: false
-        })
-        if (!ok) return
-      }
-      if (kind === 'replanPath') {
-        const ok = await askConfirm({
-          title: '按评审意见重规划',
-          message: '将按当前评审意见重新规划路径方案，替换现有方案（目标上下文保留）。',
-          confirmText: '重新规划',
           danger: false
         })
         if (!ok) return
@@ -286,9 +240,6 @@ export function useSessionComposer(ws: SessionWorkspace) {
         case 'step':
         case 'auto':
         case 'advancePath':
-        case 'reviewPath':
-        case 'acceptPath':
-        case 'replanPath':
         case 'startLearning':
         case 'wrapup':
         case 'resetPath':
@@ -335,9 +286,6 @@ export function useSessionComposer(ws: SessionWorkspace) {
       if (!isBlackbox.value) {
         const tabAfterAction: Record<string, StageKey> = {
           advancePath: 'path',
-          reviewPath: 'path',
-          acceptPath: 'path',
-          replanPath: 'path',
           resetPath: 'path',
           startLearning: 'learning',
           resetLearn: 'learning',
@@ -366,8 +314,6 @@ export function useSessionComposer(ws: SessionWorkspace) {
     goalStepDisabled, goalStepTitle, goalAutoDisabled, goalAutoTitle,
     learnStepDisabled, learnStepTitle, learnAutoDisabled, learnAutoTitle,
     advancePathDisabled, advancePathTitle,
-    reviewPathDisabled, reviewPathTitle, acceptPathVisible, acceptPathDisabled, acceptPathTitle,
-    replanPathVisible, replanPathDisabled, replanPathTitle,
     startLearningDisabled, startLearningTitle, wrapupDisabled, wrapupTitle,
     resetPathDisabled, resetPathTitle, resetLearningDisabled, resetLearningTitle,
     clampLearnAutoTurnCap, saveFriction, saveModel, act

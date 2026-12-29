@@ -94,6 +94,7 @@ import {
   findSameFormGroups,
   validateConsolidation,
 } from './concept-consolidator.rules';
+import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
 
 export * from './concept-consolidator.types';
 export * from './concept-consolidator.rules';
@@ -153,6 +154,8 @@ export interface ConsolidationTx {
   deleteMisconceptionRows: (args: Record<string, unknown>) => Promise<unknown>;
   /** scope='beliefs' 的信念投影（payload.beliefs 按概念键分条） */
   findBeliefProjections: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
+  /** scope='retention-probe' 的延迟保持探针投影（payload.conceptKey 随归并迁移/散键过期） */
+  findRetentionProbes: (args: Record<string, unknown>) => Promise<ConsolidationRow[]>;
   writeProjection: (args: Record<string, unknown>) => Promise<unknown>;
   /**
    * beliefs 投影的乐观锁写回（C5）：updateMany where {projectionKey, version} 命中 1 行才成功；
@@ -180,6 +183,7 @@ function consolidationTxFrom(client: Prisma.TransactionClient): ConsolidationTx 
     updateMisconceptionMany: (args) => client.misconception_ledger.updateMany(args as Prisma.misconception_ledgerUpdateManyArgs),
     deleteMisconceptionRows: (args) => client.misconception_ledger.deleteMany(args as Prisma.misconception_ledgerDeleteManyArgs),
     findBeliefProjections: (args) => client.learner_projections.findMany(args as Prisma.learner_projectionsFindManyArgs),
+    findRetentionProbes: (args) => client.learner_projections.findMany(args as Prisma.learner_projectionsFindManyArgs),
     writeProjection: (args) => client.learner_projections.upsert(args as Prisma.learner_projectionsUpsertArgs),
     casWriteProjection: (args) => casWriteProjectionWithDelegate(
       client.learner_projections as unknown as Parameters<typeof casWriteProjectionWithDelegate>[0],
@@ -386,6 +390,8 @@ class ConceptConsolidatorService {
       strategy?: 'alias' | 'merge';
     } = {},
   ): Promise<ConceptConsolidationAudit | null> {
+    // D4-05：后台任务租约丢失后尽早中止，不再归并写库或调用 LLM。
+    throwIfJobAborted();
     const mode = options.mode ?? 'observe';
     const now = options.now ?? new Date();
     let candidates = await this.buildProjection(userId);
@@ -395,6 +401,7 @@ class ConceptConsolidatorService {
     // 同形残余（空白/大小写/全半角等纯字形差异）与自动档建议（autoApplicable + 完全同形）
     // 都不需要语义判断，也就不需要 LLM——先确定性吃掉，归并后重建候选。
     // 挂人审队列（ambiguous）的同形对被 runPreGate 明确跳过（恒为人审项）。
+    throwIfJobAborted();
     const preGate = await this.runPreGate(userId, candidates);
     if (preGate.auditUnavailable) {
       // 审计读不出来：人审队列、驳回留痕、已执行抑制集都无从得知。本轮既不归并也不调 LLM——
@@ -402,6 +409,7 @@ class ConceptConsolidatorService {
       return null;
     }
     if (preGate.merged > 0) {
+      throwIfJobAborted();
       candidates = await this.buildProjection(userId);
       if (candidates.length < 2) return await this.getAudit(userId);
     }
@@ -435,6 +443,7 @@ class ConceptConsolidatorService {
 
     let parsed: unknown = null;
     try {
+      throwIfJobAborted();
       const result = await this.deps.callSkill({
         candidates: candidates.map((item) => ({
           conceptKey: item.conceptKey,
@@ -449,12 +458,14 @@ class ConceptConsolidatorService {
       if (!result?.success) throw new Error(String(result?.error?.message || 'profile-concept-consolidate failed'));
       parsed = result.output;
     } catch (error) {
+      if (isJobAbortedOrError(error)) throw error;
       logger.warn('[profile-concept-consolidate] 归并建议生成失败（不改动任何数据）', {
         userId,
         error: error instanceof Error ? error.message : String(error),
       });
       return previous ?? null;
     }
+    throwIfJobAborted();
 
     // 人审驳回留痕（R7）：merge/对类按 canonical 抑制、散键清理按键抑制——不再重复给出。
     // 复核补全：merge-proposal 的别名一并抑制（反向建议——原别名作 canonical——同样不再出现）；
@@ -485,6 +496,7 @@ class ConceptConsolidatorService {
     });
     // 执行策略：alias（默认，非破坏：登记别名 + 改指 conceptId）/ merge（历史破坏性归并，仅用于回滚旧凭据）
     const strategy = options.strategy ?? 'alias';
+    throwIfJobAborted();
     const appliedAlias: AppliedConceptAliasMerge[] = mode === 'apply' && strategy === 'alias'
       ? await this.executeAliasMerges(userId, validated.proposals, { includeNeedsReview: options.includeNeedsReview === true })
       : [];
@@ -522,6 +534,7 @@ class ConceptConsolidatorService {
       },
     };
 
+    throwIfJobAborted();
     await this.writeAudit(userId, audit);
 
     logger.info('[profile-concept-consolidate] 归并审计已记录', {

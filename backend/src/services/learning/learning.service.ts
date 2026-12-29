@@ -994,7 +994,7 @@ class LearningService {
   async claimPathCoreGeneration(
     pathId: string,
     expectedActiveGenerationRunId?: string | null,
-    options: { allowCompleted?: boolean } = {}
+    options: { allowCompleted?: boolean; inputSnapshot?: Partial<GeneratePathData> } = {}
   ): Promise<string> {
     return claimPathCoreGeneration(pathId, expectedActiveGenerationRunId, options);
   }

@@ -15,6 +15,7 @@ import fs from 'fs';
 import path from 'path';
 import { NotFoundError } from '../../core/app-error';
 import { logger } from '../../utils/logger';
+import { resolveEmbeddingModelId } from '../embedding';
 import { runBackgroundTask } from './topic-pack-background';
 import {
   ensureMaterialVectorIndex,
@@ -35,6 +36,17 @@ const ATLAS_FILENAME = '_atlas.json';
 const ATLAS_VERSION = 1;
 const INDEX_CONCURRENCY = 2;
 const INDEX_JITTER_MS = 120;
+
+/**
+ * 专题资料向量侧车在当前 embedding 模型下是否仍新鲜（D5-02）。
+ * 期望模型必须取「当前配置」而非侧车自带的 `model`——自比恒真会让换模型后永不重建。
+ */
+export function isTopicPackVectorIndexFresh(
+  index: ReturnType<typeof readVectorIndex>,
+  markdown: string
+): boolean {
+  return isVectorIndexFresh(index, markdown, resolveEmbeddingModelId());
+}
 
 export interface TopicAtlasDocEntry {
   materialId: string;
@@ -434,7 +446,7 @@ export function enqueueTopicPackIndex(packId: string): void {
                 }
                 if (isMaterialSemanticEnabled()) {
                   const existingVec = readVectorIndex(owner, row.materialId);
-                  if (!isVectorIndexFresh(existingVec, found.markdown, existingVec?.model || '')) {
+                  if (!isTopicPackVectorIndexFresh(existingVec, found.markdown)) {
                     await ensureMaterialVectorIndex(found.record, found.markdown).catch(() => null);
                   }
                 }

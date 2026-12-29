@@ -28,6 +28,7 @@ import { executeSkillWithResult } from '../../../skills'
 import { assembleLearningState } from '../assemble-learning-state'
 import { learnerStateReviewService } from '../LearnerStateReviewService'
 import dashboardGuidanceSnapshotService from '../DashboardGuidanceSnapshotService'
+import { runWithContext } from '../../../core/request-context'
 
 const COPY = {
   headline: '评审标题',
@@ -182,6 +183,37 @@ describe('DashboardGuidanceSnapshotService', () => {
       expect(result).toEqual({ total: 1, refreshed: 1 })
       expect(executeSkillWithResult).toHaveBeenCalledTimes(1)
       expect((executeSkillWithResult as jest.Mock).mock.calls[0][1].userId).toBe('u-real')
+    })
+  })
+
+  describe('D4-05 租约信号：写快照前中止', () => {
+    it('signal 已 aborted → 不聚合/不调 LLM/不写快照，抛 AbortError', async () => {
+      const controller = new AbortController()
+      controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'))
+
+      await expect(
+        runWithContext({ abortSignal: controller.signal }, () =>
+          dashboardGuidanceSnapshotService.refresh('u-abort', 'task-completed'))
+      ).rejects.toMatchObject({ name: 'AbortError' })
+
+      expect(assembleLearningState).not.toHaveBeenCalled()
+      expect(executeSkillWithResult).not.toHaveBeenCalled()
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it('LLM 文案生成期间租约丢失 → 写快照前中止，不 update users', async () => {
+      const controller = new AbortController()
+      ;(executeSkillWithResult as jest.Mock).mockImplementationOnce(async () => {
+        controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'))
+        return { success: true, output: COPY, quality: 'model', debug: { durationMs: 12, model: 'm' }, duration: 12 }
+      })
+
+      await expect(
+        runWithContext({ abortSignal: controller.signal }, () =>
+          dashboardGuidanceSnapshotService.refresh('u-abort-mid', 'task-completed'))
+      ).rejects.toMatchObject({ name: 'AbortError' })
+
+      expect(update).not.toHaveBeenCalled()
     })
   })
 })

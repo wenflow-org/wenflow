@@ -9,6 +9,8 @@ import type { ApplicationLifecycle } from './application-lifecycle.service';
 
 export const DEFAULT_LOG_RETENTION_DAYS = 90;
 export const DEFAULT_LOG_RETENTION_INTERVAL_HOURS = 6;
+/** outbox 死信（status='dead'）保留天数：保留人工 requeue 窗口，超期后清理（D4-04） */
+export const DEFAULT_DEAD_OUTBOX_RETENTION_DAYS = 90;
 export const LOG_RETENTION_CUTOFF_BUFFER_MS = 60 * 60 * 1000;
 export const LOG_RETENTION_BATCH_SIZE = 5000;
 /** 旧虚拟会话 `logs` 裁剪后的字节预算（比写入期预算更小：这些是过期现场，只留尾部） */
@@ -143,6 +145,17 @@ export function isLogRetentionDryRun(value: string | undefined): boolean {
   return value === '1';
 }
 
+/** 解析 outbox 死信保留天数（LOG_RETENTION_DAYS_DEAD_OUTBOX，默认 90 天；非法回退默认） */
+export function resolveDeadOutboxRetentionDays(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.LOG_RETENTION_DAYS_DEAD_OUTBOX;
+  if (!raw) return DEFAULT_DEAD_OUTBOX_RETENTION_DAYS;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return DEFAULT_DEAD_OUTBOX_RETENTION_DAYS;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed <= 0) return DEFAULT_DEAD_OUTBOX_RETENTION_DAYS;
+  return parsed;
+}
+
 export function resolveVirtualSessionLogMaxBytes(env: Record<string, string | undefined> = process.env): number {
   const raw = env.VIRTUAL_SESSION_LOG_RETENTION_MAX_BYTES;
   if (!raw || raw.trim() === '') return DEFAULT_VIRTUAL_SESSION_LOG_MAX_BYTES;
@@ -164,6 +177,8 @@ export interface LogRetentionServiceOptions {
   retentionDays?: number;
   intervalMs?: number;
   dryRun?: boolean;
+  /** outbox 死信保留天数（缺省 LOG_RETENTION_DAYS_DEAD_OUTBOX，默认 90 天） */
+  deadOutboxRetentionDays?: number;
   /** 旧虚拟会话 logs 裁剪预算（字节）；<=0 则关闭该步骤 */
   virtualSessionLogMaxBytes?: number;
   /** 虚拟会话 logs 的冷却窗（小时，默认 24）；<=0 则关闭该步骤 */
@@ -178,6 +193,7 @@ export class LogRetentionService {
   private readonly database: LogRetentionDatabase;
   private readonly telemetryDatabase: LogRetentionDatabase;
   private readonly retentionDays: number;
+  private readonly deadOutboxRetentionDays: number;
   private readonly intervalMs: number;
   private readonly dryRun: boolean;
   private readonly virtualSessionLogMaxBytes: number;
@@ -188,6 +204,7 @@ export class LogRetentionService {
     this.database = options.database ?? prisma;
     this.telemetryDatabase = options.database ?? telemetryPrisma;
     this.retentionDays = options.retentionDays ?? resolveLogRetentionDays(process.env.LOG_RETENTION_DAYS);
+    this.deadOutboxRetentionDays = options.deadOutboxRetentionDays ?? resolveDeadOutboxRetentionDays();
     this.intervalMs = options.intervalMs ?? resolveLogRetentionIntervalMs(process.env.LOG_RETENTION_INTERVAL_HOURS);
     this.dryRun = options.dryRun ?? isLogRetentionDryRun(process.env.LOG_RETENTION_DRY_RUN);
     this.virtualSessionLogMaxBytes = options.virtualSessionLogMaxBytes ?? resolveVirtualSessionLogMaxBytes();
@@ -321,6 +338,22 @@ export class LogRetentionService {
       tables.push({ table: 'domain_event_outbox', deletedRows, durationMs: Date.now() - tableStartedAt });
     }
 
+    // D4-04：死信（status='dead'）此前只增不减。保留 N 天（默认 90 天）供人工 requeue 窗口，
+    // 超期后清理；先删对应 inbox 回执再删事件（与 published 清理同顺序），避免留下孤儿回执。
+    // pending/processing 永不被本分支删除。
+    {
+      const tableStartedAt = Date.now();
+      const deadCutoff = new Date(Date.now() - this.deadOutboxRetentionDays * MILLIS_PER_DAY);
+      const deletedRows = await this.cleanupDeadOutbox(deadCutoff);
+      tables.push({ table: 'domain_event_outbox_dead', deletedRows, durationMs: Date.now() - tableStartedAt });
+      logger.info('[log-retention] outbox 死信清理完成', {
+        deletedRows,
+        retentionDays: this.deadOutboxRetentionDays,
+        cutoff: deadCutoff.toISOString(),
+        dryRun: this.dryRun
+      });
+    }
+
     const virtualSessions = await this.trimVirtualSessionLogs();
 
     // dry-run 只读：不执行 WAL checkpoint（会写库/阻塞读），保持“试跑零副作用”。
@@ -443,6 +476,39 @@ export class LogRetentionService {
       return outbox;
     } catch (error) {
       logger.warn('[log-retention] outbox 清理跳过（表结构不符或不可写）', {
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return 0;
+    }
+  }
+
+  /**
+   * D4-04：outbox 死信清理（raw SQL；先清对应 inbox 回执再删事件）。
+   * 只删 `status='dead'` 且最后更新时间早于 cutoff 的行——dead 是终态（worker 不再拾取），
+   * updatedAt 即进入死信的时间；人工 requeue 出口 `requeueDeadOutboxEvents` 保持不变，
+   * 保留窗内仍可重放，超期行由本清理兜底回收。dry-run 只计数不删除。
+   */
+  private async cleanupDeadOutbox(cutoff: Date): Promise<number> {
+    try {
+      if (this.dryRun) {
+        const counted = await this.database.$queryRawUnsafe<Array<{ n: number }>>(
+          "SELECT COUNT(*) AS n FROM domain_event_outbox WHERE status = 'dead' AND updatedAt < ?",
+          cutoff.getTime()
+        );
+        return Number(counted[0]?.n ?? 0);
+      }
+      const inbox = await this.database.$executeRawUnsafe(
+        "DELETE FROM domain_event_inbox WHERE eventId IN (SELECT id FROM domain_event_outbox WHERE status = 'dead' AND updatedAt < ?)",
+        cutoff.getTime()
+      );
+      const outbox = await this.database.$executeRawUnsafe(
+        "DELETE FROM domain_event_outbox WHERE status = 'dead' AND updatedAt < ?",
+        cutoff.getTime()
+      );
+      if (inbox > 0) logger.info('[log-retention] inbox 回执随死信清理', { deletedRows: inbox });
+      return outbox;
+    } catch (error) {
+      logger.warn('[log-retention] outbox 死信清理跳过（表结构不符或不可写）', {
         error: error instanceof Error ? error.message : String(error)
       });
       return 0;

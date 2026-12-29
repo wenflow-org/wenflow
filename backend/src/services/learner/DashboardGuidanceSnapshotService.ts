@@ -11,6 +11,7 @@ import { logger } from '../../utils/logger';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import { buildNonVirtualUserWhere } from '../../utils/test-account';
 import { enqueueDashboardGuidanceRefreshJob, type DashboardGuidanceRefreshJobOptions } from '../jobs/followup-tasks';
+import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
 
 export type DashboardGuidanceTrigger =
   | 'path-created'
@@ -157,12 +158,15 @@ class DashboardGuidanceSnapshotService {
     trigger: DashboardGuidanceTrigger
   ): Promise<DashboardGuidanceSnapshotPayload | null> {
     try {
+      // D4-05：后台任务租约丢失后尽早中止，不再调用 LLM 或写快照。
+      throwIfJobAborted();
       // 共享聚合（去冗余）：四表查询/统计/learningState 构造统一走 assembleLearningState
       const assembled = await assembleLearningState(userId, { snapshotScope: 'path' });
       if (!assembled) return null;
 
       const { primaryPath, paths, sessions, learnerSnapshot, learningState, sessionWrapup, advisory, warnings } = assembled;
       if (!primaryPath) {
+        throwIfJobAborted();
         await this.clear(userId);
         return null;
       }
@@ -227,6 +231,7 @@ class DashboardGuidanceSnapshotService {
       } else {
         // v4 §5.2：统一经 executeSkillWithResult 入口（遥测/用户级开关/归一化），
         // 需读取 quality/debug/output，故用返回完整结果的版本（executeSkill 会拆包只留 output）。
+        throwIfJobAborted();
         const result = await executeSkillWithResult(adaptiveGuidanceCopyDefinition, {
           ...skillInput,
           userId,
@@ -263,6 +268,7 @@ class DashboardGuidanceSnapshotService {
       // 诊断层闭环：附带最近一次状态评审（读取失败不影响快照）
       payload.review = await loadLatestReview(userId, primaryPath.id);
 
+      throwIfJobAborted();
       await prisma.users.update({
         where: { id: userId },
         data: {
@@ -272,6 +278,8 @@ class DashboardGuidanceSnapshotService {
 
       return payload;
     } catch (error) {
+      // D4-05：租约丢失/调用方取消不是降级故障，不吞掉，交给 handler/worker 记录中止。
+      if (isJobAbortedOrError(error)) throw error;
       // 写快照失败不是「没有引导」：进降级遥测，避免下一次读快照把旧值当成新结论
       recordDegradation({
         source: 'learner/dashboard-guidance-snapshot',

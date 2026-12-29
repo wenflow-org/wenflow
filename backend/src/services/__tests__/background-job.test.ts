@@ -1,5 +1,6 @@
 import prisma from '../../config/database';
 import {
+  BACKGROUND_JOB_LONG_RUNNING_LEASE_MS,
   NonRetryableBackgroundJobError,
   backgroundJobRetryDelayMs,
   claimNextBackgroundJob,
@@ -304,6 +305,25 @@ describe('background-job worker', () => {
     await worker.tick();
 
     expect(seen).toEqual([{ attempts: 1, maxAttempts: 4 }]);
+  });
+
+  test('D4-05：handler 收到未中止的 AbortSignal；长任务泳道租约 >= 5 分钟', async () => {
+    let observed: AbortSignal | undefined;
+    const worker = new BackgroundJobWorker({ workerId: WORKER, tickMs: 60_000 }).register(
+      'demo.signal',
+      async (_payload, context) => {
+        observed = context.signal;
+        expect(context.signal?.aborted).toBe(false);
+      }
+    );
+    const job = await enqueueBackgroundJob({ jobType: 'demo.signal' });
+
+    await worker.tick();
+
+    expect(observed).toBeInstanceOf(AbortSignal);
+    expect(observed?.aborted).toBe(false);
+    expect((await getBackgroundJob(job.id))?.status).toBe('completed');
+    expect(BACKGROUND_JOB_LONG_RUNNING_LEASE_MS).toBeGreaterThanOrEqual(5 * 60_000);
   });
 
   test('NonRetryableBackgroundJobError 直接落 failed，不消耗剩余尝试次数', async () => {

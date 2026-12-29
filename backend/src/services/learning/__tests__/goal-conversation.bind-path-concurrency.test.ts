@@ -53,8 +53,8 @@ function makeDeps(overrides: Partial<GoalConversationRejudgeDeps> = {}): GoalCon
 }
 
 const input = {
-  conversation: { id: 'conv-1' },
-  data: { understanding: {}, collected: {} } as Record<string, unknown>,
+  conversation: { id: 'conv-1', userId: 'user-1', description: '学会手冲咖啡' },
+  data: { understanding: { surface_goal: '学会手冲咖啡' }, collected: {} } as Record<string, unknown>,
   expectedRevision: 3,
 };
 
@@ -73,7 +73,14 @@ describe('#212 bindGeneratingPath：CAS 落败方不留占位路径', () => {
 
     expect(result.bound).toBe(false);
     expect(deps.createGeneratingPlaceholderPath).toHaveBeenCalledTimes(1);
-    expect(mockClaimPathCoreGeneration).toHaveBeenCalledWith('lp-loser', null);
+    expect(mockClaimPathCoreGeneration).toHaveBeenCalledWith('lp-loser', null, {
+      inputSnapshot: {
+        sourceConversationId: 'conv-1',
+        userId: 'user-1',
+        description: '学会手冲咖啡',
+        createdPlaceholder: true,
+      },
+    });
     // 关键：删除而不是只标 failed——failed 行会出现在 GET /api/learning/paths
     expect(mockDeletePath).toHaveBeenCalledWith({ where: { id: 'lp-loser' } });
     expect(mockMarkActiveGenerationFailed).not.toHaveBeenCalled();
@@ -99,6 +106,72 @@ describe('#212 bindGeneratingPath：CAS 落败方不留占位路径', () => {
     expect(result.bound).toBe(false);
     expect(mockMarkActiveGenerationFailed).toHaveBeenCalledTimes(1);
     expect(mockMarkActiveGenerationFailed.mock.calls[0][0]).toBe('lp-loser');
+  });
+});
+
+/**
+ * D2-04 回归：占位创建后的异常窗口。
+ *  - claim 失败 / CAS 写库抛错：必须清理占位，不能留下「生成中」孤儿；
+ *  - 清理删除失败且有 run：退回 markActiveGenerationFailed 兜底；
+ *  - 认领 core run 时即落最小 inputSnapshot，崩溃后租约恢复能走 canAutoReplace 自动重建。
+ */
+describe('D2-04 bindGeneratingPath：占位创建后异常清理与最小恢复快照', () => {
+  it('claimPathCoreGeneration 抛错 → 删除占位并向上抛错', async () => {
+    mockClaimPathCoreGeneration.mockRejectedValueOnce(new Error('claim failed'));
+    const deps = makeDeps();
+
+    await expect(bindGeneratingPath(deps, input)).rejects.toThrow('claim failed');
+
+    expect(mockDeletePath).toHaveBeenCalledWith({ where: { id: 'lp-loser' } });
+    expect(deps.updateConversationLifecycle).not.toHaveBeenCalled();
+  });
+
+  it('CAS 绑定写库抛错 → 删除占位并向上抛错（不留下无主 generating 路径）', async () => {
+    const deps = makeDeps({
+      updateConversationLifecycle: jest.fn(async () => {
+        throw new Error('db write failed');
+      }),
+    });
+
+    await expect(bindGeneratingPath(deps, input)).rejects.toThrow('db write failed');
+
+    expect(mockClaimPathCoreGeneration).toHaveBeenCalledTimes(1);
+    expect(mockDeletePath).toHaveBeenCalledWith({ where: { id: 'lp-loser' } });
+    expect(mockMarkActiveGenerationFailed).not.toHaveBeenCalled();
+  });
+
+  it('异常清理时删除失败但 run 已认领 → 退回 markActiveGenerationFailed 兜底，仍向上抛原错', async () => {
+    mockDeletePath.mockRejectedValue(new Error('db busy'));
+    const deps = makeDeps({
+      updateConversationLifecycle: jest.fn(async () => {
+        throw new Error('original error');
+      }),
+    });
+
+    await expect(bindGeneratingPath(deps, input)).rejects.toThrow('original error');
+
+    expect(mockMarkActiveGenerationFailed).toHaveBeenCalledTimes(1);
+    expect(mockMarkActiveGenerationFailed.mock.calls[0][0]).toBe('lp-loser');
+    expect(mockMarkActiveGenerationFailed.mock.calls[0][2]).toBe('run-1');
+  });
+
+  it('会话无 description 时回退 understanding.surface_goal 作为最小快照描述', async () => {
+    mockClaimPathCoreGeneration.mockResolvedValueOnce('run-1');
+    const deps = makeDeps({ updateConversationLifecycle: jest.fn(async () => true) });
+
+    await bindGeneratingPath(deps, {
+      ...input,
+      conversation: { id: 'conv-2', userId: 'user-2' },
+    });
+
+    expect(mockClaimPathCoreGeneration).toHaveBeenCalledWith('lp-loser', null, {
+      inputSnapshot: expect.objectContaining({
+        sourceConversationId: 'conv-2',
+        userId: 'user-2',
+        description: '学会手冲咖啡',
+        createdPlaceholder: true,
+      }),
+    });
   });
 });
 

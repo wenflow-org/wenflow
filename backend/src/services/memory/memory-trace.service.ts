@@ -486,6 +486,10 @@ class MemoryTraceService {
    * 非独立信号，与 model-reference 同档；sessionId 由调用方透传）。落库失败只告警不阻断
    * 痕迹回写。注意这不是完全事件链化（直写仍是单一写入者，无 outbox 事件）——那一步
    * 动 FSRS 时序，风险大，仍挂下版本。
+   *
+   * D3-03（P0）：复习课（mode=review）的 FSRS/提取计数由 `review:completed` 消费者单一写入；
+   * 调用方传 `options.skipFsrs=true` 时本方法只更新掌握度与 `session:outcome` 证据
+   * （不传 fsrsGrade、不写 FSRS 四元组、不累计 extractionCount），避免同一批点被双倍排程。
    */
   async recordSessionOutcome(
     userId: string,
@@ -494,6 +498,10 @@ class MemoryTraceService {
     calibrationBias: 'overconfident' | 'accurate' | 'underconfident' = 'accurate',
     pathId: string | null = null,
     sessionId: string | null = null,
+    // D3-03（P0，2026-12-29）：复习课（mode=review）结课时看板点已由 review:completed
+    // 消费者单一写入 FSRS；这里传 skipFsrs=true 只更新掌握度/证据，不再二次推进 FSRS，
+    // 也不 +extractionCount（否则同一批点被连续排程两次、提取次数多加 1）。
+    options: { skipFsrs?: boolean; skipEvidence?: boolean } = {},
   ): Promise<number> {
     let count = 0;
     const at = simulatedNowOr();
@@ -502,23 +510,37 @@ class MemoryTraceService {
     // 不再 +1 extractionCount。否则提取次数等于教学回合数（实测单概念 116 次），
     // 与「被评估/复习过多少次」的列语义不符。
     let existingOutcomeKeys = new Set<string>();
-    if (sessionId) {
-      const candidateKeys = Array.from(new Set(
-        items
-          .map((item) => (item?.name ? String(item.name).trim() : ''))
-          .filter((key) => key && !isPlaceholderConceptKey(normalizeConceptKey(key)))
-      ));
-      if (candidateKeys.length > 0) {
+    // D3-03 收尾：复习课证据由 review:completed 消费者以 review:result:* 单一写入，
+    // 不再额外落 session:outcome 证据行（仍保留 recordExtraction 的掌握度更新）。
+    if (sessionId && !options.skipEvidence) {
+      const hasCandidate = items.some((item) => {
+        if (!item?.name || !String(item.name).trim()) return false;
+        const normKey = normalizeConceptKey(item.name);
+        return !!normKey && !isPlaceholderConceptKey(normKey);
+      });
+      if (hasCandidate) {
         try {
+          // D4-03（2026-12-29）：会话内去重键与 recordExtraction 的 trace 键统一用 normKey。
+          // 预查按会话读取全部 session:outcome 证据后在内存归一化，兼容历史 raw-key 行
+          // （如旧写入的 `session:outcome:闭包：作用域`）——否则名称标点漂移时旧证据匹配不到，
+          // 会被当成首次 outcome：多建一条证据、extractionCount 再 +1 并二次推进 FSRS。
           const existingOutcomeRows = await prisma.learner_evidence.findMany({
             where: {
               sessionId,
               evidenceType: 'session:outcome',
-              evidenceKey: { in: candidateKeys.map((key) => `session:outcome:${key}`) },
             },
             select: { id: true, evidenceKey: true },
           });
-          existingOutcomeKeys = new Set(existingOutcomeRows.map((row) => row.evidenceKey));
+          existingOutcomeKeys = new Set(
+            existingOutcomeRows
+              .map((row) => {
+                const key = String(row.evidenceKey || '');
+                return key.startsWith('session:outcome:')
+                  ? normalizeConceptKey(key.slice('session:outcome:'.length))
+                  : '';
+              })
+              .filter(Boolean),
+          );
         } catch (error) {
           logger.warn('[memory-trace] session:outcome 既有证据预查失败（按首次写入处理）', {
             userId,
@@ -567,83 +589,92 @@ class MemoryTraceService {
           continue;
         }
         const conceptKey = String(item.name).trim();
-        const evidenceKey = `session:outcome:${conceptKey}`;
-        let alreadyCountedInSession = (!!sessionId && existingOutcomeKeys.has(evidenceKey)) || seenInCall.has(normKey);
+        // D4-03：证据键与确定性 id 统一用归一化键（与 recordExtraction 的 trace 键同口径）；
+        // raw 名保留在 payload.conceptKey 以便展示/追溯，历史 raw-key 行由上方预查归一化兼容。
+        const evidenceKey = `session:outcome:${normKey}`;
+        const skipEvidence = options.skipEvidence === true;
+        // 跳过证据（复习课）时同样视为「已有证据」：避免误走首次写入的 FSRS/提取计数。
+        let alreadyCountedInSession = skipEvidence
+          || (!!sessionId && existingOutcomeKeys.has(normKey))
+          || seenInCall.has(normKey);
         let evidenceWriteFailed = false;
         seenInCall.add(normKey);
         const { masteryScore, stability } = mapKnowledgeStatusToMastery(item.status, item.progress, calibrationBias);
         // 证据门 + 会话内 FSRS 幂等：只有「本会话首次落证据」的那次写入推进 FSRS。
-        const provisionalGrade = fsrsGradeFromOutcome(item.status, item.progress);
-        if (sessionId) {
-          // 并发幂等门（2026-12-02）：确定性证据 id 先插，插成功者才计数/推进 FSRS；
-          // P2002 = 另一个并发收束已插过 → 本次只更新掌握度。此前「先查后写」在并发下
-          // 双方都查不到证据，各自 +1 extractionCount 并各推进一次 FSRS。
-          if (!alreadyCountedInSession) {
-            try {
-              await db.learner_evidence.create({
-                data: {
-                  id: `lev_out_${sessionId}_${conceptKey}`,
-                  eventId: outcomeEventId,
-                  evidenceKey,
-                  userId,
-                  pathId: pathId ?? null,
-                  sessionId,
-                  evidenceType: 'session:outcome',
-                  payload: JSON.stringify({
-                    conceptKey,
-                    status: item.status,
-                    progress: item.progress,
-                    masteryScore,
-                    fsrsGrade: provisionalGrade,
-                    calibrationBias,
-                    source,
-                    // #94：稳定键随证据留痕（可回溯"这条掌握度是按哪个 KC 锚定的"）
-                    ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
-                  }),
-                  confidence: 0.6,
-                  occurredAt: at,
-                },
-              });
-            } catch (error) {
-              if ((error as { code?: string })?.code === 'P2002') {
-                alreadyCountedInSession = true;
-              } else {
-                // 普通写库失败时跳过 FSRS 推进与提取计数：否则事务提交后没有证据，
-                // 串行重试会再次进入分支并重复推进 FSRS。
-                evidenceWriteFailed = true;
-                logger.warn('[memory-trace] session:outcome 证据落库失败，跳过本次 FSRS 推进与提取计数', {
-                  userId,
-                  sessionId,
-                  conceptKey,
-                  error: error instanceof Error ? error.message : String(error),
+        // D3-03：skipFsrs（复习课）时显式不取评级 → 不传 fsrsGrade、不写 FSRS 四元组、不 +extractionCount。
+        const provisionalGrade = options.skipFsrs ? null : fsrsGradeFromOutcome(item.status, item.progress);
+        if (!skipEvidence) {
+          if (sessionId) {
+            // 并发幂等门（2026-12-02）：确定性证据 id 先插，插成功者才计数/推进 FSRS；
+            // P2002 = 另一个并发收束已插过 → 本次只更新掌握度。此前「先查后写」在并发下
+            // 双方都查不到证据，各自 +1 extractionCount 并各推进一次 FSRS。
+            if (!alreadyCountedInSession) {
+              try {
+                await db.learner_evidence.create({
+                  data: {
+                    id: `lev_out_${sessionId}_${normKey}`,
+                    eventId: outcomeEventId,
+                    evidenceKey,
+                    userId,
+                    pathId: pathId ?? null,
+                    sessionId,
+                    evidenceType: 'session:outcome',
+                    payload: JSON.stringify({
+                      conceptKey,
+                      status: item.status,
+                      progress: item.progress,
+                      masteryScore,
+                      fsrsGrade: provisionalGrade,
+                      calibrationBias,
+                      source,
+                      // #94：稳定键随证据留痕（可回溯"这条掌握度是按哪个 KC 锚定的"）
+                      ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
+                    }),
+                    confidence: 0.6,
+                    occurredAt: at,
+                  },
                 });
+              } catch (error) {
+                if ((error as { code?: string })?.code === 'P2002') {
+                  alreadyCountedInSession = true;
+                } else {
+                  // 普通写库失败时跳过 FSRS 推进与提取计数：否则事务提交后没有证据，
+                  // 串行重试会再次进入分支并重复推进 FSRS。
+                  evidenceWriteFailed = true;
+                  logger.warn('[memory-trace] session:outcome 证据落库失败，跳过本次 FSRS 推进与提取计数', {
+                    userId,
+                    sessionId,
+                    conceptKey,
+                    error: error instanceof Error ? error.message : String(error),
+                  });
+                }
               }
             }
+          } else if (!legacyEvidenceRows.some((row) => row.evidenceKey === evidenceKey)) {
+            legacyEvidenceRows.push({
+              id: `lev_out_${at.getTime()}_${normKey.slice(0, 32)}_${legacyEvidenceRows.length}`,
+              eventId: outcomeEventId,
+              evidenceKey,
+              userId,
+              pathId: pathId ?? null,
+              sessionId: null,
+              evidenceType: 'session:outcome',
+              payload: JSON.stringify({
+                conceptKey,
+                status: item.status,
+                progress: item.progress,
+                masteryScore,
+                fsrsGrade: provisionalGrade,
+                calibrationBias,
+                source,
+                ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
+              }),
+              confidence: 0.6,
+              occurredAt: at,
+            });
           }
-        } else if (!legacyEvidenceRows.some((row) => row.evidenceKey === evidenceKey)) {
-          legacyEvidenceRows.push({
-            id: `lev_out_${at.getTime()}_${conceptKey.slice(0, 32)}_${legacyEvidenceRows.length}`,
-            eventId: outcomeEventId,
-            evidenceKey,
-            userId,
-            pathId: pathId ?? null,
-            sessionId: null,
-            evidenceType: 'session:outcome',
-            payload: JSON.stringify({
-              conceptKey,
-              status: item.status,
-              progress: item.progress,
-              masteryScore,
-              fsrsGrade: provisionalGrade,
-              calibrationBias,
-              source,
-              ...(typeof item.kcId === 'string' && item.kcId.trim() ? { kcId: item.kcId.trim() } : {}),
-            }),
-            confidence: 0.6,
-            occurredAt: at,
-          });
         }
-        const shouldAdvanceFsrs = !alreadyCountedInSession && !evidenceWriteFailed;
+        const shouldAdvanceFsrs = !options.skipFsrs && !alreadyCountedInSession && !evidenceWriteFailed;
         const fsrsGrade = shouldAdvanceFsrs ? provisionalGrade : null;
         await this.recordExtraction({
           userId,

@@ -220,20 +220,6 @@ export async function redesignMilestoneTasks(
 ) {
   const { skipFinalizeRun = false, eventRunTotal = 1, contentSnapshotMilestones = null, skipContentSnapshot = false } = options;
   const parsedTemplate = parsePathPromptTemplate(path.aiPromptTemplate || null);
-  // 重排内容快照（回退用，2026-09-29）：在**事务内**基于「当前库内模板」追加重排前内容。
-  // 不在此处预计算：多阶段重排循环共享同一 path 对象，用旧模板整包覆盖会抹掉前一阶段刚写的
-  // 快照与 stageDesigns（既有隐患）。事务内重读是唯一安全点。
-  const contentSnapshot = !skipContentSnapshot && contentSnapshotMilestones && contentSnapshotMilestones.length
-    ? buildReplanContentSnapshot({
-        pathId: path.id,
-        milestones: contentSnapshotMilestones as Parameters<typeof buildReplanContentSnapshot>[0]['milestones'],
-        reason: data.reason || null,
-        triggerSource: data.triggerSource || null,
-        mode: data.mode || 'overwrite',
-        fromStageNumber: data.fromStageNumber ?? null,
-        pathEstimatedHours: path.estimatedHours ?? null,
-      })
-    : null;
   const pathCognitiveDesign = parsePathCognitiveDesign(path.aiPromptTemplate || null);
   const normalizedInput = getSceneFramingNormalizedInput(parsedTemplate?.sceneFraming)
     || resolvePersistedNormalizedInput(parsedTemplate)
@@ -394,6 +380,22 @@ export async function redesignMilestoneTasks(
       where: { id: path.id },
       select: { aiPromptTemplate: true },
     }))?.aiPromptTemplate || null);
+    // 重排内容快照（回退用，2026-09-29）：在**事务内**基于「当前库内模板」追加重排前内容。
+    // 不在此处预计算：多阶段重排循环共享同一 path 对象，用旧模板整包覆盖会抹掉前一阶段刚写的
+    // 快照与 stageDesigns（既有隐患）。事务内重读是唯一安全点；D2-02 起快照还携带
+    // kcAnnotation.byStage / stageDesigns / _generation.stageDesign，必须与写入基准同一份模板。
+    const contentSnapshot = !skipContentSnapshot && contentSnapshotMilestones && contentSnapshotMilestones.length
+      ? buildReplanContentSnapshot({
+          pathId: path.id,
+          milestones: contentSnapshotMilestones as Parameters<typeof buildReplanContentSnapshot>[0]['milestones'],
+          reason: data.reason || null,
+          triggerSource: data.triggerSource || null,
+          mode: data.mode || 'overwrite',
+          fromStageNumber: data.fromStageNumber ?? null,
+          pathEstimatedHours: path.estimatedHours ?? null,
+          template: txCurrentTemplate,
+        })
+      : null;
     const txParsed = contentSnapshot
       ? appendReplanSnapshot(txCurrentTemplate, contentSnapshot)
       : txCurrentTemplate;

@@ -124,6 +124,8 @@
 | `DEADLINE_PACE_TICK_MS` | backend/src/services/learner/deadline-pace-scheduler.ts |
 | `GOAL_CONVERSATION_MAX_PER_HOUR` | backend/src/routes/goal-conversation.ts |
 | `GOAL_TURN_TIMEOUT_MS` | backend/src/routes/goal-conversation.ts |
+| `LOG_RETENTION_DAYS_DEAD_OUTBOX` | backend/src/services/platform/log-retention.service.ts |
+| `MCP_STDIO_ALLOWED_COMMANDS` | backend/src/core/mcp/McpStdioTransport.ts |
 | `PATH_AGENT_REQUEST_TIMEOUT_MS` | backend/src/services/agents/agent-request-timeout.service.ts |
 | `PATH_EVAL_BYPASS_GATES`（待复查） | backend/src/skills/path-planning/index.ts |
 | `PROGRESSIVE_STAGE_DESIGN` | backend/src/services/learning/generation/progressive-design.ts |

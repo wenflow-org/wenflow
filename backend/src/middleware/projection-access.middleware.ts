@@ -10,12 +10,56 @@ type ProjectionScopeDefinition = {
 }
 
 type ProjectionAccessPolicyOptions = {
-  dashboardReadPaths?: string[]
+  dashboardReadPaths?: readonly string[]
   denyAccessGrant?: boolean
   denyMessage?: string
 }
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/**
+ * 学习台视角（dashboard scope）只读端点白名单（相对各自挂载前缀）。
+ *
+ * D6-05（2026-12-29 审计）：access-grant 的 dashboard 范围此前只放行 /stats、/paths 等少量
+ * 端点，学习台真实在用的 /goals、/schedule/today、/concept-graph、/paths/overview、
+ * /paths/:pathId/generation-status、/paths/:pathId/replan-snapshots、/tasks/:taskId、
+ * /achievements/all 等会静默 403。这里按挂载前缀收敛为单份清单，由 bootstrap/routers.ts
+ * 注入 dashboardProjectionAuth；新增学习台只读端点只改这一处（并同步 synthetic 的
+ * dashboard:read / path:read 规则表，二者同属「学习台视角」口径）。
+ */
+export const DASHBOARD_READ_PATHS: readonly string[] = [
+  // /api/learning
+  '/stats',
+  '/paths',
+  '/paths/overview',
+  '/paths/:pathId',
+  '/paths/:pathId/generation-status',
+  '/paths/:pathId/replan-snapshots',
+  '/goals',
+  '/schedule/today',
+  '/concept-graph',
+  '/tasks/:taskId',
+  // /api/achievements
+  '/all',
+  // /api/state
+  '/current',
+  '/trends',
+  '/warnings',
+  // /api/adaptive-guidance
+  '/copy',
+  // /api/users
+  '/me',
+  '/me/learner-center',
+  '/me/sessions',
+  // /api/ai-teaching
+  '/sessions/active',
+  '/sessions/history',
+  '/sessions/:sessionId/detail',
+  '/tasks/:taskId/evaluation/latest',
+  '/review/plan',
+  '/review/due',
+  '/retention/probes/due',
+]
 
 export const rejectProjectionAccess = (message = '投影视角不允许访问该接口') => {
   return (req: Request, res: Response, next: NextFunction) => {
@@ -79,7 +123,7 @@ function matchPath(pattern: string, actual: string) {
   })
 }
 
-function matchesAnyPath(patterns: string[], actual: string) {
+function matchesAnyPath(patterns: readonly string[], actual: string) {
   return patterns.some((pattern) => matchPath(pattern, actual))
 }
 

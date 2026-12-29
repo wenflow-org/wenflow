@@ -38,6 +38,7 @@ import {
 } from './concept-truth-fusion';
 import { recordDegradation, degradationCause } from '../../skills/degradation-telemetry';
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
+import { isJobAbortedOrError, throwIfJobAborted } from './job-abort';
 
 export const REVIEW_PROJECTION_SCOPE = 'review';
 
@@ -242,6 +243,8 @@ class LearnerStateReviewService {
 
     const task = this.perform(userId, pathId)
       .catch((error) => {
+        // D4-05：租约丢失/调用方取消不是评审失败，不吞成 null。
+        if (isJobAbortedOrError(error)) throw error;
         logger.warn('[profile-state-review] refresh failed', { userId, pathId, error: error instanceof Error ? error.message : String(error) });
         return null;
       })
@@ -265,6 +268,8 @@ class LearnerStateReviewService {
   }
 
   private async perform(userId: string, pathId?: string | null): Promise<LearnerStateReviewPayload | null> {
+    // D4-05：后台任务租约丢失后尽早中止，不再调用 LLM 或写评审投影。
+    throwIfJobAborted();
     // 不再把 pathId 当「快照锚点」单独传（assembleLearningState 的 #205 语义）：非 active 的 pathId
     // 会把锚点打回 global，而评审其余部分仍按默认主路径——一份评审两套口径。指定主路径后
     // 锚点自然跟随（active 才生效），下方全部读写也就都落在 primaryPath 这一条路径上。
@@ -334,6 +339,7 @@ class LearnerStateReviewService {
       && Boolean(existingReview.inputFingerprint)
       && existingReview.inputFingerprint === inputFingerprint
       && Boolean(existingReview.diagnosis);
+    throwIfJobAborted();
     const { source, diagnosis } = canReuseDiagnosis && existingReview
       ? { source: 'model' as const, diagnosis: existingReview.diagnosis }
       : await runModelDiagnosis(snapshotForReview, projection, userId, primaryPath.id, reviewRecentEvidence, priorInsights);
@@ -377,6 +383,7 @@ class LearnerStateReviewService {
           beliefs = Object.fromEntries(entries.map(([key, value]) => [key, value.pKnowL]));
         }
       } else {
+        throwIfJobAborted();
         const updated = await conceptBeliefService.applyObservations(userId, primaryPath.id, observations);
         if (updated) {
           beliefs = Object.fromEntries(Object.entries(updated.beliefs).map(([key, value]) => [key, value.pKnowL]));
@@ -389,8 +396,10 @@ class LearnerStateReviewService {
       // 每个 evidenceId 只应用一次（appliedEvidenceIds 账本，重复 review 不追加观测）。
       // 不因 review LLM 的 conceptAssessments 再写观察；reducer 失败 fail-open，不阻断 review。
       try {
+        throwIfJobAborted();
         await applyActiveTransferEvidenceToBeliefs(userId, primaryPath.id);
       } catch (error) {
+        if (isJobAbortedOrError(error)) throw error;
         logger.warn('[learner-state-review] transfer evidence → BKT reducer failed (fail-open)', {
           userId, pathId: primaryPath.id, error: error instanceof Error ? error.message : String(error),
         });
@@ -433,6 +442,7 @@ class LearnerStateReviewService {
     const opportunityAt = learnerSnapshot?.freshness?.basedOn?.latestTaskCompletionAt
       || learnerSnapshot?.freshness?.basedOn?.latestTeachingSessionAt
       || null;
+    throwIfJobAborted();
     await insightCalibrationService.resolvePending(userId, primaryPath.id, {
       opportunityAt,
       // checkOn 分时（2026-12-07）：next_task 只认任务完成、next_lesson 只认课堂收束；
@@ -446,6 +456,7 @@ class LearnerStateReviewService {
       fragile: learnerSnapshot?.knowledgeMemory?.globalSignals?.fragileConcepts ?? [],
     });
     if (diagnosis?.insights?.length) {
+      throwIfJobAborted();
       await insightCalibrationService.recordInsights(
         userId,
         primaryPath.id,
@@ -461,6 +472,7 @@ class LearnerStateReviewService {
     // insight-records 账本，insightType='falsifiable_claim'；结算在下一次评审刷新的
     // resolvePending 里按 expect 方向判定，命中率单独成列（不混进洞察命中率）。
     if (diagnosis?.falsifiableClaims?.length) {
+      throwIfJobAborted();
       await insightCalibrationService.recordInsights(
         userId,
         primaryPath.id,
@@ -506,6 +518,7 @@ class LearnerStateReviewService {
       inputFingerprint,
     };
 
+    throwIfJobAborted();
     await prisma.learner_projections.upsert({
       where: { projectionKey: reviewProjectionKey(userId, primaryPath.id) },
       create: {
@@ -573,6 +586,7 @@ async function runModelDiagnosis(
       };
     }
   } catch (error) {
+    if (isJobAbortedOrError(error)) throw error;
     logger.warn('[profile-state-review] LLM 诊断失败，回退规则洞察', {
       userId,
       pathId,

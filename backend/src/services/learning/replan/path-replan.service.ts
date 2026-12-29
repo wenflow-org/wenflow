@@ -27,6 +27,7 @@ import {
   readReplanSnapshots,
   restoreSidecarsOnTemplate,
 } from './path-replan-snapshot';
+import { materializeReplanConceptGraph } from './path-replan.kc-sync';
 import type { PathReplanRequest } from '../learning.types';
 import { createDomainEvent } from '../../../events/contracts';
 import { enqueueDomainEvent } from '../../../events/outbox.repository';
@@ -853,8 +854,31 @@ export async function rollbackPathReplan(data: {
       },
     }));
 
-    return { deleted, restored };
+    return {
+      deleted,
+      restored,
+      // D2-02：回退后的 kcAnnotation 交给事务后重物化概念图（materializePathGraph 会先清 path 级旧边），
+      // 否则被回退设计物化到 concept_edges 的节点/边仍留在表里。
+      restoredKcAnnotation: restoredTemplate.kcAnnotation && typeof restoredTemplate.kcAnnotation === 'object'
+        ? restoredTemplate.kcAnnotation as Record<string, unknown>
+        : null,
+      cognitiveCore: (freshTemplate.cognitiveCore || freshTemplate.cognitiveDesign || null),
+    };
   });
+
+  if (result.restoredKcAnnotation) {
+    await materializeReplanConceptGraph(
+      {
+        kcAnnotationForGraph: result.restoredKcAnnotation,
+        cognitiveCore: result.cognitiveCore,
+      } as unknown as Parameters<typeof materializeReplanConceptGraph>[0],
+      {
+        userId: data.userId,
+        pathId: path.id,
+        stageNumber: snapshot.fromStageNumber ?? snapshot.stageNumbers[0] ?? 1,
+      }
+    );
+  }
 
   dashboardGuidanceSnapshotService.refreshInBackground(data.userId, 'path-replanned');
 

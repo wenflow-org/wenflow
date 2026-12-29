@@ -436,3 +436,188 @@ describe('最小模拟调度：derived 源开始产 fsrsStability 的代码路�
     expect(args.update).not.toHaveProperty('extractionCount')
   })
 })
+describe('recordSessionOutcome：skipFsrs（复习课 FSRS 单一写入者，D3-03 P0）', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    nowIso = '2026-12-29T02:00:00.000Z'
+    const db = mockDb()
+    db.learner_evidence.create = jest.fn(async (args: EvidenceCreateArgs) => args?.data ?? {})
+    db.learner_evidence.findMany = jest.fn(async () => [])
+  })
+
+  it('skipFsrs=true：只更新掌握度，不写 FSRS 四元组、不动 dueAt、不 +extractionCount', async () => {
+    const existing = {
+      id: 'mt-fsrs-1', userId: 'u-review', conceptKey: '闭包',
+      masteryScore: 0.4, stability: 'fragile',
+      lastSeenAt: new Date('2026-12-01T00:00:00.000Z'),
+      dueAt: new Date('2026-12-20T00:00:00.000Z'),
+      extractionCount: 2,
+      fsrsStability: 3.5, fsrsDifficulty: 5.2, fsrsLapses: 1, fsrsReps: 2,
+    }
+    const getRow = installStatefulStore(existing)
+    const create = mockDb().learner_evidence.create as jest.Mock
+
+    const count = await memoryTraceService.recordSessionOutcome(
+      'u-review',
+      [{ name: '闭包', status: 'mastered', progress: 100 }],
+      'derived', 'accurate', 'path-1', 'sess-review-1',
+      { skipFsrs: true },
+    )
+
+    expect(count).toBe(1)
+    const args = mockUpsert.mock.calls[0][0]
+    // 掌握度照常更新（只有 FSRS 让位给 review:completed 消费者）
+    expect(args.update.masteryScore).toEqual(expect.any(Number))
+    expect(args.update.masteryScore).not.toBe(existing.masteryScore)
+    // FSRS 四元组 / 到期 / 提取次数 / lastSeenAt 均不推进
+    for (const key of ['fsrsStability', 'fsrsDifficulty', 'fsrsLapses', 'fsrsReps', 'dueAt', 'extractionCount', 'lastSeenAt']) {
+      expect(args.update).not.toHaveProperty(key)
+    }
+    const row = getRow()
+    expect(row.extractionCount).toBe(2)
+    expect(row.fsrsStability).toBe(3.5)
+    expect(row.fsrsReps).toBe(2)
+    expect(row.dueAt).toEqual(existing.dueAt)
+    // 证据仍落（测量面可追溯），但 payload.fsrsGrade=null（明确未评级）
+    expect(create).toHaveBeenCalledTimes(1)
+    const payload = JSON.parse(String((create.mock.calls[0][0] as { data: { payload: string } }).data.payload))
+    expect(payload.fsrsGrade).toBeNull()
+    expect(payload.status).toBe('mastered')
+  })
+
+  it('skipFsrs=true 且概念首次出现：create 写 extractionCount=0 / fsrs 四列为 null', async () => {
+    mockFindUnique.mockResolvedValue(null)
+    mockUpsert.mockResolvedValue({})
+    await memoryTraceService.recordSessionOutcome(
+      'u-review', [{ name: '新概念', status: 'mastered', progress: 100 }],
+      'derived', 'accurate', 'path-1', 'sess-review-2', { skipFsrs: true },
+    )
+    const args = mockUpsert.mock.calls[0][0]
+    expect(args.create.extractionCount).toBe(0)
+    expect(args.create.fsrsStability).toBeNull()
+    expect(args.create.fsrsDifficulty).toBeNull()
+    expect(args.create.fsrsLapses).toBeNull()
+    expect(args.create.fsrsReps).toBeNull()
+  })
+
+  it('skipFsrs+skipEvidence（复习课收尾）：不落 session:outcome 证据、不查旧证据，只更新掌握度', async () => {
+    mockFindUnique.mockResolvedValue(null)
+    mockUpsert.mockResolvedValue({})
+    const create = mockDb().learner_evidence.create as jest.Mock
+    const findMany = mockDb().learner_evidence.findMany as jest.Mock
+
+    await memoryTraceService.recordSessionOutcome(
+      'u-review', [{ name: '复习概念', status: 'mastered', progress: 100 }],
+      'derived', 'accurate', 'path-1', 'sess-review-evidence',
+      { skipFsrs: true, skipEvidence: true },
+    )
+
+    expect(create).not.toHaveBeenCalled()
+    expect(findMany).not.toHaveBeenCalled()
+    const args = mockUpsert.mock.calls[0][0]
+    expect(args.update.masteryScore).toEqual(expect.any(Number))
+    expect(args.create.extractionCount).toBe(0)
+    expect(args.create.fsrsStability).toBeNull()
+  })
+
+  it('skipFsrs=false（tutor 默认路径）行为不变：照常写 FSRS 四元组并 +1 extractionCount', async () => {
+    mockFindUnique.mockResolvedValue(null)
+    mockUpsert.mockResolvedValue({})
+    await memoryTraceService.recordSessionOutcome(
+      'u-tutor', [{ name: '闭包', status: 'mastered', progress: 100 }],
+      'derived', 'accurate', 'path-1', 'sess-tutor-1', { skipFsrs: false },
+    )
+    const args = mockUpsert.mock.calls[0][0]
+    expect(args.create.extractionCount).toBe(1)
+    expect(args.create.fsrsStability).toEqual(expect.any(Number))
+  })
+})
+
+describe('recordSessionOutcome：会话内去重键归一化（D4-03）', () => {
+  beforeEach(() => {
+    jest.clearAllMocks()
+    nowIso = '2026-12-29T02:00:00.000Z'
+    const db = mockDb()
+    db.learner_evidence.create = jest.fn(async (args: EvidenceCreateArgs) => args?.data ?? {})
+    db.learner_evidence.findMany = jest.fn(async () => [])
+    mockFindUnique.mockResolvedValue(null)
+    mockUpsert.mockResolvedValue({})
+  })
+
+  it('evidenceKey 与确定性 id 统一用 normKey，payload 保留原始名', async () => {
+    const create = mockDb().learner_evidence.create as jest.Mock
+
+    const count = await memoryTraceService.recordSessionOutcome(
+      'u1',
+      [{ name: '光合作用：光反应阶段', status: 'mastered', progress: 100 }],
+      'derived', 'accurate', 'path-1', 'sess-drift',
+    )
+
+    expect(count).toBe(1)
+    expect(create).toHaveBeenCalledTimes(1)
+    const data = create.mock.calls[0][0].data as Record<string, unknown>
+    // 与 recordExtraction 的 trace 键同口径：冒号从句/标点漂移前归一为「光合作用」
+    expect(data.evidenceKey).toBe('session:outcome:光合作用')
+    expect(data.id).toBe('lev_out_sess-drift_光合作用')
+    expect(JSON.parse(String(data.payload)).conceptKey).toBe('光合作用：光反应阶段')
+  })
+
+  it('历史 raw-key 证据 + 现行归一化键 → 同一概念命中会话内去重，不重复落证据/不推进 FSRS', async () => {
+    const create = mockDb().learner_evidence.create as jest.Mock
+    const findMany = mockDb().learner_evidence.findMany as jest.Mock
+    // 旧写入：evidenceKey/id 用未归一化的 raw 名（带冒号从句）
+    findMany.mockResolvedValue([
+      {
+        id: 'lev_out_sess-drift_光合作用：光反应阶段',
+        evidenceKey: 'session:outcome:光合作用：光反应阶段',
+      },
+    ])
+    mockFindUnique.mockResolvedValue({
+      id: 'mt1', userId: 'u1', conceptKey: '光合作用', masteryScore: 0.5, stability: 'developing',
+      lastSeenAt: new Date('2026-10-01T00:00:00.000Z'), extractionCount: 3,
+      fsrsStability: 12.5, fsrsDifficulty: 5, fsrsLapses: 0, fsrsReps: 3,
+    })
+
+    await memoryTraceService.recordSessionOutcome(
+      'u1',
+      [{ name: '「光合作用」：不同从句', status: 'mastered', progress: 100 }],
+      'derived', 'accurate', 'path-1', 'sess-drift',
+    )
+
+    // 预查按会话读取全部 session:outcome 证据后在内存归一化，兼容历史 raw-key 行
+    expect(findMany).toHaveBeenCalledWith({
+      where: { sessionId: 'sess-drift', evidenceType: 'session:outcome' },
+      select: { id: true, evidenceKey: true },
+    })
+    expect(create).not.toHaveBeenCalled()
+    const args = mockUpsert.mock.calls[0][0]
+    expect(args.update).not.toHaveProperty('extractionCount')
+    expect(args.update).not.toHaveProperty('fsrsStability')
+    expect(args.update).not.toHaveProperty('dueAt')
+  })
+
+  it('同一会话第二次收束名称标点漂移 → 归一化后命中已有证据，只更新掌握度', async () => {
+    const create = mockDb().learner_evidence.create as jest.Mock
+    const findMany = mockDb().learner_evidence.findMany as jest.Mock
+    findMany.mockResolvedValue([
+      { id: 'lev_out_sess-drift_光合作用', evidenceKey: 'session:outcome:光合作用' },
+    ])
+    mockFindUnique.mockResolvedValue({
+      id: 'mt1', userId: 'u1', conceptKey: '光合作用', masteryScore: 0.6, stability: 'developing',
+      lastSeenAt: new Date('2026-10-01T00:00:00.000Z'), extractionCount: 1,
+      fsrsStability: 8, fsrsDifficulty: 5, fsrsLapses: 0, fsrsReps: 1,
+    })
+
+    await memoryTraceService.recordSessionOutcome(
+      'u1',
+      [{ name: '光合作用。', status: 'mastered', progress: 100 }],
+      'derived', 'accurate', 'path-1', 'sess-drift',
+    )
+
+    expect(create).not.toHaveBeenCalled()
+    const args = mockUpsert.mock.calls[0][0]
+    expect(args.update).not.toHaveProperty('extractionCount')
+    expect(args.update).not.toHaveProperty('fsrsStability')
+    expect(args.update).not.toHaveProperty('dueAt')
+  })
+})

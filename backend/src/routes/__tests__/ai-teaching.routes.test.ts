@@ -1038,6 +1038,101 @@ describe('ai-teaching routes', () => {
     const payload = (mockSessionFinalizationService.finalize as jest.Mock).mock.calls.at(-1)[0];
     expect('confirmOpenQuestion' in payload).toBe(false);
   });
+  /**
+   * D3-04（API 信任边界）：'task-completed' 是「为完成结算而自动关课」的内部标记。
+   * 客户端伪造 end_only(reason='task-completed') 会让后台 retryPendingTaskCompletions 自动补跑
+   * complete_task，绕过待答检查点/末问硬门。路由层必须剥掉客户端伪造值。
+   */
+  it('/end：客户端 reason=task-completed 被降级为 manual-end（不得伪造自动关课标记）', async () => {
+    mockSessionFinalizationService.finalize.mockResolvedValue({ status: 'completed', revision: 9 });
+    const handler = getRouteHandler('/sessions/:sessionId/end');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      params: { sessionId: 'session-1' },
+      body: { revision: 8, reason: 'task-completed' },
+    }, res);
+
+    expect(mockSessionFinalizationService.finalize).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: 'session-1',
+      action: 'end_only',
+      endReason: 'manual-end',
+    }));
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it('/end：显式 learner-abandoned 仍原样透传（显式放弃通道不变）', async () => {
+    mockSessionFinalizationService.finalize.mockResolvedValue({ status: 'completed', revision: 9 });
+    const handler = getRouteHandler('/sessions/:sessionId/end');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      params: { sessionId: 'session-1' },
+      body: { revision: 8, reason: 'learner-abandoned' },
+    }, res);
+
+    expect(mockSessionFinalizationService.finalize).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'end_only',
+      endReason: 'learner-abandoned',
+    }));
+  });
+
+  it('/finalize(end_only)：客户端 reason=task-completed 被降级为 manual-end', async () => {
+    mockSessionFinalizationService.finalize.mockResolvedValue({ status: 'completed', revision: 9 });
+    const handler = getRouteHandler('/sessions/:sessionId/finalize');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      params: { sessionId: 'session-1' },
+      headers: { 'idempotency-key': 'finalize-end-only-forged' },
+      body: { action: 'end_only', revision: 8, reason: 'task-completed' },
+    }, res);
+
+    expect(mockSessionFinalizationService.finalize).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'end_only',
+      endReason: 'manual-end',
+    }));
+  });
+
+  it('/finalize(complete_review)：客户端 reason=task-completed 同样被降级为 manual-end', async () => {
+    mockSessionFinalizationService.finalize.mockResolvedValue({ status: 'completed', revision: 9 });
+    const handler = getRouteHandler('/sessions/:sessionId/finalize');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      params: { sessionId: 'session-1' },
+      headers: { 'idempotency-key': 'finalize-review-forged' },
+      body: { action: 'complete_review', revision: 8, reason: 'task-completed' },
+    }, res);
+
+    expect(mockSessionFinalizationService.finalize).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'complete_review',
+      endReason: 'manual-end',
+    }));
+  });
+
+  it('/finalize(complete_task)：忽略客户端 reason，固定服务端 task-completed', async () => {
+    mockSessionFinalizationService.finalize.mockResolvedValue({ status: 'completed', revision: 9 });
+    const handler = getRouteHandler('/sessions/:sessionId/finalize');
+    const res = createResponse();
+
+    await handler({
+      user: { userId: 'user-1' },
+      params: { sessionId: 'session-1' },
+      headers: { 'idempotency-key': 'finalize-complete-task-ignores-client-reason' },
+      // 客户端伪造 learner-abandoned 也不得改变 complete_task 的服务端语义值
+      body: { action: 'complete_task', revision: 8, reason: 'learner-abandoned' },
+    }, res);
+
+    expect(mockSessionFinalizationService.finalize).toHaveBeenCalledWith(expect.objectContaining({
+      action: 'complete_task',
+      endReason: 'task-completed',
+    }));
+  });
 
   it('Finalization 拒绝缺少 Idempotency-Key', async () => {
     const handler = getRouteHandler('/sessions/:sessionId/finalize');

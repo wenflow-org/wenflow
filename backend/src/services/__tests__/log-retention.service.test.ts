@@ -11,6 +11,7 @@ const mockLoginAttemptsFindMany = jest.fn()
 const mockLoginAttemptsCount = jest.fn()
 const mockLoginAttemptsDeleteMany = jest.fn()
 const mockQueryRawUnsafe = jest.fn()
+const mockExecuteRawUnsafe = jest.fn()
 const mockVirtualSessionsFindMany = jest.fn()
 const mockVirtualSessionsUpdate = jest.fn()
 const mockLogger = { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() }
@@ -24,7 +25,8 @@ const mockPrismaClient = {
   prompt_call_logs: { findMany: mockPromptFindMany, count: mockPromptCount, deleteMany: mockPromptDeleteMany },
   login_attempts: { findMany: mockLoginAttemptsFindMany, count: mockLoginAttemptsCount, deleteMany: mockLoginAttemptsDeleteMany },
   virtual_sessions: { findMany: mockVirtualSessionsFindMany, update: mockVirtualSessionsUpdate },
-  $queryRawUnsafe: mockQueryRawUnsafe
+  $queryRawUnsafe: mockQueryRawUnsafe,
+  $executeRawUnsafe: mockExecuteRawUnsafe
 }
 
 jest.mock('../../config/database', () => ({
@@ -47,6 +49,7 @@ jest.mock('../jobs/background-task-tracker.service', () => ({
 }))
 
 import {
+  DEFAULT_DEAD_OUTBOX_RETENTION_DAYS,
   DEFAULT_LOG_RETENTION_DAYS,
   DEFAULT_LOG_RETENTION_INTERVAL_HOURS,
   LOG_RETENTION_BATCH_SIZE,
@@ -55,6 +58,7 @@ import {
   isLogRetentionDryRun,
   resolveLogRetentionDays,
   resolveLogRetentionIntervalMs,
+  resolveDeadOutboxRetentionDays,
   resolveTableRetentionDays
 } from '../platform/log-retention.service'
 
@@ -111,6 +115,7 @@ describe('LogRetentionService', () => {
     mockVirtualSessionsFindMany.mockResolvedValue([])
     mockVirtualSessionsUpdate.mockResolvedValue({})
     mockQueryRawUnsafe.mockResolvedValue([])
+    mockExecuteRawUnsafe.mockResolvedValue(0)
   })
 
   afterEach(() => {
@@ -161,7 +166,9 @@ describe('LogRetentionService', () => {
       // degradation_events（2026-10-08 落库）：raw 表专用清理分支，30 天口径
       'degradation_events',
       // domain_event_outbox（2026-10-08 双账本还债）：published>7d 清理，raw SQL 分支
-      'domain_event_outbox'
+      'domain_event_outbox',
+      // D4-04：outbox 死信（status='dead' 且超过保留期）清理，raw SQL 分支
+      'domain_event_outbox_dead'
     ])
     expect(mockAgentFindMany).toHaveBeenCalledTimes(1)
     expect(mockLlmFindMany).toHaveBeenCalledTimes(1)
@@ -418,5 +425,96 @@ describe('按表保留天数覆盖', () => {
     expect(resolveTableRetentionDays('agent_call_logs', 90, { LOG_RETENTION_DAYS_AGENT_CALLS: '30' })).toBe(30)
     expect(resolveTableRetentionDays('llm_execution_attempts', 90, { LOG_RETENTION_DAYS_LLM_ATTEMPTS: '14' })).toBe(14)
     expect(resolveTableRetentionDays('login_attempts', 90, { LOG_RETENTION_DAYS_LOGIN_ATTEMPTS: '60' })).toBe(60)
+  })
+})
+
+describe('D4-04 outbox 死信清理', () => {
+  let previousDeadRetention: string | undefined
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    previousDeadRetention = process.env.LOG_RETENTION_DAYS_DEAD_OUTBOX
+    delete process.env.LOG_RETENTION_DAYS_DEAD_OUTBOX
+    process.env.DATABASE_URL = 'file:./test.db'
+    mockAgentFindMany.mockResolvedValue([])
+    mockLlmFindMany.mockResolvedValue([])
+    mockPromptFindMany.mockResolvedValue([])
+    mockLoginAttemptsFindMany.mockResolvedValue([])
+    mockVirtualSessionsFindMany.mockResolvedValue([])
+    mockQueryRawUnsafe.mockResolvedValue([])
+    mockExecuteRawUnsafe.mockResolvedValue(0)
+  })
+
+  afterEach(() => {
+    if (previousDeadRetention === undefined) delete process.env.LOG_RETENTION_DAYS_DEAD_OUTBOX
+    else process.env.LOG_RETENTION_DAYS_DEAD_OUTBOX = previousDeadRetention
+    jest.useRealTimers()
+  })
+
+  it('保留期默认 90 天，环境变量可覆盖，非法值回退默认', () => {
+    expect(DEFAULT_DEAD_OUTBOX_RETENTION_DAYS).toBe(90)
+    expect(resolveDeadOutboxRetentionDays({})).toBe(90)
+    expect(resolveDeadOutboxRetentionDays({ LOG_RETENTION_DAYS_DEAD_OUTBOX: '30' })).toBe(30)
+    expect(resolveDeadOutboxRetentionDays({ LOG_RETENTION_DAYS_DEAD_OUTBOX: '0' })).toBe(90)
+    expect(resolveDeadOutboxRetentionDays({ LOG_RETENTION_DAYS_DEAD_OUTBOX: 'abc' })).toBe(90)
+  })
+
+  it('apply：先删对应 inbox 回执再删超期 dead outbox，只针对 status=dead 并计入结果', async () => {
+    jest.useFakeTimers()
+    jest.setSystemTime(FIXED_NOW)
+    mockExecuteRawUnsafe.mockImplementation(async (sql: string) => {
+      if (sql.startsWith('DELETE FROM domain_event_inbox') && sql.includes("status = 'dead'")) return 2
+      if (sql.startsWith('DELETE FROM domain_event_outbox') && sql.includes("status = 'dead'")) return 1
+      return 0
+    })
+    const service = new LogRetentionService({ retentionDays: 90 })
+
+    const result = await service.run()
+
+    const deadCalls = mockExecuteRawUnsafe.mock.calls.filter(([sql]) => String(sql).includes("status = 'dead'"))
+    expect(deadCalls).toHaveLength(2)
+    expect(deadCalls[0][0]).toContain('DELETE FROM domain_event_inbox')
+    expect(deadCalls[0][0]).toContain("SELECT id FROM domain_event_outbox WHERE status = 'dead' AND updatedAt < ?")
+    expect(deadCalls[1][0]).toContain('DELETE FROM domain_event_outbox')
+    const expectedDeadCutoff = FIXED_NOW.getTime() - 90 * MILLIS_PER_DAY
+    expect(deadCalls[0][1]).toBe(expectedDeadCutoff)
+    expect(deadCalls[1][1]).toBe(expectedDeadCutoff)
+    expect(result!.tables.find(item => item.table === 'domain_event_outbox_dead')!.deletedRows).toBe(1)
+    // 只清 dead：不得误删 pending/processing/published
+    for (const [sql] of deadCalls) {
+      expect(String(sql)).not.toContain('published')
+      expect(String(sql)).not.toContain("'pending'")
+      expect(String(sql)).not.toContain("'processing'")
+    }
+  })
+
+  it('dry-run：死信只计数不删除', async () => {
+    jest.useFakeTimers()
+    jest.setSystemTime(FIXED_NOW)
+    mockQueryRawUnsafe.mockImplementation(async (sql: string) => (
+      String(sql).includes("status = 'dead'") ? [{ n: 4 }] : []
+    ))
+    const service = new LogRetentionService({ retentionDays: 90, dryRun: true })
+
+    const result = await service.run()
+
+    expect(mockExecuteRawUnsafe).not.toHaveBeenCalled()
+    expect(result!.tables.find(item => item.table === 'domain_event_outbox_dead')!.deletedRows).toBe(4)
+    expect(mockQueryRawUnsafe).toHaveBeenCalledWith(
+      "SELECT COUNT(*) AS n FROM domain_event_outbox WHERE status = 'dead' AND updatedAt < ?",
+      FIXED_NOW.getTime() - 90 * MILLIS_PER_DAY
+    )
+  })
+
+  it('死信保留天数可配置（LOG_RETENTION_DAYS_DEAD_OUTBOX）', async () => {
+    process.env.LOG_RETENTION_DAYS_DEAD_OUTBOX = '30'
+    jest.useFakeTimers()
+    jest.setSystemTime(FIXED_NOW)
+    const service = new LogRetentionService({ retentionDays: 90 })
+
+    await service.run()
+
+    const deadCall = mockExecuteRawUnsafe.mock.calls.find(([sql]) => String(sql).includes("status = 'dead'"))
+    expect(deadCall?.[1]).toBe(FIXED_NOW.getTime() - 30 * MILLIS_PER_DAY)
   })
 })

@@ -186,6 +186,64 @@ describe('Settings 我的 MCP 工具', () => {
     expect(executeMcpToolMock).toHaveBeenCalledWith('my-http', {});
   });
 
+  it('执行失败时展示后端透传的可用工具清单（归一化错误）', async () => {
+    executeMcpToolMock.mockRejectedValue({
+      message: 'MCP 工具不存在',
+      status: 404,
+      details: {
+        availableTools: [
+          { toolId: 'tavily:tavily_search', serverId: 'tavily', name: 'tavily_search' },
+          { toolId: 'tavily:tavily_map', serverId: 'tavily', name: 'tavily_map' }
+        ]
+      },
+      response: {
+        data: {
+          success: false,
+          error: {
+            code: 'MCP_TOOL_NOT_FOUND',
+            message: 'MCP 工具不存在',
+            details: { availableTools: [{ toolId: 'tavily:tavily_search' }] }
+          }
+        }
+      }
+    });
+    const w = await mountSettings();
+    const row = toolRow(w, 'tavily')!;
+    await row.find('input.mcp-item__toolname').setValue('missing_tool');
+    await row.findAll('button').find((b) => b.text() === '测试')!.trigger('click');
+    await flushPromises();
+
+    expect(toastMock.error).toHaveBeenCalledWith(expect.stringContaining('tavily:tavily_search'));
+    expect(toastMock.error).toHaveBeenCalledWith(expect.stringContaining('tavily:tavily_map'));
+    const hint = row.find('.mcp-item__hint');
+    expect(hint.exists()).toBe(true);
+    expect(hint.text()).toContain('可用工具：tavily:tavily_search、tavily:tavily_map');
+  });
+
+  it('可用工具清单兼容原始 axios 错误体，并在修改工具名后清除', async () => {
+    executeMcpToolMock.mockRejectedValue({
+      response: {
+        data: {
+          success: false,
+          error: {
+            code: 'MCP_TOOL_NOT_FOUND',
+            message: 'MCP 工具不存在',
+            details: { availableTools: [{ toolId: 'tavily:tavily_search' }] }
+          }
+        }
+      }
+    });
+    const w = await mountSettings();
+    const row = toolRow(w, 'tavily')!;
+    await row.find('input.mcp-item__toolname').setValue('missing_tool');
+    await row.findAll('button').find((b) => b.text() === '测试')!.trigger('click');
+    await flushPromises();
+
+    expect(row.find('.mcp-item__hint').text()).toContain('tavily:tavily_search');
+    await row.find('input.mcp-item__toolname').setValue('tavily_search');
+    expect(row.find('.mcp-item__hint').exists()).toBe(false);
+  });
+
   it('删除后回写不含该工具的 tools', async () => {
     const w = await mountSettings();
     const row = toolRow(w, 'tavily')!;

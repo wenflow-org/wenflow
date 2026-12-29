@@ -12,6 +12,12 @@ import type { enrichLearningPathWithAnderson as EnrichLearningPathWithAnderson }
 import type { buildPreviousStageOutcome as BuildPreviousStageOutcome } from '../../learning/generation/progressive-design';
 import type { createAndClaimGenerationRun as CreateAndClaimGenerationRun, resetGenerationRunFenceForRetry as ResetGenerationRunFenceForRetry, updatePathGenerationStatus as UpdatePathGenerationStatus } from '../../learning/generation/run-lifecycle';
 import { getJobDependency } from '../../../core/followup-job-actions';
+import {
+  attachJobAbortSignal,
+  isJobAbortError,
+  isJobSignalAborted,
+  throwIfJobSignalAborted,
+} from './job-abort';
 
 /** 取 bootstrap 组合根注入的领域依赖（未安装即抛错；workers 在 bootstrap 安装后才启动）。 */
 function requireJobDependency<T extends (...args: never[]) => unknown>(name: string): T {
@@ -113,10 +119,14 @@ async function runEnrichmentJob(
   label: string,
   jobId: string,
   fn: () => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<void> {
+  throwIfJobSignalAborted(signal);
   try {
     await fn();
+    throwIfJobSignalAborted(signal);
   } catch (error) {
+    if (isJobSignalAborted(signal) || isJobAbortError(error)) throw error;
     if (isDeterministicEnrichmentTermination(error)) {
       logger.warn(`[background-jobs] ${label} 遇到确定性终止错误，不再重试`, {
         jobId,
@@ -155,6 +165,7 @@ const handlePathEnrichment: BackgroundJobHandler<PathEnrichmentJobPayload> = asy
   job
 ) => {
   const startedAt = Date.now();
+  throwIfJobSignalAborted(job.signal);
   logger.info('[background-jobs] 开始路径阶段设计', {
     jobId: job.jobId,
     jobType: job.jobType,
@@ -175,6 +186,7 @@ const handlePathEnrichment: BackgroundJobHandler<PathEnrichmentJobPayload> = asy
     });
     const takenOverByNewRun = !!path?.activeGenerationRunId && path.activeGenerationRunId !== payload.runId;
     if (path && !takenOverByNewRun) {
+      throwIfJobSignalAborted(job.signal);
       const resetGenerationRunFenceForRetry = requireJobDependency<typeof ResetGenerationRunFenceForRetry>('learningPath.resetGenerationRunFenceForRetry');
       const resetOk = await resetGenerationRunFenceForRetry(payload.pathId, payload.runId);
       if (!resetOk) {
@@ -191,17 +203,23 @@ const handlePathEnrichment: BackgroundJobHandler<PathEnrichmentJobPayload> = asy
       }
     }
   }
+  throwIfJobSignalAborted(job.signal);
   await runEnrichmentJob('阶段任务设计', job.jobId, () =>
-    runWithBackgroundJobContext(payload.context, () =>
-      requireJobDependency<typeof EnrichLearningPathWithAnderson>('learningPath.enrich')(
+    runWithBackgroundJobContext(payload.context, async () => {
+      attachJobAbortSignal(job.signal);
+      throwIfJobSignalAborted(job.signal);
+      await requireJobDependency<typeof EnrichLearningPathWithAnderson>('learningPath.enrich')(
         payload.pathId,
         payload.runId,
         rehydratePathEnrichmentData(payload.data),
         payload.analysis ?? null,
         payload.options || {}
-      )
-    )
+      );
+      throwIfJobSignalAborted(job.signal);
+    }),
+    job.signal
   );
+  throwIfJobSignalAborted(job.signal);
   await refreshStateReviewAfterStageDesign(payload.data?.userId, payload.pathId, job.jobId);
   logger.info('[background-jobs] 路径阶段设计完成', {
     jobId: job.jobId,
@@ -217,12 +235,16 @@ const handleStageDesignNext: BackgroundJobHandler<StageDesignNextJobPayload> = a
   job
 ) => {
   const { pathId, userId, nextMilestoneId, nextStageNumber, previousStageNumber } = payload;
+  throwIfJobSignalAborted(job.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(job.signal);
+    throwIfJobSignalAborted(job.signal);
     const previousStageOutcome = await requireJobDependency<typeof BuildPreviousStageOutcome>('learningPath.buildPreviousStageOutcome')(
       pathId,
       userId,
       previousStageNumber
     );
+    throwIfJobSignalAborted(job.signal);
     const createAndClaimGenerationRun = requireJobDependency<typeof CreateAndClaimGenerationRun>('learningPath.createAndClaimGenerationRun');
     const updatePathGenerationStatus = requireJobDependency<typeof UpdatePathGenerationStatus>('learningPath.updatePathGenerationStatus');
     const enrich = requireJobDependency<typeof EnrichLearningPathWithAnderson>('learningPath.enrich');
@@ -241,6 +263,7 @@ const handleStageDesignNext: BackgroundJobHandler<StageDesignNextJobPayload> = a
       logger.warn('[background-jobs] 下一阶段设计跳过：路径不存在', { jobId: job.jobId, pathId });
       return;
     }
+    throwIfJobSignalAborted(job.signal);
     const run = await createAndClaimGenerationRun(
       pathId,
       'stageDesign',
@@ -250,6 +273,7 @@ const handleStageDesignNext: BackgroundJobHandler<StageDesignNextJobPayload> = a
       path.activeGenerationRunId,
       { milestoneIds: [nextMilestoneId] }
     );
+    throwIfJobSignalAborted(job.signal);
     await updatePathGenerationStatus(
       pathId,
       {
@@ -259,6 +283,7 @@ const handleStageDesignNext: BackgroundJobHandler<StageDesignNextJobPayload> = a
       },
       run.id
     );
+    throwIfJobSignalAborted(job.signal);
     await runEnrichmentJob('下一阶段设计', job.jobId, () =>
       enrich(
         pathId,
@@ -277,9 +302,11 @@ const handleStageDesignNext: BackgroundJobHandler<StageDesignNextJobPayload> = a
           restrictMilestoneIds: [nextMilestoneId],
           previousStageOutcome,
         }
-      )
+      ),
+      job.signal
     );
   });
+  throwIfJobSignalAborted(job.signal);
   await refreshStateReviewAfterStageDesign(userId, pathId, job.jobId);
   logger.info('[background-jobs] 下一阶段设计完成', {
     jobId: job.jobId,

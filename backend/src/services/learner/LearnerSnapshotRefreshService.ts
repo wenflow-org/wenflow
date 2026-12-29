@@ -5,6 +5,7 @@ import { logger } from '../../utils/logger';
 import type { LearnerSnapshot } from '../../agents/profile-learner-model-agent/types';
 import { listLearnerAcceptedCandidateKcs } from './learner-emergent-candidate-adoption.service';
 import type { CandidateKcMappingInput } from './emergent-kc-promotion';
+import { throwIfJobAborted } from './job-abort';
 
 /**
  * 内存快照缓存条数上限（#176-2）。
@@ -201,9 +202,27 @@ export class LearnerSnapshotRefreshService {
   }
 
   async refresh(input: LearnerSnapshotRefreshInput): Promise<LearnerSnapshot> {
+    // D4-05：后台任务租约丢失后尽早中止，不再读源/写投影。
+    throwIfJobAborted();
     const key = this.buildKey(input);
     /** 本轮读源起跑时刻：用于判断结果是否已被期间发生的 invalidate 作废 */
     const startedAt = Date.now();
+    // D4-01：用户已被删除时不再为已删用户写孤儿投影（也不入内存缓存）。
+    // 删除事务与在途事件/后台任务存在竞态，消费侧入口做存在性复核；仍返回一份只读快照给调用方。
+    const userExists = await prisma.users.findUnique({ where: { id: input.userId }, select: { id: true } });
+    if (!userExists) {
+      logger.info('[learner-snapshot] 用户已不存在，跳过快照刷新落库', {
+        userId: input.userId,
+        scope: input.scope || null,
+      });
+      return await learnerSnapshotService.getSnapshot({
+        userId: input.userId,
+        learningPathId: input.pathId,
+        milestoneId: input.milestoneId,
+        taskId: input.taskId,
+        mode: input.scope,
+      });
+    }
     if (input.lastEventId) {
       const existing = await prisma.learner_projections.findUnique({ where: { projectionKey: key } });
       // 去重按事件 id 比对，但**画像类变更不产生事件 id**：invalidate 之后同一 lastEventId 的那行
@@ -220,6 +239,7 @@ export class LearnerSnapshotRefreshService {
       }
     }
 
+    throwIfJobAborted();
     const snapshot = await learnerSnapshotService.getSnapshot({
       userId: input.userId,
       learningPathId: input.pathId,
@@ -233,6 +253,7 @@ export class LearnerSnapshotRefreshService {
     // P2-3：落库与 cacheSet 都放进同一用户的投影写队列——若队列前面有 invalidate 的删除，
     // 等它完成；排队期间若又发生 invalidate，水位会在写入前再次拦截（见下）。
     await this.runProjectionOp(input.userId, async () => {
+      throwIfJobAborted();
       if (this.isWriteBlockedByInvalidation(input.userId, startedAt)) return;
       await prisma.learner_projections.upsert({
         where: { projectionKey: key },

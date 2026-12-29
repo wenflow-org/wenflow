@@ -22,6 +22,7 @@ import {
   type ConsolidationRow,
   type ConsolidationTx,
 } from '../ConceptConsolidatorService';
+import { runWithContext } from '../../../core/request-context';
 
 const candidate = (conceptKey: string, over: Partial<ConceptCandidate> = {}): ConceptCandidate => ({
   conceptKey,
@@ -210,6 +211,11 @@ function makeTxDb(seed: TxSeed = {}, hooks: TxHooks = {}) {
       return { count: recordRowsDelete(db.misconceptions, byIdIn(args.where?.id)) };
     },
     findBeliefProjections: async (rawArgs) => {
+      const args = rawArgs as TxArgs;
+      return db.projections.filter((r) =>
+        r.userId === args.where?.userId && r.scope === args.where?.scope);
+    },
+    findRetentionProbes: async (rawArgs) => {
       const args = rawArgs as TxArgs;
       return db.projections.filter((r) =>
         r.userId === args.where?.userId && r.scope === args.where?.scope);
@@ -1617,6 +1623,117 @@ describe('outlet apply 引擎（B：事务化 + 幂等重放 + 每表迁移语�
     expect(deps.createMisconceptionRows).toHaveBeenCalledWith({ data: [expect.objectContaining({ id: 'mc9' })] });
   });
 
+  describe('D4-02 retention-probe 随概念键归并/散键清理迁移', () => {
+    const probePayload = (conceptKey: string, status: string) => JSON.stringify({
+      id: `rp_${conceptKey}_${status}`,
+      userId: 'u1',
+      conceptKey,
+      label: conceptKey,
+      sessionId: 's1',
+      status,
+      scheduledAt: '2026-09-02T00:00:00.000Z',
+      windowEndsAt: '2026-09-04T00:00:00.000Z',
+    });
+    const probeRow = (id: string, conceptKey: string, status = 'pending') => ({
+      id,
+      projectionKey: `retention-probe:${id}`,
+      userId: 'u1',
+      scope: 'retention-probe',
+      pathId: 'p1',
+      version: 1,
+      payload: probePayload(conceptKey, status),
+    });
+
+    it('归并：payload.conceptKey 旧键→新键（projectionKey/id 保留），凭据记录整行快照，回滚还原', async () => {
+      const seed = {
+        ...engineSeed(),
+        projections: [
+          ...engineSeed().projections,
+          probeRow('rp_old', '旧键'),
+          probeRow('rp_other', '无关键'),
+        ],
+      };
+      const { db, service, deps } = buildEngine(seed);
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(result.status).toBe('applied');
+      const migrated = db.projections.find((r) => r.id === 'rp_old')!;
+      // 只改 payload.conceptKey；projectionKey / probeId 保留历史值作幂等键
+      expect(migrated.projectionKey).toBe('retention-probe:rp_old');
+      expect(JSON.parse(migrated.payload)).toMatchObject({ id: 'rp_旧键_pending', conceptKey: '新键', status: 'pending' });
+      expect(migrated.version).toBe(2);
+      expect(JSON.parse(db.projections.find((r) => r.id === 'rp_other')!.payload).conceptKey).toBe('无关键');
+      // 回滚凭据：迁移前整行快照
+      const credential = JSON.parse(db.createdEvidence[0].payload);
+      expect(credential.retentionProbeEdits).toEqual([
+        expect.objectContaining({
+          projectionKey: 'retention-probe:rp_old',
+          previousRow: expect.objectContaining({ payload: probePayload('旧键', 'pending') }),
+        }),
+      ]);
+
+      // 回滚：探针 payload 还原为旧键（不再让旧键作答复活）
+      const rolled = await service.rollbackMerge('u1', ['新键']);
+      expect(rolled.rolledBack).toBe(1);
+      expect(deps.writeProjection).toHaveBeenCalledWith(expect.objectContaining({
+        where: { projectionKey: 'retention-probe:rp_old' },
+        update: expect.objectContaining({ payload: probePayload('旧键', 'pending') }),
+      }));
+    });
+
+    it('归并：fromKey 痕迹已不在但仍有旧键待答探针 → 仍迁移探针并留凭据（不再 from_key_absent）', async () => {
+      const { db, service } = buildEngine({
+        traces: [engineSeed().traces[1]],
+        projections: [probeRow('rp_only', '旧键')],
+      });
+      const result = await service.applyKeyMerge('u1', '旧键', '新键');
+
+      expect(result.status).toBe('applied');
+      expect(JSON.parse(db.projections[0].payload).conceptKey).toBe('新键');
+      expect(JSON.parse(db.createdEvidence[0].payload).retentionProbeEdits).toHaveLength(1);
+    });
+
+    it('散键清理：匹配的 pending 探针置 expired（不删行），非 pending/其它键不动；回滚可还原', async () => {
+      const seed = {
+        traces: [
+          { id: 't_drop', userId: 'u1', conceptKey: '散键', label: '散键', masteryScore: 0.2, extractionCount: 1, lastSeenAt: new Date('2026-09-01'), dueAt: null, conceptId: null },
+          { id: 't_keep', userId: 'u1', conceptKey: '好键', label: '好键', masteryScore: 0.8, extractionCount: 4, lastSeenAt: new Date('2026-09-10'), dueAt: null, conceptId: 'cpt_keep' },
+        ],
+        projections: [
+          probeRow('rp_pending', '散键', 'pending'),
+          probeRow('rp_passed', '散键', 'passed'),
+          probeRow('rp_other', '好键', 'pending'),
+        ],
+      };
+      const { db, service, deps } = buildEngine(seed);
+      const result = await service.applyKeyDrop('u1', '散键', { reason: '命名残缺' });
+
+      expect(result.status).toBe('applied');
+      const expired = db.projections.find((r) => r.id === 'rp_pending')!;
+      expect(JSON.parse(expired.payload)).toMatchObject({ conceptKey: '散键', status: 'expired' });
+      expect(JSON.parse(db.projections.find((r) => r.id === 'rp_passed')!.payload).status).toBe('passed');
+      expect(JSON.parse(db.projections.find((r) => r.id === 'rp_other')!.payload).status).toBe('pending');
+      const credential = JSON.parse(db.createdEvidence[0].payload);
+      expect(credential.retentionProbeEdits).toEqual([
+        expect.objectContaining({
+          projectionKey: 'retention-probe:rp_pending',
+          previousRow: expect.objectContaining({ payload: probePayload('散键', 'pending') }),
+        }),
+      ]);
+      // 幂等重放：pending 探针已过期，重复 drop 直接返回已执行
+      const second = await service.applyKeyDrop('u1', '散键');
+      expect(second.status).toBe('already_applied');
+      expect(db.createdEvidence).toHaveLength(1);
+
+      // 回滚：pending 探针恢复为 pending
+      await service.rollbackMerge('u1', ['散键']);
+      expect(deps.writeProjection).toHaveBeenCalledWith(expect.objectContaining({
+        where: { projectionKey: 'retention-probe:rp_pending' },
+        update: expect.objectContaining({ payload: probePayload('散键', 'pending') }),
+      }));
+    });
+  });
+
   it('applyConfirmed：批量执行确认名单；名单外一律 skipped；终态项移出待办', async () => {
     const { db, service } = buildEngine(engineSeed(), {
       readAudit: jest.fn().mockResolvedValue({
@@ -2176,5 +2293,73 @@ describe('mergeMisconceptionStatuses（并入重复行不把活跃误解结案�
   it('与 misconception-ledger 的同哈希归并同口径（多条并入）', () => {
     expect(mergeMisconceptionStatuses('suspected', 'suspected', 'addressed')).toBe('suspected');
     expect(mergeMisconceptionStatuses('addressed', 'suspected', 'confirmed')).toBe('confirmed');
+  });
+});
+
+describe('D4-05 租约信号：归并 observe 在写库/LLM 前中止', () => {
+  const abort = (controller: AbortController) => {
+    controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+  };
+  const sameFormRows = () => [
+    { id: 'g1', userId: 'u1', conceptKey: '动作词(动词)在谓语槽位', label: '动作词(动词)在谓语槽位', source: 'derived', extractionCount: 5, masteryScore: 0.6, lastSeenAt: new Date('2026-09-10'), dueAt: null },
+    { id: 'g2', userId: 'u1', conceptKey: '动作词（动词）在谓语槽位', label: null, source: 'derived', extractionCount: 2, masteryScore: 0.5, lastSeenAt: new Date('2026-09-11'), dueAt: null },
+    { id: 'g3', userId: 'u1', conceptKey: '完全不同的另一个概念', label: '完全不同的另一个概念', source: 'derived', extractionCount: 4, masteryScore: 0.5, lastSeenAt: new Date('2026-09-09'), dueAt: null },
+  ];
+
+  it('signal 已 aborted → 不归并写库/不调 LLM/不写审计，抛 AbortError', async () => {
+    const controller = new AbortController();
+    abort(controller);
+    const { db, service, deps, writes } = buildEngine({ traces: sameFormRows() });
+
+    await expect(
+      runWithContext({ abortSignal: controller.signal }, () =>
+        service.consolidate('u1', { force: true, now: new Date('2026-09-15T00:00:00Z') }))
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(db.traces).toHaveLength(3);
+    expect(db.createdEvidence).toHaveLength(0);
+    expect(deps.callSkill).not.toHaveBeenCalled();
+    expect(writes.writeAudit).not.toHaveBeenCalled();
+  });
+
+  it('预闸门读审计后租约丢失 → 不执行同形归并、不调 LLM、不写审计，抛 AbortError', async () => {
+    const controller = new AbortController();
+    const { db, service, deps, writes } = buildEngine({ traces: sameFormRows() });
+    (deps.readAudit as jest.Mock).mockImplementation(async () => {
+      abort(controller);
+      return null;
+    });
+
+    await expect(
+      runWithContext({ abortSignal: controller.signal }, () =>
+        service.consolidate('u1', { force: true, now: new Date('2026-09-15T00:00:00Z') }))
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(db.traces).toHaveLength(3);
+    expect(db.createdEvidence).toHaveLength(0);
+    expect(deps.callSkill).not.toHaveBeenCalled();
+    expect(writes.writeAudit).not.toHaveBeenCalled();
+  });
+
+  it('LLM 返回后租约丢失 → 写审计前中止，不落 audit', async () => {
+    const controller = new AbortController();
+    const { service, deps, writes } = buildEngine({
+      traces: [
+        { id: 'n1', userId: 'u1', conceptKey: '离开前翻页立好', label: 'a', source: 'derived', extractionCount: 5, masteryScore: 0.6, lastSeenAt: new Date('2026-09-10'), dueAt: null },
+        { id: 'n2', userId: 'u1', conceptKey: '离开前翻页立好书', label: 'b', source: 'derived', extractionCount: 5, masteryScore: 0.6, lastSeenAt: new Date('2026-09-10'), dueAt: null },
+      ],
+    });
+    (deps.callSkill as jest.Mock).mockImplementation(async () => {
+      abort(controller);
+      return { success: true, output: { merges: [], ambiguous: [], dropCandidates: [] } };
+    });
+
+    await expect(
+      runWithContext({ abortSignal: controller.signal }, () =>
+        service.consolidate('u1', { force: true, now: new Date('2026-09-15T00:00:00Z') }))
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(deps.callSkill).toHaveBeenCalledTimes(1);
+    expect(writes.writeAudit).not.toHaveBeenCalled();
   });
 });

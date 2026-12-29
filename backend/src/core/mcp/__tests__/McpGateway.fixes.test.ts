@@ -106,6 +106,8 @@ describe('McpGateway & McpClient architecture fixes', () => {
     const res = await gw.callConfiguredTool(userServer, { city: 'SH' }, {
       privateNetworkPolicy: 'public-only',
       mcpToolName: 'getWeather',
+      // D5-07：默认复用会话；此处显式 opt-out 验证「一次性调用」仍会 close 会话（DELETE）
+      reuseSession: false,
     });
 
     expect(res).toMatchObject({ content: [{ type: 'text', text: 'sunny' }] });
@@ -135,5 +137,106 @@ describe('McpGateway & McpClient architecture fixes', () => {
     expect(tools.map((t) => t.name)).toEqual(['t1', 't2']);
     expect(mockSafeHttpRequest).toHaveBeenCalledTimes(2);
     expect(mockSafeHttpRequest.mock.calls[1][1].body.params).toEqual({ cursor: 'c2' });
+  });
+
+  it('D5-07：upsertTool 保留 auth 密钥 / config.env 的 ${ENV} 模板，未提交时不写回展开值', async () => {
+    process.env.AUTH_CLIENT_SECRET = 'expanded-client-secret';
+    try {
+      const gw = new McpGateway(configPath);
+      await gw.upsertTool({
+        id: 'oauth-srv', name: 'OAuth', description: '', type: 'mcp', transport: 'mcp',
+        endpoint: 'https://mcp.example.com', enabled: true,
+        auth: {
+          type: 'oauth',
+          tokenUrl: 'https://auth.example.com/token',
+          clientId: 'c1',
+          clientSecret: '${AUTH_CLIENT_SECRET}',
+          refreshToken: '${AUTH_REFRESH_TOKEN}',
+        },
+        config: { mcpTransport: 'sse', env: { CHILD_TOKEN: '${CHILD_TOKEN}' } },
+      }, { expectMode: 'create' });
+      const afterCreate = fs.readFileSync(configPath, 'utf-8');
+      expect(afterCreate).toContain('${AUTH_CLIENT_SECRET}');
+      expect(afterCreate).not.toContain('expanded-client-secret');
+      expect(afterCreate).toContain('${CHILD_TOKEN}');
+
+      // 仅改 clientId：未提交的密钥从磁盘原值保留（模板不展开）
+      await gw.upsertTool({
+        id: 'oauth-srv', name: 'OAuth', description: '', type: 'mcp', transport: 'mcp',
+        endpoint: 'https://mcp.example.com', enabled: true,
+        auth: { type: 'oauth', tokenUrl: 'https://auth.example.com/token', clientId: 'c2' },
+      }, { expectMode: 'update', preserveExistingAuthSecrets: true, preserveExistingConfig: true });
+      const afterUpdate = fs.readFileSync(configPath, 'utf-8');
+      expect(afterUpdate).toContain('${AUTH_CLIENT_SECRET}');
+      expect(afterUpdate).toContain('${AUTH_REFRESH_TOKEN}');
+      expect(afterUpdate).toContain('"clientId": "c2"');
+      expect(afterUpdate).toContain('${CHILD_TOKEN}');
+      expect(afterUpdate).not.toContain('expanded-client-secret');
+
+      // 未提交 auth/config：整体保留磁盘原值
+      await gw.upsertTool({
+        id: 'oauth-srv', name: 'OAuth2', description: '', type: 'mcp', transport: 'mcp',
+        endpoint: 'https://mcp.example.com', enabled: true,
+      }, { expectMode: 'update', preserveExistingAuth: true, preserveExistingConfig: true });
+      const afterKeep = fs.readFileSync(configPath, 'utf-8');
+      expect(afterKeep).toContain('${AUTH_CLIENT_SECRET}');
+      expect(afterKeep).toContain('${CHILD_TOKEN}');
+      expect(afterKeep).toContain('"name": "OAuth2"');
+
+      // 只更新 config.timeout 时按 key 保留磁盘上的 env 原值
+      await gw.upsertTool({
+        id: 'oauth-srv', name: 'OAuth2', description: '', type: 'mcp', transport: 'mcp',
+        endpoint: 'https://mcp.example.com', enabled: true,
+        config: { timeout: 5000 },
+      }, { expectMode: 'update', preserveExistingAuth: true, preserveExistingConfigKeys: ['env'] });
+      const afterTimeout = fs.readFileSync(configPath, 'utf-8');
+      expect(afterTimeout).toContain('"timeout": 5000');
+      expect(afterTimeout).toContain('${CHILD_TOKEN}');
+      expect(afterTimeout).toContain('${AUTH_CLIENT_SECRET}');
+
+      // 显式空串清除密钥
+      await gw.upsertTool({
+        id: 'oauth-srv', name: 'OAuth2', description: '', type: 'mcp', transport: 'mcp',
+        endpoint: 'https://mcp.example.com', enabled: true,
+        auth: { type: 'oauth', tokenUrl: 'https://auth.example.com/token', clientId: 'c2', clientSecret: '', refreshToken: '' },
+      }, { expectMode: 'update', preserveExistingAuthSecrets: true, preserveExistingConfig: true });
+      const afterClear = fs.readFileSync(configPath, 'utf-8');
+      expect(afterClear).not.toContain('${AUTH_CLIENT_SECRET}');
+      expect(afterClear).not.toContain('${AUTH_REFRESH_TOKEN}');
+    } finally {
+      delete process.env.AUTH_CLIENT_SECRET;
+      delete process.env.AUTH_REFRESH_TOKEN;
+      delete process.env.CHILD_TOKEN;
+    }
+  });
+
+  it('D5-07：配置密钥环后 OAuth clientSecret 落盘为密文，不写明文', async () => {
+    const previousKeys = process.env.SECRET_ENCRYPTION_KEYS;
+    const previousCurrent = process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID;
+    process.env.SECRET_ENCRYPTION_KEYS = `v1:${Buffer.alloc(32, 7).toString('base64')}`;
+    process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = 'v1';
+    try {
+      const gw = new McpGateway(configPath);
+      await gw.upsertTool({
+        id: 'oauth-srv', name: 'OAuth', description: '', type: 'mcp', transport: 'mcp',
+        endpoint: 'https://mcp.example.com', enabled: true,
+        auth: {
+          type: 'oauth',
+          tokenUrl: 'https://auth.example.com/token',
+          clientId: 'c1',
+          clientSecret: 'plaintext-client-secret',
+          refreshToken: 'plaintext-refresh-token',
+        },
+      }, { expectMode: 'create' });
+      const onDisk = fs.readFileSync(configPath, 'utf-8');
+      expect(onDisk).not.toContain('plaintext-client-secret');
+      expect(onDisk).not.toContain('plaintext-refresh-token');
+      expect(onDisk).toContain('wfsec:v1:');
+    } finally {
+      if (previousKeys === undefined) delete process.env.SECRET_ENCRYPTION_KEYS;
+      else process.env.SECRET_ENCRYPTION_KEYS = previousKeys;
+      if (previousCurrent === undefined) delete process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID;
+      else process.env.SECRET_ENCRYPTION_CURRENT_KEY_ID = previousCurrent;
+    }
   });
 });

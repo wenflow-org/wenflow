@@ -73,4 +73,53 @@ describe('applyWarmupExtractionForSession（温故结果回写记忆引擎）', 
       { conceptKey: 'c1', outcome: { status: 'learning', progress: 40 } },
     ]))).resolves.toBeUndefined()
   })
+
+  // D3-06：超时兜底（includeInferredNotRecalled=false）只入队已有明确 outcome 的温故点，
+  // 学员之后有发言但没作答的 askedAt 点留给后续正式收束，避免旧 again 占住去重键。
+  it('includeInferredNotRecalled=false → 不入队 askedAt 无 outcome 的 not-recalled 推断', async () => {
+    const session = {
+      id: 's1',
+      userId: 'u1',
+      mode: 'teaching',
+      messages: [{ role: 'user', timestamp: '2026-09-16T10:01:00.000Z' }],
+      teachingState: {
+        sessionArtifacts: {
+          memoryWarmup: {
+            items: [
+              { conceptKey: 'a', label: 'A', outcome: { status: 'mastered', progress: 100 } },
+              { conceptKey: 'b', label: 'B', askedAt: '2026-09-16T10:00:00.000Z' },
+            ],
+          },
+        },
+      },
+    } as unknown as TeachingSessionRecord
+
+    await applyWarmupExtractionForSession(session, { includeInferredNotRecalled: false })
+
+    expect(mockEnqueue).toHaveBeenCalledTimes(1)
+    const event = mockEnqueue.mock.calls[0][1] as ReviewCompletedEvent
+    expect(event.data.reviewItems.map((item) => item.conceptKey)).toEqual(['a'])
+  })
+
+  it('默认（正式收束）仍保留 not-recalled 失败入库通道', async () => {
+    const session = {
+      id: 's1',
+      userId: 'u1',
+      mode: 'teaching',
+      messages: [{ role: 'user', timestamp: '2026-09-16T10:01:00.000Z' }],
+      teachingState: {
+        sessionArtifacts: {
+          memoryWarmup: {
+            items: [{ conceptKey: 'b', label: 'B', askedAt: '2026-09-16T10:00:00.000Z' }],
+          },
+        },
+      },
+    } as unknown as TeachingSessionRecord
+
+    await applyWarmupExtractionForSession(session)
+
+    expect(mockEnqueue).toHaveBeenCalledTimes(1)
+    const event = mockEnqueue.mock.calls[0][1] as ReviewCompletedEvent
+    expect(event.data.reviewItems[0]).toMatchObject({ conceptKey: 'b', rating: 'again' })
+  })
 })

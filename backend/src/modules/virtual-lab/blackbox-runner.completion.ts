@@ -15,6 +15,9 @@ import {
   VIRTUAL_SESSION_LEASE_RENEW_MS,
 } from '../../core/lease-protocol'
 import { logger } from '../../utils/logger'
+// D1-P2-02：任务完成检查点（updatedAt）是业务时间戳，跟随模拟时钟；
+// 本文件无 lease/command 行时间（那些留在 blackbox-runner.commands.ts 用真墙钟）。
+import { now as clockNow } from '../../core/clock'
 
 import { asErrorLike } from './vlab-types'
 import type {
@@ -229,7 +232,7 @@ export async function completeCurrentTaskImpl(this: unknown,
           teachingSessionId,
           teachingRevision: completionCtx(this).checkpointTeachingRevision(ended.control?.teachingRevision, control.teachingRevision),
           status: 'teaching_finalized',
-          updatedAt: new Date().toISOString()
+          updatedAt: clockNow().toISOString()
         }
         await completionCtx(this).persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
       }
@@ -295,7 +298,7 @@ export async function completeCurrentTaskImpl(this: unknown,
           teachingSessionId,
           teachingRevision: completionCtx(this).checkpointTeachingRevision(previousRevision, control.teachingRevision),
           status: 'teaching_finalized',
-          updatedAt: new Date().toISOString(),
+          updatedAt: clockNow().toISOString(),
           lastError: String(asErrorLike(error).message || '任务完成同步失败').slice(0, 1000)
         }
         await completionCtx(this).persistTaskCompletionCheckpointAfterExternal(session.id, state, checkpoint)
@@ -343,7 +346,7 @@ export async function completeCurrentTaskImpl(this: unknown,
           checkpoint?.teachingRevision ?? control.teachingRevision
         ),
         status: 'task_completed',
-        updatedAt: new Date().toISOString()
+        updatedAt: clockNow().toISOString()
       }
       // 注意：检查点落库失败必须向上抛（BlackboxReconciliationPendingError），
       // 不能被上面的结算 catch 吞成「可重试结果」——否则命令回执会丢对账信号。

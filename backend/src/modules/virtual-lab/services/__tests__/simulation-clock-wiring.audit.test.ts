@@ -21,6 +21,9 @@ const WIRED_MODULES = [
   'services/ai-teaching/teaching-session-lifecycle.ts',
   'services/ai-teaching/teaching-session-ops.ts',
   'modules/virtual-lab/blackbox-runner.ts',
+  'modules/virtual-lab/blackbox-runner.snapshot.ts',
+  'modules/virtual-lab/blackbox-runner.completion.ts',
+  'modules/virtual-lab/platform-user-adapter.ts',
 ];
 
 describe('模拟时钟接线审计（防退化）', () => {
@@ -115,5 +118,28 @@ describe('模拟时钟接线审计（防退化）', () => {
     const consumer = read('services/learner/ReviewCompletedConsumer.ts');
     expect(consumer).toMatch(/resolveUserSimulatedNow/);
     expect(consumer).toMatch(/runWithSimulatedClock/);
+  });
+
+  it('D1-P2-02：黑盒快照/检查点/学习台快照的业务时间戳走模拟时钟，lease/command 行时间保持真墙钟', () => {
+    // 业务可见时间：experimentSnapshot.capturedAt、simulatorDegraded.degradedAt、
+    // TaskCompletionCheckpoint.updatedAt、flowVisits[].capturedAt（都会进指纹/座舱/审计）。
+    const snapshot = read('modules/virtual-lab/blackbox-runner.snapshot.ts');
+    expect(snapshot).toMatch(/const capturedAt = clockNow\(\)\.toISOString\(\)/);
+    expect(snapshot).toMatch(/degradedAt: clockNow\(\)\.toISOString\(\)/);
+    expect(snapshot).not.toMatch(/capturedAt\s*=\s*new Date\(\)/);
+    expect(snapshot).not.toMatch(/degradedAt:\s*new Date\(\)/);
+
+    const completion = read('modules/virtual-lab/blackbox-runner.completion.ts');
+    expect(completion).not.toMatch(/updatedAt:\s*new Date\(\)\.toISOString\(\)/);
+    expect((completion.match(/updatedAt: clockNow\(\)\.toISOString\(\)/g) || []).length).toBe(3);
+
+    const adapter = read('modules/virtual-lab/platform-user-adapter.ts');
+    expect(adapter).toMatch(/capturedAt: clockNow\(\)\.toISOString\(\)/);
+    expect(adapter).not.toMatch(/capturedAt:\s*new Date\(\)/);
+
+    // 对照：command/lease 行时间必须继续用真墙钟（租约/崩溃阈值不能被模拟钟污染）
+    const commands = read('modules/virtual-lab/blackbox-runner.commands.ts');
+    expect(commands).toMatch(/updatedAt: new Date\(\)/);
+    expect(commands).toMatch(/const expiresAt = new Date\(now\.getTime\(\) \+ COMMAND_LEASE_MS\)/);
   });
 });

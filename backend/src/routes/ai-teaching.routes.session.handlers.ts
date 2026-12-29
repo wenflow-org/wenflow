@@ -342,9 +342,12 @@ export async function endTeachingSession(req: Request, res: Response): Promise<v
 
     await teachingSessionRepository.assertOwnership(sessionId, userId);
 
+    // D3-04（API 信任边界）：'task-completed' 是「为完成结算而自动关课」的内部标记，客户端不得伪造
+    // （否则后台 retryPendingTaskCompletions 会自动补跑 complete_task，绕过待答检查点/末问硬门）。
+    // /end 只接受显式放弃 learner-abandoned，其余一律归 manual-end。
     const endReason = req.body?.reason === 'learner-abandoned'
       ? 'learner-abandoned'
-      : req.body?.reason === 'task-completed' ? 'task-completed' : 'manual-end';
+      : 'manual-end';
     const revision = requireExpectedRevision(req.body?.revision);
     const result = await sessionFinalizationService.finalize({
       sessionId,
@@ -405,9 +408,16 @@ export async function finalizeTeachingSession(req: Request, res: Response, next:
       revision: requireExpectedRevision(req.body?.revision),
       actualMinutes,
       subjectiveDifficulty,
-      endReason: req.body?.reason === 'learner-abandoned'
-        ? 'learner-abandoned'
-        : req.body?.reason === 'task-completed' ? 'task-completed' : 'manual-end',
+      // D3-04（API 信任边界）：
+      // - complete_task：忽略客户端 reason，固定用服务端语义值 task-completed（结算走完整收束门 + 契约门，
+      //   其自动关课本就固定写 task-completed）；
+      // - end_only / complete_review：不得由客户端伪造 task-completed（否则后台会自动补跑 complete_task，
+      //   绕过待答检查点/末问硬门）；只保留 learner-abandoned，其余归 manual-end。
+      endReason: action === 'complete_task'
+        ? 'task-completed'
+        : req.body?.reason === 'learner-abandoned'
+          ? 'learner-abandoned'
+          : 'manual-end',
       // 学员在门禁提示后明确确认「末问没答也结算」（2026-11-03）：只放行末问，未答小测仍拦。
       // 只在确认时带该字段——常规结算的入参形状保持不变（既有契约与测试不受影响）。
       ...(req.body?.confirmOpenQuestion === true ? { confirmOpenQuestion: true } : {})

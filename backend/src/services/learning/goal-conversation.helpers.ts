@@ -428,7 +428,14 @@ export function hashTurnReply(content: string): string {
 export function resolveUserTurnAppend(data: Record<string, unknown>, sanitizedContent: string, idempotencyKey?: string, action?: string): boolean {
   const replyHash = hashTurnReply(sanitizedContent);
   const pending = data.pendingUserTurn as { replyHash?: string; idempotencyKey?: string; action?: string; at?: number } | undefined;
-  if (pending && pending.replyHash === replyHash) {
+  // D2-06：先比较幂等键。pending 已带旧 key、本次带新 key → 同一文本也是「新回合」：
+  // 路由层已按新 key 建了新的 in-flight 任务，若这里仍按哈希当重试吞掉，新回合不会追加用户消息
+  // 且旧 key 的恢复态错位；同时两个同文本回合会并发跑模型。仅 key 相同、或本次未带 key 时，
+  // 才按内容哈希判定为同一回合重试。
+  const pendingKey = typeof pending?.idempotencyKey === 'string' ? pending.idempotencyKey : '';
+  const incomingKey = typeof idempotencyKey === 'string' ? idempotencyKey : '';
+  const keyChanged = Boolean(pendingKey && incomingKey && pendingKey !== incomingKey);
+  if (pending && !keyChanged && pending.replyHash === replyHash) {
     // 重试时首轮未带 key（或旧数据无 key）则补写，供刷新后「继续回复」复用同一幂等键。
     if (idempotencyKey && !pending.idempotencyKey) pending.idempotencyKey = idempotencyKey;
     if (action && !pending.action) pending.action = action;
@@ -439,6 +446,7 @@ export function resolveUserTurnAppend(data: Record<string, unknown>, sanitizedCo
   }
   // 记录幂等键与起始时间：GET 恢复快照据此把「用户消息已存、AI 回复未完成」识别为可恢复回合，
   // 前端「继续回复」带同一 key 重放/续等（不重复落用户消息、不重复调模型）。
+  // keyChanged 时这里整体覆写 pendingUserTurn，旧 key 的 in-flight 结果按 revision 自然作废。
   data.pendingUserTurn = {
     replyHash,
     ...(idempotencyKey ? { idempotencyKey } : {}),

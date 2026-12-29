@@ -19,6 +19,7 @@ import { authMiddleware } from '../../middleware/auth.middleware';
 import { setAuditAction, setAuditAfter, setAuditBefore } from '../../middleware/audit-context';
 import { logger } from '../../utils/logger';
 import { MAX_UPLOAD_BYTES } from '../../services/materials/document-parser';
+import { withMaterialParseSlot } from '../../services/materials/parse-gate';
 import {
   createTopicPack,
   deleteTopicPack,
@@ -308,12 +309,15 @@ router.post('/:id/materials/upload', receiveTopicPackFiles, async (req: Request,
     await requireAdmin(req);
     const files = (req.files as Array<{ originalname?: string; buffer?: Buffer }> | undefined) || [];
     if (files.length === 0) throw new BadRequestError('没有收到文件');
-    const result = await syncFromUpload(
-      req.params.id,
-      files.map((file) => ({
-        originalName: decodeUploadName(file.originalname || ''),
-        buffer: file.buffer as Buffer,
-      }))
+    // 与用户上传、导入、目录/MCP 同步共用同一解析并发闸门：超限 429，不把多请求的解析内存叠加打满。
+    const result = await withMaterialParseSlot(() =>
+      syncFromUpload(
+        req.params.id,
+        files.map((file) => ({
+          originalName: decodeUploadName(file.originalname || ''),
+          buffer: file.buffer as Buffer,
+        }))
+      )
     );
     setAuditAction(res, 'topic-pack-sync-upload', { targetType: 'topic_pack', targetId: req.params.id });
     setAuditAfter(res, { added: result.added.length, updated: result.updated.length, failed: result.failed.length });
@@ -327,7 +331,7 @@ router.post('/:id/materials/upload', receiveTopicPackFiles, async (req: Request,
 router.post('/:id/materials/sync-local', validateBody(jsonObjectSchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     await requireAdmin(req);
-    const result = await syncFromLocalDir(req.params.id, req.body.path);
+    const result = await withMaterialParseSlot(() => syncFromLocalDir(req.params.id, req.body.path));
     setAuditAction(res, 'topic-pack-sync-local', { targetType: 'topic_pack', targetId: req.params.id });
     setAuditAfter(res, { added: result.added.length, updated: result.updated.length, removed: result.removed.length });
     res.json({ success: true, data: result });
@@ -340,13 +344,20 @@ router.post('/:id/materials/sync-local', validateBody(jsonObjectSchema), async (
 router.post('/:id/materials/sync-mcp', validateBody(jsonObjectSchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     await requireAdmin(req);
-    const result = await syncFromMcp(req.params.id, {
-      toolId: req.body.toolId,
-      params: req.body.params && typeof req.body.params === 'object' ? req.body.params : {},
-      titlePrefix: typeof req.body.titlePrefix === 'string' ? req.body.titlePrefix : undefined,
-    });
+    const result = await withMaterialParseSlot(() =>
+      syncFromMcp(req.params.id, {
+        toolId: req.body.toolId,
+        params: req.body.params && typeof req.body.params === 'object' ? req.body.params : {},
+        titlePrefix: typeof req.body.titlePrefix === 'string' ? req.body.titlePrefix : undefined,
+      })
+    );
     setAuditAction(res, 'topic-pack-sync-mcp', { targetType: 'topic_pack', targetId: req.params.id });
-    setAuditAfter(res, { added: result.added.length, updated: result.updated.length, failed: result.failed.length });
+    setAuditAfter(res, {
+      added: result.added.length,
+      updated: result.updated.length,
+      removed: result.removed.length,
+      failed: result.failed.length,
+    });
     res.json({ success: true, data: result });
   } catch (error) {
     sendError(next, error, 'MCP 同步失败');
@@ -471,12 +482,14 @@ router.get('/:id/export', async (req: Request, res: Response, next: NextFunction
 router.post('/import', topicPackImportJsonParser, validateBody(jsonObjectSchema), async (req: Request, res: Response, next: NextFunction) => {
   try {
     await requireAdmin(req);
-    const result = await importTopicPack(req.body, req.user?.userId || null);
+    const result = await withMaterialParseSlot(() => importTopicPack(req.body, req.user?.userId || null));
     setAuditAction(res, 'topic-pack-import', { targetType: 'topic_pack', targetId: result.packId });
     setAuditAfter(res, {
       slug: result.slug,
       added: result.added.length,
       failed: result.failed.length,
+      failedCount: result.failedCount,
+      failedTruncated: result.failedTruncated,
       checksumMismatch: result.checksumMismatch,
     });
     res.json({ success: true, data: result });

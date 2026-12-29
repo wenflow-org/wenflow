@@ -39,9 +39,11 @@ interface RejudgeConversationOptions {
   };
 }
 
-/** 会话行的最小结构面（本模块只读 id；prisma 行天然满足） */
+/** 会话行的最小结构面（prisma 行天然满足；userId/description 供 D2-04 落最小恢复快照） */
 interface ConversationRef {
   id: string;
+  userId?: string;
+  description?: string | null;
 }
 
 /** 模型回合信封的最小结构面（callAI 实际返回更宽的形状，调用点断言收窄仅发生在类型层面） */
@@ -188,31 +190,56 @@ export async function bindGeneratingPath(
   };
 
   const placeholderPath = await deps.createGeneratingPlaceholderPath(input.conversation, seedResult);
-  const runId = await learningService.claimPathCoreGeneration(placeholderPath.id, null);
+  let runId: string | null = null;
+  try {
+    // D2-04：core run 认领即落最小 inputSnapshot（与占位路径同一确认链路、先于 CAS 绑定）。
+    // 此前 inputSnapshot 只在后台 job 真正开始执行时才写；若进程在「CAS 绑定成功 → job 启动」
+    // 窗口崩溃，租约恢复读到 inputSnapshot=null，canAutoReplace=false，只会把占位标 failed 而
+    // 不会自动重建，会话却已 completed/path_bound。最小快照足以让恢复链走自动替换。
+    const understanding = input.data.understanding && typeof input.data.understanding === 'object'
+      ? input.data.understanding as Record<string, unknown>
+      : {};
+    const snapshotDescription = typeof input.conversation.description === 'string' && input.conversation.description.trim()
+      ? input.conversation.description
+      : (typeof understanding.surface_goal === 'string' ? understanding.surface_goal : '');
+    runId = await learningService.claimPathCoreGeneration(placeholderPath.id, null, {
+      inputSnapshot: {
+        sourceConversationId: input.conversation.id,
+        userId: typeof input.conversation.userId === 'string' ? input.conversation.userId : '',
+        description: snapshotDescription,
+        createdPlaceholder: true,
+      },
+    });
 
-  // 原子确认（审计 §1.4）：以 revision 条件把「确认权 + 占位路径」一次性绑定；
-  // 并发/重试的落败方 CAS 失配：不写库、不推进对话。
-  const bound = await deps.updateConversationLifecycle(input.conversation.id, 'completed', {
-    status: 'completed',
-    completedAt: new Date(),
-    learningPathId: placeholderPath.id,
-    learningPath: { id: placeholderPath.id, status: 'generating' },
-    ...(input.appendMessage ? { appendMessage: input.appendMessage } : {}),
-    ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
-    // 路径终局与 learningPathId 同笔事务落库：读侧不再用「有没有路径」猜终局语义。
-    // 落败方 CAS 失配时整笔事务回滚，终局标记不会残留。
-    mutateCollectedData: (data) => {
-      markGoalTerminal(data, 'path_bound');
-      input.onBound?.(data);
-    },
-  });
+    // 原子确认（审计 §1.4）：以 revision 条件把「确认权 + 占位路径」一次性绑定；
+    // 并发/重试的落败方 CAS 失配：不写库、不推进对话。
+    const bound = await deps.updateConversationLifecycle(input.conversation.id, 'completed', {
+      status: 'completed',
+      completedAt: new Date(),
+      learningPathId: placeholderPath.id,
+      learningPath: { id: placeholderPath.id, status: 'generating' },
+      ...(input.appendMessage ? { appendMessage: input.appendMessage } : {}),
+      ...(input.expectedRevision !== undefined ? { expectedRevision: input.expectedRevision } : {}),
+      // 路径终局与 learningPathId 同笔事务落库：读侧不再用「有没有路径」猜终局语义。
+      // 落败方 CAS 失配时整笔事务回滚，终局标记不会残留。
+      mutateCollectedData: (data) => {
+        markGoalTerminal(data, 'path_bound');
+        input.onBound?.(data);
+      },
+    });
 
-  if (!bound) {
-    await discardLosingPlaceholder(placeholderPath.id, runId);
-    return { bound, placeholderPath: null, runId: null, seedResult };
+    if (!bound) {
+      await discardLosingPlaceholder(placeholderPath.id, runId, '并发确认，本条占位路径作废');
+      return { bound, placeholderPath: null, runId: null, seedResult };
+    }
+
+    return { bound, placeholderPath, runId, seedResult };
+  } catch (error) {
+    // D2-04：占位已创建后的任何异常（claim 失败 / CAS 写库失败等）都要清理，不能留下
+    // 无 active run 指针或无人绑定的「生成中」占位；清理失败才退回标 failed。
+    await discardLosingPlaceholder(placeholderPath.id, runId, '确认绑定失败，占位路径作废');
+    throw error;
   }
-
-  return { bound, placeholderPath, runId, seedResult };
 }
 
 /**
@@ -226,17 +253,20 @@ export async function bindGeneratingPath(
  * 删除失败时退回旧行为（标 failed）：至少不让带 processing run 的生成中占位被
  * recoverStaleGeneratingPaths 恢复成一条没人要的真路径。
  */
-async function discardLosingPlaceholder(pathId: string, runId: string): Promise<void> {
+async function discardLosingPlaceholder(pathId: string, runId: string | null, reason = '并发确认，本条占位路径作废'): Promise<void> {
   try {
     await prisma.learning_paths.delete({ where: { id: pathId } });
   } catch (error) {
-    logger.warn('[goal-conversation] 并发确认落败方占位路径删除失败，退回标记失败', {
+    logger.warn('[goal-conversation] 占位路径删除失败，退回标记失败', {
       pathId,
+      reason,
       error: String(error),
     });
-    await learningService
-      .markActiveGenerationFailed(pathId, new Error('并发确认，本条占位路径作废'), runId)
-      .catch(() => undefined);
+    if (runId) {
+      await learningService
+        .markActiveGenerationFailed(pathId, new Error(reason), runId)
+        .catch(() => undefined);
+    }
   }
 }
 

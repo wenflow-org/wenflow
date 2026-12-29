@@ -446,6 +446,10 @@ router.post('/start', authMiddleware, goalConversationUserLimiter, validateBody(
           contextMode: getContextMode(req.body),
           materialIds: getMaterialIds(req.body),
           topicPackId: effectiveTopicPackId,
+          // 验课通道（D1-P1-02）：合成身份注入的 topicPackId 可能是草稿/未开入口包，
+          // 必须带 topicPackValidation 透传到 startConversation，否则 resolveEntryTopicPack
+          // 会把包挡掉，验课跑成无专题普通会话却仍报 completed/path_ready（最坏假阳性）。
+          ...(syntheticTopicPackId ? { topicPackValidation: true } : {}),
           ...(idempotencyKey ? { idempotencyKey } : {}),
           // start 在落完用户消息后立刻回推会话 id：前端拿到即写 URL，刷新/断网也能回到
           // 本会话（随后 GET 快照识别 pending 回合提供「继续回复」），不再停在无 URL 的入口态。

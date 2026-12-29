@@ -728,6 +728,29 @@ describe('SessionFinalizationService', () => {
 
     expect(mockEndSession).not.toHaveBeenCalled()
   })
+  // D3-04 服务层回归：即使客户端把 reason 伪造成 task-completed，complete_task 仍走完整收束门，
+  // 不会被当作「自动关课」放行未答检查点（路由层已剥掉伪造值，这里钉死服务层不依赖 reason 字符串）。
+  it('complete_task 带 endReason=task-completed 仍被未答检查点拦住', async () => {
+    mockRepository.assertOwnership.mockResolvedValue(completedSession({
+      status: 'active',
+      wrapup: null,
+      revision: 4,
+      teachingState: { pendingCheckpoint: { id: 'cp-1', question: '先算什么？' } },
+      messages: [{ role: 'assistant', content: '先说说你的思路？' }],
+    }))
+
+    await expect(service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'complete_task',
+      operationId: 'task-op-forged',
+      revision: 4,
+      endReason: 'task-completed',
+    })).rejects.toMatchObject({ code: 'FINALIZATION_PENDING_CHECKPOINT', status: 409 })
+
+    expect(mockEndSession).not.toHaveBeenCalled()
+    expect(mockCompleteTask).not.toHaveBeenCalled()
+  })
 
   it('complete_task 是学员显式确认（2026-12-18）：未答末问不再 409，照常收束并完成', async () => {
     const activeSession = {
@@ -1007,5 +1030,119 @@ describe('SessionFinalizationService', () => {
 
     const payload = result as Extract<typeof result, { status: 'completed' }>
     expect(payload.projectionStatus).toBe('completed')
+  })
+
+  // D3-08：review/extension 借用主任务 taskId，end_only 结束它们不得把主任务 in_progress 复位。
+  it('end_only：review 课结束不复位主任务（D3-08）', async () => {
+    mockEndSession.mockResolvedValue({ status: 'completed', operationId: 'end-op', revision: 5 })
+    mockRepository.assertOwnership
+      .mockResolvedValueOnce(completedSession({ mode: 'review', status: 'active', wrapup: null, revision: 4 }))
+      .mockResolvedValueOnce(completedSession({ mode: 'review', revision: 5 }))
+
+    await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'end_only',
+      operationId: 'end-op',
+      revision: 4,
+      endReason: 'manual-end',
+    })
+
+    expect(mockPrisma.teaching_sessions.count).not.toHaveBeenCalled()
+    expect(mockPrisma.subtasks.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('end_only：extension 课结束不复位主任务（D3-08）', async () => {
+    mockEndSession.mockResolvedValue({ status: 'completed', operationId: 'end-op', revision: 5 })
+    mockRepository.assertOwnership
+      .mockResolvedValueOnce(completedSession({ mode: 'extension', status: 'active', wrapup: null, revision: 4 }))
+      .mockResolvedValueOnce(completedSession({ mode: 'extension', revision: 5 }))
+
+    await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'end_only',
+      operationId: 'end-op',
+      revision: 4,
+      endReason: 'manual-end',
+    })
+
+    expect(mockPrisma.teaching_sessions.count).not.toHaveBeenCalled()
+    expect(mockPrisma.subtasks.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('end_only：tutor 课（或空/历史 mode）仍按既有逻辑复位 in_progress 任务', async () => {
+    mockEndSession.mockResolvedValue({ status: 'completed', operationId: 'end-op', revision: 5 })
+    mockRepository.assertOwnership
+      .mockResolvedValueOnce(completedSession({ mode: 'tutor', status: 'active', wrapup: null, revision: 4 }))
+      .mockResolvedValueOnce(completedSession({ mode: 'tutor', revision: 5 }))
+
+    await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'end_only',
+      operationId: 'end-op',
+      revision: 4,
+      endReason: 'manual-end',
+    })
+
+    expect(mockPrisma.teaching_sessions.count).toHaveBeenCalledTimes(1)
+    expect(mockPrisma.subtasks.updateMany).toHaveBeenCalledTimes(1)
+    expect(mockPrisma.subtasks.updateMany).toHaveBeenCalledWith({
+      where: { id: 'task-1', userId: 'user-1', status: 'in_progress' },
+      data: { status: 'todo', updatedAt: expect.any(Date) },
+    })
+  })
+
+  it('弃课（learner-abandoned）的 review 课同样不复位主任务（D3-08）', async () => {
+    mockRepository.assertOwnership
+      .mockResolvedValueOnce(completedSession({ mode: 'review', status: 'active', wrapup: null, revision: 4 }))
+    mockRepository.abandonSessionFinalization.mockResolvedValue(
+      completedSession({ mode: 'review', status: 'abandoned', wrapup: null, revision: 5 }))
+
+    await service.finalize({
+      sessionId: 'session-1',
+      userId: 'user-1',
+      action: 'end_only',
+      operationId: 'abandon-op',
+      revision: 4,
+      endReason: 'learner-abandoned',
+    })
+
+    expect(mockPrisma.teaching_sessions.count).not.toHaveBeenCalled()
+    expect(mockPrisma.subtasks.updateMany).not.toHaveBeenCalled()
+  })
+
+  // D3-07：自动重试成 end_only 成功后的复习补结算入口，复用 complete_review 的同一段逻辑。
+  describe('completeReviewAfterRetry（D3-07）', () => {
+    it('已闭合复习课 → 补 markReviewCompleted 并入队 review:completed', async () => {
+      mockRepository.assertOwnership.mockResolvedValue(completedSession({
+        mode: 'review',
+        knowledgeState: [{ name: '叶绿体', status: 'mastered', progress: 100 }],
+      }))
+
+      const ok = await service.completeReviewAfterRetry('session-1', 'user-1', 'review-completed')
+
+      expect(ok).toBe(true)
+      expect(mockRepository.markReviewCompleted).toHaveBeenCalledWith('session-1')
+      expect(mockEnqueueReviewCompletedEvent).toHaveBeenCalledTimes(1)
+      expect(mockEnqueueReviewCompletedEvent.mock.calls[0][1]).toEqual([
+        expect.objectContaining({ conceptKey: '叶绿体', rating: 'easy' }),
+      ])
+    })
+
+    it('会话未闭合（重试后仍失败/非 completed）→ 返回 false，不写标记、不入队', async () => {
+      mockRepository.assertOwnership.mockResolvedValue(completedSession({
+        mode: 'review',
+        status: 'finalization_failed',
+        wrapup: null,
+      }))
+
+      const ok = await service.completeReviewAfterRetry('session-1', 'user-1', 'review-completed')
+
+      expect(ok).toBe(false)
+      expect(mockRepository.markReviewCompleted).not.toHaveBeenCalled()
+      expect(mockEnqueueReviewCompletedEvent).not.toHaveBeenCalled()
+    })
   })
 })

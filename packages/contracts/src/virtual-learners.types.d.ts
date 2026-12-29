@@ -29,12 +29,6 @@ export type VirtualLearnerCardsCleanupScope = 'all' | 'synthetic' | 'custom' | '
 /** 全自动模式目标：阶段级 / 全局级 */
 export type AutopilotTarget = 'stage' | 'final';
 
-/** 模拟实验臂标签 */
-export type SimulationExperimentArm = 'A' | 'B';
-
-/** 建议处置采样 */
-export type SimulationAdvisoryResponse = 'keep' | 'later' | 'preview';
-
 /* ---------- 档案 / 生成 ---------- */
 
 export interface GeneratePersonaRequest {
@@ -183,12 +177,6 @@ export interface UpdateSessionSimulationConfigRequest {
   frictionBudget?: SimulationFrictionBudget;
   model?: string | null;
   simulationClock?: SimulationClockConfig;
-  /** #85 双臂标签；null 清除 */
-  experimentArm?: SimulationExperimentArm | null;
-  /** 延伸学探针（#124）；null 清除 */
-  extensionProbe?: boolean | null;
-  /** 建议处置采样；null 清除 */
-  advisoryResponse?: SimulationAdvisoryResponse | null;
 }
 
 export interface ResetVirtualSessionClockRequest {

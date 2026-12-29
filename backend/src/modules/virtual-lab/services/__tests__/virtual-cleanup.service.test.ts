@@ -11,8 +11,13 @@ const mockTransaction = jest.fn()
 const mockAuditCreate = jest.fn()
 const mockPurgeOwnerMaterials = jest.fn()
 const mockDeleteMany = (table: string) => jest.fn()
+const mockTeachingSessionFindMany = jest.fn()
+const mockLearningPathFindMany = jest.fn()
+const mockBackgroundJobFindMany = jest.fn()
+const mockBackgroundJobUpdateMany = jest.fn()
+const mockOutboxFindMany = jest.fn()
 
-const db: Record<string, { deleteMany: jest.Mock }> = {}
+const db: Record<string, { deleteMany: jest.Mock; findMany?: jest.Mock; updateMany?: jest.Mock }> = {}
 const tables = [
   'teaching_sessions',
   'learning_paths',
@@ -36,13 +41,22 @@ const tables = [
   'virtual_quick_learn_runs',
   'goal_scheduling_ledger',
   'domain_event_outbox',
+  'domain_event_inbox',
   'agent_call_logs',
   'prompt_call_logs',
-  'llm_execution_attempts'
+  'llm_execution_attempts',
+  'answer_exposure_log',
+  'judge_call_logs',
+  'background_jobs'
 ]
 for (const table of tables) {
   db[table] = { deleteMany: mockDeleteMany(table) }
 }
+db.teaching_sessions.findMany = mockTeachingSessionFindMany
+db.learning_paths.findMany = mockLearningPathFindMany
+db.background_jobs.findMany = mockBackgroundJobFindMany
+db.background_jobs.updateMany = mockBackgroundJobUpdateMany
+db.domain_event_outbox.findMany = mockOutboxFindMany
 
 jest.mock('../../../../services/materials/material-store', () => ({
   __esModule: true,
@@ -104,6 +118,11 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     mockUserDelete.mockResolvedValue({ id: 'user-1' })
     mockAuditCreate.mockResolvedValue({ id: 'audit-1' })
     mockPurgeOwnerMaterials.mockReturnValue(0)
+    mockTeachingSessionFindMany.mockResolvedValue([{ id: 'ts-1' }])
+    mockLearningPathFindMany.mockResolvedValue([{ id: 'path-1' }])
+    mockBackgroundJobFindMany.mockResolvedValue([])
+    mockBackgroundJobUpdateMany.mockResolvedValue({ count: 0 })
+    mockOutboxFindMany.mockResolvedValue([])
     mockTelemetrySplit = false
     mockTelemetryAgentDelete.mockResolvedValue({ count: 0 })
     mockTelemetryPromptDelete.mockResolvedValue({ count: 0 })
@@ -121,6 +140,8 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     db.agent_call_logs.deleteMany.mockResolvedValue({ count: 9 })
     db.prediction_records.deleteMany.mockResolvedValue({ count: 4 })
     db.misconception_ledger.deleteMany.mockResolvedValue({ count: 5 })
+    db.answer_exposure_log.deleteMany.mockResolvedValue({ count: 6 })
+    db.judge_call_logs.deleteMany.mockResolvedValue({ count: 8 })
 
     const manifest = await service.cascadeDeleteProfile('profile-1', { adminId: 'admin-1' })
 
@@ -131,6 +152,8 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     expect(manifest.agentCallLogs).toBe(9)
     expect(manifest.predictionRecords).toBe(4)
     expect(manifest.misconceptionLedger).toBe(5)
+    expect(manifest.answerExposureLog).toBe(6)
+    expect(manifest.judgeCallLogs).toBe(8)
     expect(manifest.userId).toBe('user-1')
 
     expect(mockSessionDeleteMany).toHaveBeenCalledWith({ where: { virtualProfileId: 'profile-1' } })
@@ -149,8 +172,95 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     expect(db.agent_call_logs.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.prompt_call_logs.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(db.llm_execution_attempts.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(db.answer_exposure_log.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
+    expect(db.judge_call_logs.deleteMany).toHaveBeenCalledWith({ where: { userId: 'user-1' } })
     expect(mockProfileDelete).toHaveBeenCalledWith({ where: { id: 'profile-1' } })
     expect(mockUserDelete).toHaveBeenCalledWith({ where: { id: 'user-1' } })
+  })
+
+  it('D4-01：删除前取消该用户 pending/running 的后台任务（按 payload userId/sessionId/pathId 匹配）', async () => {
+    mockBackgroundJobFindMany.mockResolvedValue([
+      { id: 'job-user', payloadJson: JSON.stringify({ userId: 'user-1' }) },
+      { id: 'job-context-user', payloadJson: JSON.stringify({ context: { userId: 'user-1' } }) },
+      { id: 'job-session', payloadJson: JSON.stringify({ sessionId: 'ts-1' }) },
+      { id: 'job-teaching-session', payloadJson: JSON.stringify({ teachingSessionId: 'ts-1' }) },
+      { id: 'job-path', payloadJson: JSON.stringify({ pathId: 'path-1' }) },
+      { id: 'job-other', payloadJson: JSON.stringify({ userId: 'user-2', sessionId: 'ts-other', pathId: 'path-other' }) },
+      { id: 'job-bad-json', payloadJson: '{bad' },
+    ])
+    mockBackgroundJobUpdateMany.mockResolvedValue({ count: 5 })
+
+    const manifest = await service.cascadeDeleteProfile('profile-1', { adminId: 'admin-1' })
+
+    expect(mockTeachingSessionFindMany).toHaveBeenCalledWith({ where: { userId: 'user-1' }, select: { id: true } })
+    expect(mockLearningPathFindMany).toHaveBeenCalledWith({ where: { userId: 'user-1' }, select: { id: true } })
+    expect(mockBackgroundJobFindMany).toHaveBeenCalledWith({
+      where: { status: { in: ['pending', 'running'] } },
+      select: { id: true, payloadJson: true },
+    })
+    expect(mockBackgroundJobUpdateMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ['job-user', 'job-context-user', 'job-session', 'job-teaching-session', 'job-path'] },
+        status: { in: ['pending', 'running'] },
+      },
+      data: expect.objectContaining({
+        status: 'cancelled',
+        lockedUntil: null,
+        lockOwner: null,
+        lastError: 'USER_DELETED',
+        finishedAt: expect.any(Date),
+      }),
+    })
+    expect(manifest.backgroundJobsCancelled).toBe(5)
+    // 取消必须先于删除 outbox / 教学会话，缩小在途窗口
+    expect(mockBackgroundJobUpdateMany.mock.invocationCallOrder[0])
+      .toBeLessThan(db.domain_event_outbox.deleteMany.mock.invocationCallOrder[0])
+    expect(mockBackgroundJobUpdateMany.mock.invocationCallOrder[0])
+      .toBeLessThan(db.teaching_sessions.deleteMany.mock.invocationCallOrder[0])
+  })
+
+  it('D4-01：无匹配后台任务时不更新 background_jobs，清单计数为 0', async () => {
+    mockBackgroundJobFindMany.mockResolvedValue([
+      { id: 'job-other', payloadJson: JSON.stringify({ userId: 'user-2' }) },
+    ])
+
+    const manifest = await service.cascadeDeleteProfile('profile-1')
+
+    expect(mockBackgroundJobUpdateMany).not.toHaveBeenCalled()
+    expect(manifest.backgroundJobsCancelled).toBe(0)
+  })
+
+  it('D6-04：删除 outbox 前先按该用户 outbox 的 eventId 清 inbox 回执，并计入清单/审计', async () => {
+    mockOutboxFindMany.mockResolvedValue([{ id: 'evt-1' }, { id: 'evt-2' }])
+    db.domain_event_inbox.deleteMany.mockResolvedValue({ count: 3 })
+    db.domain_event_outbox.deleteMany.mockResolvedValue({ count: 2 })
+
+    const manifest = await service.cascadeDeleteProfile('profile-1', { adminId: 'admin-1' })
+
+    expect(mockOutboxFindMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1' },
+      select: { id: true },
+    })
+    expect(db.domain_event_inbox.deleteMany).toHaveBeenCalledWith({
+      where: { eventId: { in: ['evt-1', 'evt-2'] } },
+    })
+    // 先删 inbox 回执，再删 outbox：否则回执永远匹配不到
+    expect(db.domain_event_inbox.deleteMany.mock.invocationCallOrder[0])
+      .toBeLessThan(db.domain_event_outbox.deleteMany.mock.invocationCallOrder[0])
+    expect(manifest.domainEventInbox).toBe(3)
+    expect(manifest.domainEventOutbox).toBe(2)
+
+    const after = JSON.parse((mockAuditCreate.mock.calls[0][0] as { data: { afterJson: string } }).data.afterJson)
+    expect(after.deletedDomainEventInbox).toBe(3)
+  })
+
+  it('D6-04：该用户没有 outbox 行时不触碰 inbox 回执', async () => {
+    mockOutboxFindMany.mockResolvedValue([])
+
+    const manifest = await service.cascadeDeleteProfile('profile-1')
+
+    expect(db.domain_event_inbox.deleteMany).not.toHaveBeenCalled()
+    expect(manifest.domainEventInbox).toBe(0)
   })
 
   it('分库部署（TELEMETRY_DATABASE_URL 已配置）时改用 telemetryPrisma 清理遥测表', async () => {
@@ -177,6 +287,8 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     db.teaching_sessions.deleteMany.mockResolvedValue({ count: 3 })
     db.prediction_records.deleteMany.mockResolvedValue({ count: 4 })
     db.misconception_ledger.deleteMany.mockResolvedValue({ count: 5 })
+    db.answer_exposure_log.deleteMany.mockResolvedValue({ count: 6 })
+    db.judge_call_logs.deleteMany.mockResolvedValue({ count: 8 })
 
     await service.cascadeDeleteProfile('profile-1', { adminId: 'admin-1', adminName: 'admin@x' })
 
@@ -195,6 +307,8 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     expect(after.deletedEvidence).toBe(7)
     expect(after.deletedPredictionRecords).toBe(4)
     expect(after.deletedMisconceptions).toBe(5)
+    expect(after.deletedAnswerExposureLogs).toBe(6)
+    expect(after.deletedJudgeCallLogs).toBe(8)
     expect(after.deletedSessions).toEqual(['session-1', 'session-2'])
     expect(JSON.parse(auditCall.beforeJson)).toEqual({
       profileId: 'profile-1',
@@ -259,6 +373,8 @@ describe('VirtualCleanupService.cascadeDeleteProfile', () => {
     // 无 userId 时不做任何 userId 维度的清库（避免 where userId:null 误伤）
     expect(db.teaching_sessions.deleteMany).not.toHaveBeenCalled()
     expect(db.learning_paths.deleteMany).not.toHaveBeenCalled()
+    expect(mockBackgroundJobFindMany).not.toHaveBeenCalled()
+    expect(mockBackgroundJobUpdateMany).not.toHaveBeenCalled()
     expect(mockSessionDeleteMany).toHaveBeenCalledWith({ where: { virtualProfileId: 'profile-1' } })
     expect(mockAuditCreate).toHaveBeenCalledWith({ data: expect.objectContaining({
       action: 'virtual-cascade-delete',

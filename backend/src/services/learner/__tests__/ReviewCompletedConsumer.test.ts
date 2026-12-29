@@ -1,5 +1,6 @@
 const transaction = jest.fn()
 const inboxFindUnique = jest.fn()
+const usersFindUnique = jest.fn()
 const getActiveForConcepts = jest.fn()
 const recordDegradation = jest.fn()
 // #94 写入侧稳定键：锚定解析是 memory-trace 域的写入契约，消费侧只调用（此处隔离，专测调用口径与落库）
@@ -9,6 +10,7 @@ jest.mock('../../../config/database', () => ({
   __esModule: true,
   default: {
     domain_event_inbox: { findUnique: inboxFindUnique },
+    users: { findUnique: usersFindUnique },
     // #94：锚定路径读取（事务外）——真实实现读 teaching_sessions，默认给一条有路径的会话
     teaching_sessions: { findUnique: jest.fn(async () => ({ learningPathId: 'path-1' })) },
     $transaction: transaction,
@@ -26,6 +28,8 @@ jest.mock('../../memory/memory-trace.service', () => {
 
 // 默认「未解析出身份」（= 未挂靠）：既有用例行为与引入前逐字一致；clearAllMocks 不清实现，故在模块级设默认
 mockResolveConceptIdSafe.mockResolvedValue(null)
+// D4-01：默认用户仍存在（各用例按需覆盖为 null 验证早退）
+usersFindUnique.mockResolvedValue({ id: 'user-1' })
 
 jest.mock('../misconception-ledger.service', () => ({
   __esModule: true,
@@ -159,6 +163,17 @@ describe('ReviewCompletedConsumer 稳定键去重', () => {
   it('applyReview 返回 ReviewApplySummary（返回值契约，downgraded 口径依赖它）', async () => {
     const summary = await new ReviewCompletedConsumer().applyReview(event('evt-summary', 1_700_000_000_000))
     expect(summary).toEqual({ totalItems: 1, appliedItems: 1, skippedDuplicateItems: 0, skippedNegativeInterval: 0 })
+  })
+
+  it('D4-01：用户已删除 → 早退，不写证据/记忆/投影，也不开事务', async () => {
+    usersFindUnique.mockResolvedValueOnce(null)
+    const summary = await new ReviewCompletedConsumer().handle(event('evt-deleted', 1_700_000_000_000))
+
+    expect(summary).toEqual({ totalItems: 1, appliedItems: 0, skippedDuplicateItems: 0, skippedNegativeInterval: 0 })
+    expect(usersFindUnique).toHaveBeenCalledWith({ where: { id: 'user-1' }, select: { id: true } })
+    expect(transaction).not.toHaveBeenCalled()
+    expect(tx.learner_evidence.create).not.toHaveBeenCalled()
+    expect(tx.memory_traces.upsert).not.toHaveBeenCalled()
   })
 
   it('首次事件写入证据与 FSRS 痕迹', async () => {

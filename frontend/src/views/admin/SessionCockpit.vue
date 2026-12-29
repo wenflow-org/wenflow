@@ -585,9 +585,6 @@
         v-if="showSidebar"
         v-model:friction-budget="frictionBudget"
         v-model:sim-model="simModel"
-        v-model:experiment-arm="experimentArm"
-        v-model:extension-probe="extensionProbe"
-        v-model:advisory-response="advisoryResponse"
         :active-tab="activeTab"
         :is-real-mode="isRealMode"
         :is-blackbox="isBlackbox"
@@ -605,14 +602,6 @@
         :path-review-concern="pathReviewConcern"
         :path-review-changes="pathReviewChanges"
         :path-review-replan="pathReviewReplan"
-        :review-path-disabled="reviewPathDisabled"
-        :review-path-title="reviewPathTitle"
-        :accept-path-visible="acceptPathVisible"
-        :accept-path-disabled="acceptPathDisabled"
-        :accept-path-title="acceptPathTitle"
-        :replan-path-visible="replanPathVisible"
-        :replan-path-disabled="replanPathDisabled"
-        :replan-path-title="replanPathTitle"
         :autopilot-health="autopilotHealth"
         :session-status-label="sessionStatusLabel"
         :autopilot-result-text="autopilotResultText"
@@ -630,14 +619,11 @@
         :available-models="liveApiConfig?.availableModels || []"
         :friction-saving="frictionSaving"
         :sim-model-saving="simModelSaving"
-        :sim-flags-saving="simFlagsSaving"
         v-model:run-open="sidebarOpen.run"
         :has-wrapup="hasWrapup"
         :lesson-tree="lessonTree"
-        :act="act"
         :save-friction="saveFriction"
         :save-model="saveModel"
-        :save-sim-flags="saveSimFlags"
       >
         <template #blackbox>
           <SessionBlackboxPane
@@ -745,13 +731,13 @@ const d = useSessionDerivations(ws, tl)
 const cmp = useSessionComposer(ws)
 
 const {
-   activeTab, advisoryResponse, autopilot, autopilotDriver, autopilotHealth,
+   activeTab, autopilot, autopilotDriver, autopilotHealth,
    autopilotResultText, autopilotRunning,
    blackboxCanStart, blackboxControlNote, blackboxElapsedText, blackboxEndedText, blackboxFailureText,
    blackboxHeartbeatText, blackboxIdleHint, blackboxOutcomeText, blackboxRerunTitle, blackboxRunPhase, blackboxRunStageText,
    blackboxRunTone, blackboxStalled, blackboxStartLabel, blackboxStartTitle, blackboxStepText,
    blackboxTraceCount, budgetBadgeCls, budgetUsage, busy, closeLogsDrawer, closeMaterialView,
-   closeRaw, copyRawJson, experimentArm, extensionProbe, filteredLogs, frictionBudget,
+   closeRaw, copyRawJson, filteredLogs, frictionBudget,
    frictionSaving, goExecLogs, goSessionAudit, goalConverged, goalConversationMessages, goalRoundText,
    hasPath, hasTraceFlows, hasWrapup, isBlackbox, isRealMode,
    isTerminal, learnEmptyHint, learnLessonDisabled, lessonActionTitle,
@@ -767,7 +753,7 @@ const {
    refereeTrace, refereeTraceCount, refereeTraceViews, refresh, retryMaterialView, runCockpitAction,
    scoreText, scrollToBottom, selectStageTab, selectedTeachingSessionId, selectedWrapupLesson, session,
    sessionId, sessionLoadFailed, sessionStatusLabel, showPathReadiness, showSidebar, sidebarOpen,
-   simClock, simFlagsSaving, simModel, simModelSaving, saveSimFlags, stageActive, stageDone, stageMiniStatus,
+   simClock, simModel, simModelSaving, stageActive, stageDone, stageMiniStatus,
     taskSessionStates, teachingDetailFailed, teachingDetailLoading, timeoutReadout, unifiedTimeline, viewedLesson, viewedLessonHasSummary, wrapupEmptyHint, wrapupLessonDisabled,
    wrapupLessonRows, wrapupLessonTitle, wrapupSourceBadge, wrapupSourceLine,
 } = ws
@@ -804,9 +790,7 @@ const {
 } = d
 
 const {
-   acceptPathDisabled, acceptPathTitle, acceptPathVisible, act,
-   replanPathDisabled, replanPathTitle, replanPathVisible,
-   reviewPathDisabled, saveFriction, saveModel, reviewPathTitle,
+   act, saveFriction, saveModel,
 } = cmp
 
 const retrying = ref(false)

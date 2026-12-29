@@ -4,10 +4,13 @@
  * 软删除只做标记（deletedAt/deletedBy），历史数据长期保留；本脚本用于
  * 满足合规/存储清理需求时的彻底清除。流程：
  *   ① 查目标软删用户（deletedAt 非空，按 --before / --ids 过滤）
- *   ② 清 10 张无 FK 表（memory_traces / learner_evidence / learner_projections /
+ *   ② 清无 FK 表（memory_traces / learner_evidence / learner_projections /
  *      goal_scheduling_ledger / agent_call_logs /
  *      prompt_call_logs / llm_execution_attempts / domain_event_outbox /
- *      prediction_records / misconception_ledger 的 userId 匹配行）——
+ *      prediction_records / misconception_ledger / answer_exposure_log /
+ *      judge_call_logs 等表的 userId 匹配行）——
+ *      其中 domain_event_inbox 只有 eventId（无 userId/无 FK），会在删除
+ *      domain_event_outbox 之前按「目标用户 outbox 的 id」先清回执并计入统计（D6-04）；
  *      这些表没有外键，users 级联不会波及。配置 TELEMETRY_DATABASE_URL 时，
  *      三张遥测表在独立库里的行也会按 userId 清理（主库残留的分库前历史同理）。
  *   ③ prisma.users.deleteMany（触发其余带 FK 表的级联删除）
@@ -61,7 +64,10 @@ const FK_LESS_TABLES = [
   'concept_aliases',
   'concepts',
   'user_sessions',
-  'login_attempts'
+  'login_attempts',
+  // D6-01：答案暴露元数据与判定调用留痕同样只有 userId、无 users 外键，且无 TTL 清理。
+  'answer_exposure_log',
+  'judge_call_logs'
 ] as const;
 
 /**
@@ -148,6 +154,72 @@ export interface PurgeTelemetryDatabase {
   llm_execution_attempts: PurgeTableModel;
 }
 
+interface PurgeInboxDatabase {
+  domain_event_outbox?: {
+    findMany?: (args: unknown) => Promise<Array<{ id: string; userId: string }>>;
+  };
+  domain_event_inbox?: {
+    groupBy?: (args: unknown) => Promise<Array<{ eventId: string; _count: { _all: number } }>>;
+    deleteMany?: (args: unknown) => Promise<{ count: number }>;
+  };
+}
+
+/**
+ * D6-04：domain_event_inbox 只有 eventId（无 userId、无 FK），必须在 outbox 删除之前
+ * 按「目标用户 outbox 的 id」清理对应消费者回执；outbox 删掉后这些回执永远匹配不到。
+ * 计数按 eventId→userId 映射回填到 perUser/tableTotals（dry-run 与 apply 共用口径）。
+ */
+async function purgeEventInboxForUsers(
+  database: PurgeInboxDatabase,
+  userIds: string[],
+  dryRun: boolean,
+  perUser: Record<string, Record<string, number>>,
+  tableTotals: Record<string, number>,
+): Promise<void> {
+  const outbox = database.domain_event_outbox;
+  const inbox = database.domain_event_inbox;
+  if (!outbox?.findMany || !inbox?.groupBy || !inbox?.deleteMany) {
+    console.warn('[purge] domain_event_inbox 清理面不可用，跳过回执清理（outbox 删除后回执将成孤儿）');
+    return;
+  }
+  const outboxRows = await outbox.findMany({
+    where: { userId: { in: userIds } },
+    select: { id: true, userId: true },
+  });
+  if (outboxRows.length === 0) return;
+  const ownerByEventId = new Map(outboxRows.map((row) => [row.id, row.userId]));
+  const eventIds = [...ownerByEventId.keys()];
+  // 分批 IN（每批 500）：多个用户的目标事件可能上千，避免撞 SQLite 变量上限（默认 999）。
+  const IN_CHUNK_SIZE = 500;
+  let total = 0;
+  for (let offset = 0; offset < eventIds.length; offset += IN_CHUNK_SIZE) {
+    const chunk = eventIds.slice(offset, offset + IN_CHUNK_SIZE);
+    const counts = await inbox.groupBy({
+      by: ['eventId'],
+      where: { eventId: { in: chunk } },
+      _count: { _all: true },
+    });
+    let chunkTotal = 0;
+    for (const row of counts) {
+      const count = row._count._all;
+      chunkTotal += count;
+      const owner = ownerByEventId.get(row.eventId);
+      if (!owner) continue;
+      perUser[owner] = perUser[owner] ?? {};
+      perUser[owner].domain_event_inbox = (perUser[owner].domain_event_inbox || 0) + count;
+    }
+    total += chunkTotal;
+    if (!dryRun && chunkTotal > 0) {
+      const deleted = await inbox.deleteMany({ where: { eventId: { in: chunk } } });
+      if (deleted.count !== chunkTotal) {
+        console.warn(`[purge] domain_event_inbox：预估 ${chunkTotal} 行，实际删除 ${deleted.count} 行（并发变化）`);
+        total -= chunkTotal - deleted.count;
+      }
+    }
+  }
+  tableTotals.domain_event_inbox = (tableTotals.domain_event_inbox || 0) + total;
+}
+
 /** 执行软删用户硬清理（物理删除）；返回清理统计，行为与原 main 一致。 */
 export async function purgeSoftDeletedUsers(
   args: PurgeArgs,
@@ -194,6 +266,15 @@ export async function purgeSoftDeletedUsers(
   const perUser: Record<string, Record<string, number>> = {};
   for (const t of purgeTargets) perUser[t.id] = {};
   const tableTotals: Record<string, number> = {};
+
+  // D6-04：先清 domain_event_inbox 回执（按目标用户 outbox 的 eventId），再删 outbox。
+  await purgeEventInboxForUsers(
+    database as unknown as PurgeInboxDatabase,
+    userIds,
+    dryRun,
+    perUser,
+    tableTotals,
+  );
 
   const purgeTables = async (models: Record<string, PurgeTableModel>, tables: readonly string[]) => {
     for (const table of tables) {

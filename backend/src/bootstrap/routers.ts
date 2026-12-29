@@ -76,7 +76,7 @@ import { adminAuthMiddleware, authMiddleware, authWithProjectionGrant } from '..
 import { adminMiddleware } from '../middleware/admin.middleware';
 import { adminAccessRestrictMiddleware } from '../middleware/admin-access-restrict.middleware';
 import { adminAuditMiddleware } from '../middleware/admin-audit.middleware';
-import { rejectProjectionAccess } from '../middleware/projection-access.middleware';
+import { DASHBOARD_READ_PATHS, rejectProjectionAccess } from '../middleware/projection-access.middleware';
 import { rewriteLegacyAdminPaths } from './admin-path-rewrite';
 import { mountVirtualLabRoutes } from '../modules/virtual-lab';
 
@@ -121,19 +121,9 @@ export function registerRoutes(app: express.Express): void {
 
   // 路由注册
   const dashboardProjectionAuth = authWithProjectionGrant({
-    dashboardReadPaths: [
-      '/stats',
-      '/paths',
-      '/current',
-      '/copy',
-      '/me',
-      '/me/learner-center',
-      '/me/sessions',
-      '/sessions/active',
-      '/sessions/history',
-      '/sessions/:sessionId/detail',
-      '/tasks/:taskId/evaluation/latest'
-    ]
+    // 学习台只读白名单单源：见 projection-access.middleware.ts 的 DASHBOARD_READ_PATHS。
+    // 同一份清单注入下列 6 个挂载点（各挂载点内 req.path 为相对前缀）。
+    dashboardReadPaths: DASHBOARD_READ_PATHS
   });
 
   const directUserSessionOnly = rejectProjectionAccess('投影视角不允许访问账户、密钥或开发者配置');

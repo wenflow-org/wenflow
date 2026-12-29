@@ -23,7 +23,9 @@ export const simulationOrchestratorAgentDefinition: AgentDefinition = {
     'learning-simulation',
     'evaluation'
   ],
+  // 文档性元数据：不参与运行时分发（blackbox-runner 直接执行，不经过事件总线）
   subscribes: [],
+  // 文档性元数据：不参与运行时发布（当前无 dispatch/emit 消费链）
   publishes: ['simulation:completed', 'simulation:failed'],
   inputSchema: {
     type: 'object',

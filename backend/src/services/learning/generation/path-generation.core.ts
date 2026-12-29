@@ -1005,7 +1005,7 @@ export async function generateLearningPath(data: GeneratePathData) {
 export async function claimPathCoreGeneration(
   pathId: string,
   expectedActiveGenerationRunId?: string | null,
-  options: { allowCompleted?: boolean } = {}
+  options: { allowCompleted?: boolean; inputSnapshot?: Partial<GeneratePathData> } = {}
 ): Promise<string> {
   const run = await createAndClaimGenerationRun(
     pathId,
@@ -1016,6 +1016,21 @@ export async function claimPathCoreGeneration(
     expectedActiveGenerationRunId,
     options.allowCompleted ? { allowCompleted: true } : {}
   );
+  // D2-04：确认链路在 CAS 绑定前认领 core run 时即落最小 inputSnapshot（sourceConversationId/
+  // userId/description/createdPlaceholder）。此前快照只在后台 job 执行后才写，进程在
+  // 「绑定成功 → job 启动」窗口崩溃时恢复扫描读到 null，不会走 canAutoReplace 自动重建。
+  if (options.inputSnapshot && Object.keys(options.inputSnapshot).length > 0) {
+    const { deadline, ...rest } = options.inputSnapshot;
+    await prisma.path_generation_runs.updateMany({
+      where: { id: run.id, learningPathId: pathId, status: { in: ['queued', 'processing'] } },
+      data: {
+        inputSnapshot: JSON.stringify({
+          ...rest,
+          deadline: deadline ? deadline.toISOString() : null,
+        }),
+      },
+    });
+  }
   return run.id;
 }
 

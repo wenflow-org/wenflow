@@ -7,14 +7,20 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { decryptSecret, encryptSecret } from '../../utils/secret-crypto';
 import { safeHttpRequest, UnsafeUrlError } from '../../utils/safe-http';
-import { McpClient, type McpToolDescriptor } from './McpClient';
+import { McpClient, type McpAuthConfig, type McpToolDescriptor, type McpTransportKind } from './McpClient';
+import { isMcpToolAllowed } from './mcp-tool-allowlist';
+import { parseMcpToolRef, isPrefixedMcpToolRef } from './mcp-tool-ref';
+
+export { parseMcpToolRef, isPrefixedMcpToolRef, MCP_TOOL_REF_PREFIX } from './mcp-tool-ref';
 
 const MCP_SECRET_CONTEXT = 'system.mcp_config.apiKey';
 const ENV_TEMPLATE_PATTERN = /^\$\{[\s\S]*\}$/;
 /** 真 MCP server 工具列表的缓存 TTL（可用 tool.config.toolsTtlMs 覆盖） */
 const DEFAULT_MCP_TOOLS_TTL_MS = 5 * 60_000;
-/** MCP 工具寻址分隔符：<serverId>:<toolName>（TOOL_ID_PATTERN 已允许 ":"） */
-const MCP_TOOL_REF_SEPARATOR = ':';
+/** 真 MCP server 会话复用 TTL（可用 tool.config.sessionTtlMs 覆盖） */
+const DEFAULT_MCP_SESSION_TTL_MS = 5 * 60_000;
+/** 会话缓存条目上限（防长期运行无限增长；超限按最久未用淘汰） */
+const MCP_SESSION_MAX_ENTRIES = 32;
 
 function encryptStoredApiKey(value: string | undefined): string | undefined {
   if (!value) return value;
@@ -72,6 +78,7 @@ export interface IMcpToolConfig {
    * - 'http'（默认，缺省即此值）：通用 HTTP 端点，调用时把 params 原样 POST 过去；
    * - 'mcp'：该条目代表「一个真 MCP server」，endpoint 是 server 地址，
    *        其工具在运行时经 tools/list 发现并按 `<id>:<toolName>` 寻址调用。
+   *        线上传输由 config.mcpTransport 选择：streamable-http（默认）/ sse（旧版 HTTP+SSE）/ stdio。
    */
   transport?: 'http' | 'mcp';
   endpoint: string;
@@ -79,21 +86,63 @@ export interface IMcpToolConfig {
   config?: {
     timeout?: number;
     toolsTtlMs?: number;
+    /** 会话复用 TTL（毫秒）；缺省 5 分钟 */
+    sessionTtlMs?: number;
+    /** 自定义鉴权 header 名（D5-07，等价于 auth.type='header'）；缺省 Bearer */
+    authHeader?: string;
+    /** MCP 线上传输（D5-07）：streamable-http（默认）/ sse（旧版 HTTP+SSE 双通道）/ stdio */
+    mcpTransport?: 'streamable-http' | 'sse' | 'stdio';
+    /** STDIO：可执行文件路径（必须在 MCP_STDIO_ALLOWED_COMMANDS 白名单内） */
+    command?: string;
+    /** STDIO：参数数组（shell:false 原样传递） */
+    args?: string[];
+    /** STDIO：工作目录 */
+    cwd?: string;
+    /** STDIO：追加环境变量（不继承平台其余 env） */
+    env?: Record<string, string>;
     [key: string]: unknown;
   };
   enabled: boolean;
   userAccessible?: boolean;
-}
-
-/** 解析 `<serverId>:<toolName>` 形式的 MCP 工具引用 */
-function parseMcpToolRef(toolId: string): { serverId: string; toolName: string } | null {
-  const index = toolId.indexOf(MCP_TOOL_REF_SEPARATOR);
-  if (index <= 0 || index === toolId.length - 1) return null;
-  return { serverId: toolId.slice(0, index), toolName: toolId.slice(index + 1) };
+  /**
+   * 鉴权方式（D5-07）：缺省 bearer（Authorization: Bearer <apiKey>）；
+   * type='header' 时使用 headerName（默认 X-API-Key）；
+   * type='oauth' 时按 tokenUrl/clientId/clientSecret/refreshToken 动态取 token 与刷新。
+   */
+  auth?: McpAuthConfig;
+  /**
+   * 工具级白名单（仅 transport='mcp' 有意义）：普通用户经 `<id>:<toolName>` 调用时，
+   * 只有在此列表内的工具名才放行；未配置/空数组 = 不放行任何工具（fail-closed）。
+   * 管理员等特权调用方不受此限制。
+   */
+  allowedTools?: string[];
 }
 
 function isMcpTransport(tool: IMcpToolConfig | undefined): boolean {
   return tool?.transport === 'mcp';
+}
+
+const MCP_AUTH_SECRET_FIELDS = ['clientSecret', 'refreshToken', 'accessToken'] as const;
+
+/** 落盘前加密 auth 内的 OAuth 密钥（${VAR} 模板保持原样；密文幂等） */
+function encryptStoredAuth(auth: McpAuthConfig | undefined): McpAuthConfig | undefined {
+  if (!auth || typeof auth !== 'object') return auth;
+  const next: McpAuthConfig = { ...auth };
+  for (const field of MCP_AUTH_SECRET_FIELDS) {
+    const value = next[field];
+    if (typeof value === 'string' && value) next[field] = encryptStoredApiKey(value);
+  }
+  return next;
+}
+
+function decryptStoredAuth(auth: McpAuthConfig | undefined): McpAuthConfig | undefined {
+  if (!auth || typeof auth !== 'object') return undefined;
+  const next: McpAuthConfig = { ...auth };
+  for (const field of MCP_AUTH_SECRET_FIELDS) {
+    const value = next[field];
+    if (typeof value === 'string' && value) next[field] = decryptStoredApiKey(value);
+  }
+  return next;
 }
 
 export interface IMcpConfig {
@@ -117,6 +166,14 @@ interface IMcpToolsCacheEntry {
   fetchedAt: number;
 }
 
+interface IMcpSessionEntry {
+  client: McpClient;
+  /** 会话指纹（endpoint/凭据/鉴权/超时）；不一致时丢弃重建，避免用户侧与平台侧同 id 串用 */
+  fingerprint: string;
+  createdAt: number;
+  lastUsedAt: number;
+}
+
 export class McpGateway {
   private config: IMcpConfig;
   private providerStatus: Map<string, boolean> = new Map();
@@ -124,6 +181,8 @@ export class McpGateway {
   private configPath: string;
   /** 真 MCP server 的 tools/list 结果缓存（key = serverId） */
   private mcpToolsCache: Map<string, IMcpToolsCacheEntry> = new Map();
+  /** 真 MCP server 的会话复用缓存（key = serverId；D5-07） */
+  private mcpSessions: Map<string, IMcpSessionEntry> = new Map();
   private writeChain: Promise<void> = Promise.resolve();
 
   constructor(configPath?: string) {
@@ -167,7 +226,11 @@ export class McpGateway {
         : {}),
       ...(next.tools !== undefined
         ? { tools: next.tools.map(tool => (
-            tool.apiKey !== undefined ? { ...tool, apiKey: encryptStoredApiKey(tool.apiKey) } : tool
+            {
+              ...tool,
+              ...(tool.apiKey !== undefined ? { apiKey: encryptStoredApiKey(tool.apiKey) } : {}),
+              ...(tool.auth !== undefined ? { auth: encryptStoredAuth(tool.auth) } : {}),
+            }
           )) }
         : {}),
     };
@@ -177,6 +240,7 @@ export class McpGateway {
     this.config = this.loadConfig(this.configPath);
     this.providerStatus.clear();
     this.mcpToolsCache.clear();
+    this.closeAllMcpSessions();
   }
 
   private runSerializedWrite<T>(fn: () => Promise<T> | T): Promise<T> {
@@ -204,6 +268,7 @@ export class McpGateway {
     this.config = this.loadConfig(this.configPath);
     this.providerStatus.clear();
     this.mcpToolsCache.clear();
+    this.closeAllMcpSessions();
   }
 
   /**
@@ -212,7 +277,21 @@ export class McpGateway {
    */
   async upsertTool(
     tool: IMcpToolConfig,
-    opts: { preserveExistingApiKey?: boolean; clearApiKey?: boolean; expectMode?: 'create' | 'update' } = {}
+    opts: {
+      preserveExistingApiKey?: boolean;
+      clearApiKey?: boolean;
+      /** 更新时未提交 auth：保留磁盘原值（含 ${ENV} 模板/密文） */
+      preserveExistingAuth?: boolean;
+      /** 显式清除 auth */
+      clearAuth?: boolean;
+      /** 更新时 auth 内未提交的 OAuth 密钥：从磁盘原值保留（含 ${ENV} 模板/密文） */
+      preserveExistingAuthSecrets?: boolean;
+      /** 更新时未提交 config：保留磁盘原值（避免把 loadConfig 展开后的 ${ENV} 值写回） */
+      preserveExistingConfig?: boolean;
+      /** 更新时未提交的 config 子键：从磁盘原值保留（如 env） */
+      preserveExistingConfigKeys?: string[];
+      expectMode?: 'create' | 'update';
+    } = {}
   ): Promise<{ before: IMcpToolConfig | null; after: IMcpToolConfig }> {
     return this.runSerializedWrite(() => {
       const onDisk = this.readRawOnDisk();
@@ -233,6 +312,45 @@ export class McpGateway {
         next.apiKey = encryptStoredApiKey(next.apiKey);
       } else {
         delete next.apiKey;
+      }
+      if (opts.clearAuth) {
+        delete next.auth;
+      } else if (next.auth && typeof next.auth === 'object') {
+        const mergedAuth: McpAuthConfig = { ...next.auth };
+        if (opts.preserveExistingAuthSecrets
+          && before?.auth && typeof before.auth === 'object'
+          && before.auth.type === 'oauth' && mergedAuth.type === 'oauth') {
+          for (const field of MCP_AUTH_SECRET_FIELDS) {
+            const incoming = mergedAuth[field];
+            if (incoming === '') {
+              delete mergedAuth[field];
+            } else if (incoming === undefined && typeof before.auth[field] === 'string' && before.auth[field]) {
+              mergedAuth[field] = before.auth[field];
+            }
+          }
+        }
+        for (const field of MCP_AUTH_SECRET_FIELDS) {
+          if (mergedAuth[field] === '') delete mergedAuth[field];
+        }
+        next.auth = encryptStoredAuth(mergedAuth);
+      } else if (opts.preserveExistingAuth && before?.auth) {
+        next.auth = encryptStoredAuth(before.auth);
+      }
+      if (next.config === undefined && opts.preserveExistingConfig && before?.config) {
+        next.config = { ...before.config };
+      } else if (next.config && before?.config && opts.preserveExistingConfigKeys?.length) {
+        const mergedConfig: Record<string, unknown> = { ...(next.config as Record<string, unknown>) };
+        const beforeConfig = before.config as Record<string, unknown>;
+        for (const key of opts.preserveExistingConfigKeys) {
+          if (mergedConfig[key] === undefined && beforeConfig[key] !== undefined) {
+            mergedConfig[key] = beforeConfig[key];
+          }
+        }
+        if (Object.keys(mergedConfig).length > 0) {
+          next.config = mergedConfig as IMcpToolConfig['config'];
+        } else {
+          delete next.config;
+        }
       }
       if (idx >= 0) {
         onDisk.tools[idx] = next;
@@ -321,12 +439,25 @@ export class McpGateway {
    * 2. `<serverId>:<toolName>`，且 serverId 命中一个 transport='mcp' 的条目时，走真 MCP 调用。
    */
   async callTool(toolId: string, params: unknown, options: { signal?: AbortSignal } = {}): Promise<unknown> {
-    const tool = this.getTool(toolId);
+    const rawId = String(toolId ?? '').trim();
+    // 显式 `mcp:` 前缀：始终按 MCP 引用解析，即使存在同名扁平工具 id 也不会被遮蔽（D5-05）
+    if (isPrefixedMcpToolRef(rawId)) {
+      const prefixedRef = this.resolveMcpToolRef(rawId);
+      if (prefixedRef) {
+        return this.callConfiguredTool(prefixedRef.server, params, {
+          mcpToolName: prefixedRef.toolName,
+          signal: options.signal,
+        });
+      }
+      // 前缀存在但不是合法 MCP 引用（如历史扁平 id 恰以 mcp: 开头）→ 回退精确 id 匹配
+    }
+
+    const tool = this.getTool(rawId);
     if (tool) {
       return this.callConfiguredTool(tool, params, { signal: options.signal });
     }
 
-    const ref = this.resolveMcpToolRef(toolId);
+    const ref = this.resolveMcpToolRef(rawId);
     if (ref) {
       return this.callConfiguredTool(ref.server, params, {
         mcpToolName: ref.toolName,
@@ -338,8 +469,8 @@ export class McpGateway {
   }
 
   /**
-   * 解析 `<serverId>:<toolName>`：仅当 serverId 命中一个启用的 transport='mcp' 条目时才成立，
-   * 因此不会误伤 id 中恰好含 ":" 的普通 HTTP 工具（那些走精确匹配分支）。
+   * 解析 `<serverId>:<toolName>`（含 `mcp:` 前缀写法）：仅当 serverId 命中一个启用的
+   * transport='mcp' 条目时才成立，因此不会误伤 id 中恰好含 ":" 的普通 HTTP 工具（精确匹配分支）。
    */
   private resolveMcpToolRef(toolId: string): { server: IMcpToolConfig; toolName: string } | null {
     const parsed = parseMcpToolRef(toolId.trim());
@@ -357,6 +488,10 @@ export class McpGateway {
       signal?: AbortSignal;
       /** transport='mcp' 时必填：服务端工具名 */
       mcpToolName?: string;
+      /** 非特权调用方：要求 toolName 命中 server.allowedTools（未配置则 fail-closed） */
+      enforceToolAllowlist?: boolean;
+      /** 是否复用 MCP 会话（D5-07）；默认 true，false 时每次新建并在调用后 close */
+      reuseSession?: boolean;
     } = {}
   ): Promise<unknown> {
     if (!tool.enabled) {
@@ -422,6 +557,25 @@ export class McpGateway {
 
   /* ================= 真 MCP server（transport='mcp'） ================= */
 
+  /** 解析 MCP server 的线上传输（D5-07）：config.mcpTransport 缺省 streamable-http */
+  private resolveMcpTransportKind(server: IMcpToolConfig): McpTransportKind {
+    const raw: unknown = server.config?.mcpTransport;
+    if (raw === undefined || raw === null || raw === '') return 'streamable-http';
+    if (raw === 'streamable-http' || raw === 'sse' || raw === 'stdio') return raw;
+    throw Object.assign(new Error(`MCP server ${server.id} 的 config.mcpTransport 无效：${String(raw)}`), {
+      code: 'MCP_TOOL_CONFIG_INVALID'
+    });
+  }
+
+  /** getStatus 等只读展示用：配置非法时不抛错 */
+  private safeResolveMcpTransportKind(server: IMcpToolConfig): McpTransportKind | undefined {
+    try {
+      return this.resolveMcpTransportKind(server);
+    } catch {
+      return undefined;
+    }
+  }
+
   /** 取一个启用的 MCP server 条目；非 MCP/不存在/未启用都抛带 code 的错误 */
   private requireMcpServer(serverId: string): IMcpToolConfig {
     const server = this.getTool(serverId);
@@ -435,7 +589,14 @@ export class McpGateway {
         code: 'MCP_SERVER_TRANSPORT_MISMATCH'
       });
     }
-    if (!server.endpoint) {
+    const wireTransport = this.resolveMcpTransportKind(server);
+    if (wireTransport === 'stdio') {
+      if (typeof server.config?.command !== 'string' || !server.config.command.trim()) {
+        throw Object.assign(new Error(`MCP server ${serverId} 未配置 STDIO 命令（config.command）`), {
+          code: 'MCP_TOOL_CONFIG_INVALID'
+        });
+      }
+    } else if (!server.endpoint || !server.endpoint.trim()) {
       throw Object.assign(new Error(`MCP server ${serverId} 未配置 endpoint`), {
         code: 'MCP_TOOL_CONFIG_INVALID'
       });
@@ -447,15 +608,129 @@ export class McpGateway {
     server: IMcpToolConfig,
     options: { privateNetworkPolicy?: 'runtime' | 'public-only'; signal?: AbortSignal } = {}
   ): McpClient {
+    const wireTransport = this.resolveMcpTransportKind(server);
+    const config = server.config || {};
     return new McpClient({
-      endpoint: server.endpoint,
+      endpoint: server.endpoint || '',
       apiKey: decryptStoredApiKey(server.apiKey),
+      auth: this.resolveMcpAuth(server),
+      transport: wireTransport,
+      command: config.command,
+      args: config.args,
+      cwd: config.cwd,
+      env: config.env,
       clientName: 'wenflow',
       clientVersion: '1.0.0',
-      timeoutMs: server.config?.timeout,
+      timeoutMs: config.timeout,
       privateNetworkPolicy: options.privateNetworkPolicy,
       signal: options.signal,
+      // D5-07：服务端通知 tools/list_changed 时立即失效工具缓存（下次发现/调用重新拉取）
+      onNotification: (method) => {
+        if (method === 'notifications/tools/list_changed') {
+          this.mcpToolsCache.delete(server.id);
+        }
+      },
     });
+  }
+
+  /** 解析 server 鉴权配置（D5-07）：auth 字段优先；其次 config.authHeader；缺省 Bearer */
+  private resolveMcpAuth(server: IMcpToolConfig): McpAuthConfig | undefined {
+    const auth = server.auth;
+    if (auth && typeof auth === 'object' && typeof auth.type === 'string') {
+      return decryptStoredAuth(auth);
+    }
+    const authHeader = typeof server.config?.authHeader === 'string' ? server.config.authHeader.trim() : '';
+    if (authHeader) return { type: 'header', headerName: authHeader };
+    return undefined;
+  }
+
+  private mcpSessionFingerprint(server: IMcpToolConfig): string {
+    return JSON.stringify({
+      endpoint: server.endpoint || '',
+      transport: this.resolveMcpTransportKind(server),
+      apiKey: decryptStoredApiKey(server.apiKey) || '',
+      timeout: Number(server.config?.timeout) || 0,
+      auth: this.resolveMcpAuth(server) || null,
+      authHeader: typeof server.config?.authHeader === 'string' ? server.config.authHeader : '',
+      command: server.config?.command || '',
+      args: server.config?.args || [],
+      cwd: server.config?.cwd || '',
+      env: server.config?.env || null,
+    });
+  }
+
+  private mcpSessionTtlMs(server: IMcpToolConfig): number {
+    const configured = Number(server.config?.sessionTtlMs);
+    return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_MCP_SESSION_TTL_MS;
+  }
+
+  /**
+   * 取（必要时新建并 initialize）某 server 的会话（D5-07）：
+   * 命中未过期且指纹一致的缓存 → 复用；否则关闭旧会话并重建。
+   * 调用失败时由调用方 dropMcpSession，下次调用自动重建。
+   */
+  private async acquireMcpSession(
+    server: IMcpToolConfig,
+    options: { privateNetworkPolicy?: 'runtime' | 'public-only'; signal?: AbortSignal } = {}
+  ): Promise<{ client: McpClient; reused: boolean }> {
+    const key = server.id;
+    const fingerprint = this.mcpSessionFingerprint(server);
+    const now = Date.now();
+    const existing = this.mcpSessions.get(key);
+    if (existing) {
+      if (existing.fingerprint === fingerprint && now - existing.lastUsedAt < this.mcpSessionTtlMs(server)) {
+        existing.lastUsedAt = now;
+        return { client: existing.client, reused: true };
+      }
+      this.dropMcpSession(key, existing.client);
+    }
+
+    const client = this.createMcpClient(server, { privateNetworkPolicy: options.privateNetworkPolicy });
+    try {
+      await client.initialize({ signal: options.signal });
+    } catch (error) {
+      await client.close();
+      throw error;
+    }
+    if (this.mcpSessions.size >= MCP_SESSION_MAX_ENTRIES) {
+      let oldestKey: string | null = null;
+      let oldestAt = Number.POSITIVE_INFINITY;
+      for (const [sessionKey, entry] of this.mcpSessions) {
+        if (entry.lastUsedAt < oldestAt) {
+          oldestAt = entry.lastUsedAt;
+          oldestKey = sessionKey;
+        }
+      }
+      if (oldestKey) this.dropMcpSession(oldestKey);
+    }
+    this.mcpSessions.set(key, { client, fingerprint, createdAt: now, lastUsedAt: now });
+    return { client, reused: false };
+  }
+
+  /** 丢弃并 best-effort 关闭某会话（失败重建 / TTL 过期 / 配置变更） */
+  private dropMcpSession(serverId: string, client?: McpClient): void {
+    const entry = this.mcpSessions.get(serverId);
+    if (entry && (!client || entry.client === client)) {
+      this.mcpSessions.delete(serverId);
+      void entry.client.close().catch(() => undefined);
+      return;
+    }
+    if (client) {
+      void client.close().catch(() => undefined);
+    }
+  }
+
+  private closeAllMcpSessions(): void {
+    const entries = [...this.mcpSessions.values()];
+    this.mcpSessions.clear();
+    for (const entry of entries) {
+      void entry.client.close().catch(() => undefined);
+    }
+  }
+
+  /** 只读：取某 MCP server 已缓存的 tools/list 结果（不触发网络发现；D5-08 可用工具清单投影） */
+  getCachedMcpServerTools(serverId: string): McpToolDescriptor[] {
+    return this.mcpToolsCache.get(serverId)?.tools || [];
   }
 
   /** 列出某个 MCP server 的工具（带 TTL 缓存；refresh=true 强制重取） */
@@ -474,19 +749,47 @@ export class McpGateway {
 
     let client: McpClient | null = null;
     try {
-      client = this.createMcpClient(server, options);
-      await client.initialize();
-      const tools = await client.listTools();
-      this.mcpToolsCache.set(server.id, { tools, fetchedAt: Date.now() });
+      const session = await this.acquireMcpSession(server, options);
+      client = session.client;
+      // D5-07：若 tools/list 期间收到 notifications/tools/list_changed，最多重取一次，
+      // 避免把已过期的工具清单写回缓存；仍持续变化时本次不写缓存（下次调用再发现）。
+      let tools: McpToolDescriptor[] = [];
+      let cacheable = false;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const versionBefore = client.toolsListChangedVersion;
+        tools = await client.listTools({ signal: options.signal });
+        if (client.toolsListChangedVersion === versionBefore) {
+          cacheable = true;
+          break;
+        }
+      }
+      if (cacheable) {
+        this.mcpToolsCache.set(server.id, { tools, fetchedAt: Date.now() });
+      } else {
+        this.mcpToolsCache.delete(server.id);
+      }
       return tools;
     } catch (error: unknown) {
+      if (client) this.dropMcpSession(server.id, client);
       if (getErrorCode(error).startsWith('MCP_')) throw error;
       throw Object.assign(new Error(`MCP server ${serverId} 工具发现失败`), {
         code: 'MCP_UPSTREAM_UNAVAILABLE'
       });
-    } finally {
-      await client?.close();
     }
+  }
+
+  /** MCP 调用错误映射（D5-04：MCP_UNAUTHORIZED 原样透传，保留 502 鉴权失败语义） */
+  private mapMcpCallError(error: unknown): unknown {
+    const code = getErrorCode(error);
+    if (code === 'MCP_ENDPOINT_FORBIDDEN') {
+      return Object.assign(new Error('MCP 工具地址不允许访问'), {
+        code: 'MCP_TOOL_ENDPOINT_FORBIDDEN'
+      });
+    }
+    if (code.startsWith('MCP_')) return error;
+    return Object.assign(new Error('MCP 上游工具暂时不可用'), {
+      code: 'MCP_UPSTREAM_UNAVAILABLE'
+    });
   }
 
   /** 调用 MCP server 上的某个工具 */
@@ -494,7 +797,13 @@ export class McpGateway {
     server: IMcpToolConfig,
     toolName: string | undefined,
     params: unknown,
-    options: { privateNetworkPolicy?: 'runtime' | 'public-only'; signal?: AbortSignal } = {}
+    options: {
+      privateNetworkPolicy?: 'runtime' | 'public-only';
+      signal?: AbortSignal;
+      enforceToolAllowlist?: boolean;
+      /** 是否复用会话（D5-07）；默认 true */
+      reuseSession?: boolean;
+    } = {}
   ): Promise<unknown> {
     if (!toolName || !toolName.trim()) {
       throw Object.assign(
@@ -512,43 +821,55 @@ export class McpGateway {
         code: 'MCP_SERVER_TRANSPORT_MISMATCH'
       });
     }
-    if (typeof server.endpoint === 'string' && server.endpoint.trim().toLowerCase() === 'local') {
-      this.rejectLocalTool(server);
+    const wireTransport = this.resolveMcpTransportKind(server);
+    if (wireTransport !== 'stdio') {
+      if (typeof server.endpoint === 'string' && server.endpoint.trim().toLowerCase() === 'local') {
+        this.rejectLocalTool(server);
+      }
+      if (!server.endpoint || !server.endpoint.trim()) {
+        throw Object.assign(new Error(`MCP server ${server.id} 未配置 endpoint`), {
+          code: 'MCP_TOOL_CONFIG_INVALID'
+        });
+      }
     }
-    if (!server.endpoint || !server.endpoint.trim()) {
-      throw Object.assign(new Error(`MCP server ${server.id} 未配置 endpoint`), {
-        code: 'MCP_TOOL_CONFIG_INVALID'
-      });
+    // 工具级授权（D5-01）：非特权调用方只能调用 allowedTools 中显式列出的工具；
+    // 未配置白名单时 fail-closed，绝不把整个 server 的工具集暴露给学习者。
+    if (options.enforceToolAllowlist && !isMcpToolAllowed(server, toolName)) {
+      throw Object.assign(
+        new Error(`MCP server ${server.id} 未向普通调用方开放工具 ${toolName}`),
+        { code: 'MCP_TOOL_NOT_FOUND' }
+      );
     }
 
     const args = params && typeof params === 'object' && !Array.isArray(params)
       ? (params as Record<string, unknown>)
       : {};
 
+    const reuseSession = options.reuseSession !== false;
+    const invoke = (client: McpClient) => client.callTool(toolName.trim(), args, { signal: options.signal });
     let result;
-    let client: McpClient | null = null;
-    try {
-      client = this.createMcpClient(server, options);
-      await client.initialize();
-      result = await client.callTool(toolName.trim(), args);
-    } catch (error: unknown) {
-      const code = getErrorCode(error);
-      if (code === 'MCP_ENDPOINT_FORBIDDEN') {
-        throw Object.assign(new Error('MCP 工具地址不允许访问'), {
-          code: 'MCP_TOOL_ENDPOINT_FORBIDDEN'
-        });
+    if (reuseSession) {
+      let client: McpClient | null = null;
+      try {
+        const session = await this.acquireMcpSession(server, options);
+        client = session.client;
+        result = await invoke(client);
+      } catch (error: unknown) {
+        if (client) this.dropMcpSession(server.id, client);
+        throw this.mapMcpCallError(error);
       }
-      if (code === 'MCP_UNAUTHORIZED') {
-        throw Object.assign(new Error('MCP server 鉴权失败'), {
-          code: 'MCP_TOOL_CONFIG_INVALID'
-        });
+    } else {
+      // 一次性调用（测试/显式 opt-out）：每次新建 client、initialize、调用后 close
+      let client: McpClient | null = null;
+      try {
+        client = this.createMcpClient(server, options);
+        await client.initialize({ signal: options.signal });
+        result = await invoke(client);
+      } catch (error: unknown) {
+        throw this.mapMcpCallError(error);
+      } finally {
+        await client?.close();
       }
-      if (code.startsWith('MCP_')) throw error;
-      throw Object.assign(new Error('MCP 上游工具暂时不可用'), {
-        code: 'MCP_UPSTREAM_UNAVAILABLE'
-      });
-    } finally {
-      await client?.close();
     }
 
     if (result.isError) {
@@ -647,7 +968,12 @@ export class McpGateway {
         enabled: t.enabled,
         // 真 MCP server：已发现并缓存的工具名（未发现时为空数组）
         ...(isMcpTransport(t)
-          ? { discoveredTools: (this.mcpToolsCache.get(t.id)?.tools || []).map(tool => tool.name) }
+          ? {
+              discoveredTools: (this.mcpToolsCache.get(t.id)?.tools || []).map(tool => tool.name),
+              ...(this.safeResolveMcpTransportKind(t)
+                ? { mcpTransport: this.safeResolveMcpTransportKind(t) }
+                : {}),
+            }
           : {}),
       })),
     };
@@ -661,6 +987,7 @@ export class McpGateway {
       clearInterval(this.healthCheckTimer);
     }
     this.healthCheckTimer = undefined;
+    this.closeAllMcpSessions();
   }
 }
 

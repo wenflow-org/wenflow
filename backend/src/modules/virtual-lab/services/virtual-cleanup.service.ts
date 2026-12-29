@@ -11,7 +11,11 @@
  * - 显式删除无 users 外键的孤儿表（learner_evidence / learner_projections / memory_traces /
  *   agent_call_logs / prompt_call_logs / llm_execution_attempts / goal_scheduling_ledger /
  *   domain_event_outbox / virtual_quick_learn_runs / prediction_records /
- *   misconception_ledger），避免残留孤儿行。
+ *   misconception_ledger / answer_exposure_log / judge_call_logs），避免残留孤儿行；
+ *   删除 domain_event_outbox 前先按「该用户 outbox 的 id」删 domain_event_inbox 回执
+ *   （inbox 只有 eventId、无 userId/无 FK，outbox 删掉后回执将永远无法匹配），
+ *   删除前先按 payloadJson（userId/sessionId/pathId）取消该用户 pending/running 的
+ *   background_jobs（该表无 userId 列，FK 级联不会触及），缩小删除后幽灵任务窗口。
  * - 有 FK 的表（teaching_sessions / learning_paths / goal_conversations / achievements 等）
  *   同样显式删除，以便在清理清单（admin_audit_logs）中留下可核对的删除量。
  * - 每个级联操作写一条 action=virtual-cascade-delete 的审计记录（before=清理范围，after=删除清单）。
@@ -23,6 +27,10 @@ import type { PrismaClient } from '@prisma/client';
 import { logger } from '../../../utils/logger';
 import { runWithTransaction } from '../../../utils/with-transaction';
 import { purgeOwnerMaterials } from '../../../services/materials/material-store';
+import {
+  cancelBackgroundJobsForUser,
+  type BackgroundJobCancelDelegate,
+} from '../../../services/jobs/background-job.service';
 import { cardOwnerKey } from './card-owner-key';
 
 export interface CascadeDeleteManifest {
@@ -56,9 +64,13 @@ export interface CascadeDeleteManifest {
   quickLearnRuns: number;
   goalSchedulingLedger: number;
   domainEventOutbox: number;
+  domainEventInbox: number;
+  backgroundJobsCancelled: number;
   agentCallLogs: number;
   promptCallLogs: number;
   llmExecutionAttempts: number;
+  answerExposureLog: number;
+  judgeCallLogs: number;
 }
 
 /** 业务错误：路由层按 statusCode/code 映射 HTTP 响应 */
@@ -104,9 +116,13 @@ type CleanupDatabase = Pick<
   | 'login_attempts'
   | 'goal_scheduling_ledger'
   | 'domain_event_outbox'
+  | 'domain_event_inbox'
+  | 'background_jobs'
   | 'agent_call_logs'
   | 'prompt_call_logs'
   | 'llm_execution_attempts'
+  | 'answer_exposure_log'
+  | 'judge_call_logs'
   | 'users'
   | 'admin_audit_logs'
   | '$transaction'
@@ -166,6 +182,14 @@ export class VirtualCleanupService {
         where: { virtualProfileId: profileId },
         select: { id: true }
       });
+      // D4-01：删除前先取该用户的会话/路径 id，用于匹配 background_jobs.payloadJson 里的
+      // sessionId / pathId（这些 job 可能只带业务 id、不带 userId）。
+      const teachingSessionIds = userId
+        ? (await tx.teaching_sessions.findMany({ where: { userId }, select: { id: true } })).map((row) => row.id)
+        : [];
+      const learningPathIds = userId
+        ? (await tx.learning_paths.findMany({ where: { userId }, select: { id: true } })).map((row) => row.id)
+        : [];
 
       const result: CascadeDeleteManifest = {
         profileId,
@@ -195,14 +219,27 @@ export class VirtualCleanupService {
         quickLearnRuns: 0,
         goalSchedulingLedger: 0,
         domainEventOutbox: 0,
+        domainEventInbox: 0,
+        backgroundJobsCancelled: 0,
         agentCallLogs: 0,
         promptCallLogs: 0,
-        llmExecutionAttempts: 0
+        llmExecutionAttempts: 0,
+        answerExposureLog: 0,
+        judgeCallLogs: 0
       };
 
       // 以下按 userId 清理的步骤只对「有账号」的档案执行：
       // 纯档案模板卡（userId=null）没有账号，也不会有关联的学习数据；跳过避免 where userId:null 误伤。
       if (userId) {
+        // 0) D4-01：先取消该用户 pending/running 的后台任务，再删 outbox 与主数据，
+        //    缩小「删除后仍有任务被 worker 领取/继续执行」的窗口。background_jobs 无 userId 列，
+        //    FK 级联不会触及；按 payloadJson 里的 userId / sessionId / pathId 匹配（不改 schema）。
+        const backgroundJobs = await cancelBackgroundJobsForUser(
+          tx as unknown as BackgroundJobCancelDelegate,
+          { userId, sessionIds: teachingSessionIds, pathIds: learningPathIds }
+        );
+        result.backgroundJobsCancelled = backgroundJobs.cancelled;
+
         // 1) 无 users 外键的孤儿表：按 userId 显式清理
         result.learnerEvidence = (await tx.learner_evidence.deleteMany({ where: { userId } })).count;
         result.learnerProjections = (await tx.learner_projections.deleteMany({ where: { userId } })).count;
@@ -217,7 +254,23 @@ export class VirtualCleanupService {
         result.userSessions = (await tx.user_sessions.deleteMany({ where: { userId } })).count;
         result.loginAttempts = (await tx.login_attempts.deleteMany({ where: { userId } })).count;
         result.goalSchedulingLedger = (await tx.goal_scheduling_ledger.deleteMany({ where: { userId } })).count;
+        // D6-04：domain_event_inbox 只有 eventId（无 userId、无 FK）。必须先按「该用户 outbox 的 id」
+        // 清掉消费者回执，再删 outbox——否则 outbox 删掉后这些回执永远匹配不到（log-retention 也救不回）。
+        const outboxIds = (
+          await tx.domain_event_outbox.findMany({ where: { userId }, select: { id: true } })
+        ).map((row) => row.id);
+        // 分批 IN（每批 500）：避免单个用户事件很多时撞 SQLite 变量上限（默认 999）。
+        for (let offset = 0; offset < outboxIds.length; offset += 500) {
+          result.domainEventInbox += (
+            await tx.domain_event_inbox.deleteMany({
+              where: { eventId: { in: outboxIds.slice(offset, offset + 500) } },
+            })
+          ).count;
+        }
         result.domainEventOutbox = (await tx.domain_event_outbox.deleteMany({ where: { userId } })).count;
+        // D6-01：答案暴露/判定调用留痕无 users 外键、也无 TTL 清理，漏掉会随账号删除成为永久无主行。
+        result.answerExposureLog = (await tx.answer_exposure_log.deleteMany({ where: { userId } })).count;
+        result.judgeCallLogs = (await tx.judge_call_logs.deleteMany({ where: { userId } })).count;
         if (!isTelemetryDatabaseSplit()) {
           result.agentCallLogs = (await tx.agent_call_logs.deleteMany({ where: { userId } })).count;
           result.promptCallLogs = (await tx.prompt_call_logs.deleteMany({ where: { userId } })).count;
@@ -313,6 +366,10 @@ export class VirtualCleanupService {
       deletedLoginAttempts: manifest.loginAttempts,
       deletedLogs: manifest.agentCallLogs + manifest.promptCallLogs,
       deletedLlmAttempts: manifest.llmExecutionAttempts,
+      deletedAnswerExposureLogs: manifest.answerExposureLog,
+      deletedJudgeCallLogs: manifest.judgeCallLogs,
+      deletedDomainEventInbox: manifest.domainEventInbox,
+      cancelledBackgroundJobs: manifest.backgroundJobsCancelled,
       deletedMaterials: manifest.materialsDeleted,
       accountDeleted: manifest.accountDeleted
     };

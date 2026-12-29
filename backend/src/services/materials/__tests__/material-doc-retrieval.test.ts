@@ -3,11 +3,21 @@ jest.mock('../../embedding', () => ({
   cosineSimilarity: jest.fn((a: number[], b: number[]) => a[0] * b[0] + (a[1] || 0) * (b[1] || 0)),
   embedTexts: jest.fn(),
   rerankDocuments: jest.fn(),
+  resolveEmbeddingModelId: jest.fn(() => 'bge-m3'),
 }));
 
-jest.mock('../material-vector-store', () => ({
-  __esModule: true,
-  readVectorIndex: jest.fn(() => null),
+jest.mock('../material-vector-store', () => {
+  const actual = jest.requireActual('../material-vector-store');
+  return { __esModule: true, ...actual, readVectorIndex: jest.fn(() => null) };
+});
+
+jest.mock('../material-store', () => {
+  const actual = jest.requireActual('../material-store');
+  return { __esModule: true, ...actual, readMaterial: jest.fn() };
+});
+
+jest.mock('../../../utils/logger', () => ({
+  logger: { warn: jest.fn(), info: jest.fn(), error: jest.fn() },
 }));
 
 jest.mock('../material-semantic.service', () => {
@@ -21,14 +31,19 @@ jest.mock('../material-semantic.service', () => {
   };
 });
 
-import { embedTexts, rerankDocuments } from '../../embedding';
-import { readVectorIndex } from '../material-vector-store';
+import { embedTexts, rerankDocuments, resolveEmbeddingModelId } from '../../embedding';
+import { hashMaterialMarkdown, readVectorIndex } from '../material-vector-store';
+import { readMaterial } from '../material-store';
 import type { MaterialRecord } from '../material-store';
+import { logger } from '../../../utils/logger';
 import { rankMaterialsForQuery } from '../material-doc-retrieval.service';
 
 const embedMock = embedTexts as jest.Mock;
 const rerankMock = rerankDocuments as jest.Mock;
 const readVecMock = readVectorIndex as jest.Mock;
+const readMaterialMock = readMaterial as jest.Mock;
+const resolveModelMock = resolveEmbeddingModelId as jest.Mock;
+const warnMock = logger.warn as jest.Mock;
 
 function makeRecord(id: string, name: string, overview = ''): MaterialRecord {
   return {
@@ -49,10 +64,27 @@ function makeRecord(id: string, name: string, overview = ''): MaterialRecord {
   };
 }
 
+function vectorIndex(model: string, markdown: string, chunks: unknown[]) {
+  return {
+    version: 2,
+    model,
+    dimensions: 2,
+    builtAt: '2026-12-26T00:00:00Z',
+    sourceHash: hashMaterialMarkdown(markdown),
+    chunks,
+  };
+}
+
+function chunk(id: string, title: string, text: string, vector: number[]) {
+  return { id, title, text, charCount: text.length, index: 0, vector };
+}
+
 describe('rankMaterialsForQuery（48 份大规模专题包文档级 RAG）', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     readVecMock.mockReturnValue(null);
+    readMaterialMock.mockReturnValue(null);
+    resolveModelMock.mockReturnValue('bge-m3');
     rerankMock.mockRejectedValue(new Error('skip rerank'));
   });
 
@@ -77,20 +109,20 @@ describe('rankMaterialsForQuery（48 份大规模专题包文档级 RAG）', () 
 
   it('有缓存向量侧车时按 0.7*Top1 + 0.3*Top2 块聚合打分，即使标题词面无重叠也能召回', async () => {
     const records = Array.from({ length: 20 }, (_, i) => makeRecord(`doc-${i}`, `文档_${i}.md`));
-    readVecMock.mockImplementation((_owner: string, id: string) => ({
-      version: 2,
-      model: 'bge-m3',
-      dimensions: 2,
-      builtAt: '2026-12-26T00:00:00Z',
-      sourceHash: 'h',
-      chunks: id === 'doc-17'
+    const markdownById = new Map<string, string>();
+    readVecMock.mockImplementation((_owner: string, id: string) => {
+      const markdown = `正文-${id}`;
+      markdownById.set(id, markdown);
+      return vectorIndex('bge-m3', markdown, id === 'doc-17'
         ? [
-            { id: 'c1', title: '锁定排查', text: '密码过期导致 401 锁定', charCount: 20, index: 0, vector: [0.98, 0.02] },
-            { id: 'c2', title: '重置', text: '重置密码流程', charCount: 10, index: 1, vector: [0.90, 0.10] },
+            chunk('c1', '锁定排查', '密码过期导致 401 锁定', [0.98, 0.02]),
+            chunk('c2', '重置', '重置密码流程', [0.90, 0.10]),
           ]
-        : [
-            { id: 'c1', title: '无关', text: '常规介绍', charCount: 10, index: 0, vector: [0.05, 0.95] },
-          ],
+        : [chunk('c1', '无关', '常规介绍', [0.05, 0.95])]);
+    });
+    readMaterialMock.mockImplementation((_owner: string, id: string) => ({
+      record: records.find((r) => r.id === id),
+      markdown: markdownById.get(id) ?? '',
     }));
     embedMock.mockResolvedValue({ vectors: [{ index: 0, embedding: [1, 0] }] });
 
@@ -103,5 +135,70 @@ describe('rankMaterialsForQuery（48 份大规模专题包文档级 RAG）', () 
     expect(hits).toHaveLength(4);
     expect(hits[0].record.id).toBe('doc-17');
     expect(hits[0].semanticScore).toBeGreaterThan(0.9);
+    expect(warnMock).not.toHaveBeenCalled();
+  });
+
+  it('换模型后旧模型侧车不计入：不触发查询向量化，semanticScore 为 null 并告警', async () => {
+    const records = Array.from({ length: 20 }, (_, i) => makeRecord(`doc-${i}`, `文档_${i}.md`));
+    const markdown = '同一份正文';
+    readVecMock.mockReturnValue(vectorIndex('old-model', markdown, [
+      chunk('c1', '旧向量', '旧模型算出来的向量', [1, 0]),
+    ]));
+    readMaterialMock.mockReturnValue({ record: records[0], markdown });
+    embedMock.mockResolvedValue({ vectors: [{ index: 0, embedding: [1, 0] }] });
+
+    const hits = await rankMaterialsForQuery({ records, query: '查询', topK: 4, rerank: false });
+
+    expect(embedMock).not.toHaveBeenCalled();
+    expect(hits.every((h) => h.semanticScore === null)).toBe(true);
+    expect(warnMock).toHaveBeenCalledWith(
+      expect.stringContaining('陈旧'),
+      expect.objectContaining({ staleVectorCount: 20, currentModel: 'bge-m3' })
+    );
+  });
+
+  it('正文变更后旧侧车不计入（sourceHash 与当前正文不符）', async () => {
+    const records = Array.from({ length: 20 }, (_, i) => makeRecord(`doc-${i}`, `文档_${i}.md`));
+    readVecMock.mockReturnValue(vectorIndex('bge-m3', '旧正文', [
+      chunk('c1', '旧正文', '旧正文块', [1, 0]),
+    ]));
+    readMaterialMock.mockReturnValue({ record: records[0], markdown: '新正文' });
+    embedMock.mockResolvedValue({ vectors: [{ index: 0, embedding: [1, 0] }] });
+
+    const hits = await rankMaterialsForQuery({ records, query: '查询', topK: 4, rerank: false });
+
+    expect(embedMock).not.toHaveBeenCalled();
+    expect(hits.every((h) => h.semanticScore === null)).toBe(true);
+    expect(warnMock).toHaveBeenCalledWith(expect.stringContaining('陈旧'), expect.anything());
+  });
+
+  it('同一批资料中只使用新鲜侧车，陈旧侧车不参与余弦打分', async () => {
+    const records = Array.from({ length: 20 }, (_, i) => makeRecord(`doc-${i}`, `文档_${i}.md`));
+    const markdown = '正文';
+    readVecMock.mockImplementation((_owner: string, id: string) => (
+      id === 'doc-17'
+        ? vectorIndex('bge-m3', markdown, [
+            chunk('c1', '锁定排查', '密码过期导致 401 锁定', [0.98, 0.02]),
+            chunk('c2', '重置', '重置密码流程', [0.90, 0.10]),
+          ])
+        : vectorIndex('old-model', markdown, [chunk('c1', '无关', '常规介绍', [0.05, 0.95])])
+    ));
+    readMaterialMock.mockReturnValue({ record: records[0], markdown });
+    embedMock.mockResolvedValue({ vectors: [{ index: 0, embedding: [1, 0] }] });
+
+    const hits = await rankMaterialsForQuery({
+      records,
+      query: '客户登不进系统怎么办',
+      topK: 4,
+      rerank: false,
+    });
+
+    expect(hits[0].record.id).toBe('doc-17');
+    expect(hits[0].semanticScore).toBeGreaterThan(0.9);
+    expect(hits.slice(1).every((h) => h.semanticScore === null)).toBe(true);
+    expect(warnMock).toHaveBeenCalledWith(
+      expect.stringContaining('陈旧'),
+      expect.objectContaining({ staleVectorCount: 19 })
+    );
   });
 });

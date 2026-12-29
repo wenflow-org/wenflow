@@ -207,6 +207,42 @@ describe('路径生成等待态：耗时 / 停止等待 / 重试（2026-12-20 P2
     wrapper.unmount();
   });
 
+  it('D2-01：确认回包非终局（isCompleted=false）→ 不进 done 面板；再次确认用新 key 重新提交', async () => {
+    const { live, flow, wrapper } = makeHarness();
+    live.confirm = vi.fn(async () => {
+      // 服务端 D2-01 可重试信封：CAS 落败且赢家未绑路径，会话仍在 proposing、无 learningPath
+      live.stage = 'proposing';
+      live.isCompleted = false;
+      live.learningPath = null;
+    });
+
+    await flow.doConfirm();
+    await nextTick();
+
+    expect(flow.phase.value).toBe('preview');
+    expect(flow.confirming.value).toBe(false);
+    expect(flow.confirmError.value).toBe(true);
+    expect(flow.confirmErrorText.value).toContain('再确认一次');
+    expect(flow.showProposal.value).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // 再次确认：live.failed 为空（不是失败动作），应重新 confirm（全新幂等键），而不是重放旧动作
+    const confirmAgain = vi.fn(async (_key?: string) => {
+      live.stage = 'completed';
+      live.isCompleted = true;
+      live.learningPath = { id: 'lp-1' };
+    });
+    live.confirm = confirmAgain;
+    await flow.doConfirm();
+    await nextTick();
+    expect(confirmAgain).toHaveBeenCalledTimes(1);
+    expect(confirmAgain.mock.calls[0]?.[0]).toBeUndefined();
+    expect(flow.phase.value).toBe('done');
+    expect(flow.confirmError.value).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    wrapper.unmount();
+  });
+
   it('卸载时清理等待计时器（无残余 interval）', async () => {
     const { live, wrapper } = makeHarness();
     live.sending = true;

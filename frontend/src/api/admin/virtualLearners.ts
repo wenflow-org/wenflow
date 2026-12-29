@@ -40,8 +40,6 @@ export type {
   VirtualLearnerCardFormat,
   VirtualLearnerCardsCleanupScope,
   AutopilotTarget,
-  SimulationExperimentArm,
-  SimulationAdvisoryResponse,
   GeneratePersonaRequest,
   VirtualLearnerListQuery,
   CreateProjectionTokenRequest,

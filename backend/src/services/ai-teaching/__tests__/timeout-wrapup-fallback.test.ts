@@ -102,6 +102,11 @@ describe('applyTimeoutWrapupFallback 课末记录口径（报告 #1/#6）', () =
     // 兜底路径不得发出 lesson:completed 域事件（对照：completed 438/450 走 model 正式总结并带事件）
     expect(mockOutboxCreate).not.toHaveBeenCalled();
     expect(mockApplyWarmupExtraction).toHaveBeenCalledTimes(1);
+    // D3-06：兜底只回写已有明确 outcome 的温故点（不做 askedAt 无 outcome 的 not-recalled 推断）
+    expect(mockApplyWarmupExtraction).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'sess-1' }),
+      { includeInferredNotRecalled: false },
+    );
   });
 
   it('单条学员消息 → 活跃时长取下限 1 分钟，且同批写入 duration 列', async () => {

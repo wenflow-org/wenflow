@@ -11,6 +11,7 @@ import {
   latestReplanSnapshot,
   buildRollbackPlan,
   KEEP_LATEST_SNAPSHOTS,
+  restoreSidecarsOnTemplate,
 } from '../path-replan-snapshot';
 
 function fakeTasks(stage: number, defs: Array<[string, string, number]>) {
@@ -133,5 +134,198 @@ describe('buildRollbackPlan', () => {
     const plan = buildRollbackPlan(snapshot(), [fakeMilestone(1, [])]);
     expect(plan.warnings.join(' ')).toMatch(/阶段 2/);
     expect(plan.taskIdsToDelete).toEqual([]);
+  });
+});
+
+/** D2-02：回退对称性——快照补齐 kcAnnotation.byStage / stageDesigns / _generation.stageDesign，
+ * 回退时还原并按剩余 byStage 重算顶层 conceptKcs / kcGraph。 */
+describe('D2-02 回退对称性：阶段级 sidecar 与 KC 顶层', () => {
+  const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+  const STAGE1_KC = {
+    conceptKcs: [{ conceptId: 'c1', kcs: [{ kcId: 'kc1', name: '旧 KC1' }] }],
+    kcGraph: { nodes: [{ kcId: 'kc1', name: '旧 KC1' }], edges: [] },
+    taskKcLinks: [{ taskId: 'st_1_a', linkedKCs: ['kc1'] }],
+  };
+  const STAGE2_KC = {
+    conceptKcs: [{ conceptId: 'c2', kcs: [{ kcId: 'kc2', name: '阶段2 KC' }] }],
+    kcGraph: { nodes: [{ kcId: 'kc2', name: '阶段2 KC' }], edges: [] },
+    taskKcLinks: [{ taskId: 'st_2_a', linkedKCs: ['kc2'] }],
+  };
+  const ORIGINAL_TEMPLATE = {
+    kcAnnotation: {
+      version: 2,
+      byStage: { '1': STAGE1_KC, '2': STAGE2_KC },
+      conceptKcs: [
+        { conceptId: 'c1', kcs: [{ kcId: 'kc1', name: '旧 KC1' }] },
+        { conceptId: 'c2', kcs: [{ kcId: 'kc2', name: '阶段2 KC' }] },
+      ],
+      kcGraph: { nodes: [{ kcId: 'kc1' }, { kcId: 'kc2' }], edges: [] },
+      taskKcLinks: [
+        { taskId: 'st_1_a', linkedKCs: ['kc1'] },
+        { taskId: 'st_2_a', linkedKCs: ['kc2'] },
+      ],
+    },
+    stageDesigns: {
+      'stage-1': { normalizedOutput: { subtasks: [{ id: 'st_1_a' }] }, redesignedAt: 'old' },
+      'stage-2': { normalizedOutput: { subtasks: [{ id: 'st_2_a' }] } },
+    },
+    _generation: { stageDesign: 'succeeded', lastError: 'old-error', triggerSource: 'old-source', updatedAt: 'old' },
+    materialRefs: { byTask: { st_1_a: [{ materialId: 'm-old' }] } },
+  };
+
+  it('快照收齐 byStage / stageDesigns / _generation.stageDesign；回退还原并重算顶层 KC', () => {
+    const snapshot = buildReplanContentSnapshot({
+      pathId: 'lp_x',
+      milestones: [fakeMilestone(1, fakeTasks(1, [['st_1_a', '旧任务A', 30]]))],
+      template: ORIGINAL_TEMPLATE,
+    });
+
+    // 快照侧：阶段 1 的三类阶段级 sidecar 都在
+    expect(snapshot.sidecars?.kcByStage).toEqual({ '1': STAGE1_KC });
+    expect(snapshot.sidecars?.kcHadByStage).toBe(true);
+    expect(snapshot.sidecars?.stageDesigns).toEqual({ 'stage-1': ORIGINAL_TEMPLATE.stageDesigns['stage-1'] });
+    expect(snapshot.sidecars?.generationStageDesign).toBe('succeeded');
+
+    // 模拟重排后的模板：阶段 1 的 byStage 被替换、顶层并集含新 KC、设计被替换、_generation 被改写
+    const fresh = clone(ORIGINAL_TEMPLATE) as Record<string, unknown>;
+    const freshKc = fresh.kcAnnotation as { byStage: Record<string, unknown>; conceptKcs: unknown[]; kcGraph: unknown; taskKcLinks: unknown[] };
+    freshKc.byStage['1'] = {
+      conceptKcs: [{ conceptId: 'c1', kcs: [{ kcId: 'kc1', name: '旧 KC1' }, { kcId: 'kc_new', name: '新 KC' }] }],
+      kcGraph: { nodes: [{ kcId: 'kc1' }, { kcId: 'kc_new' }], edges: [{ from: 'kc1', to: 'kc_new', type: 'prerequisite' }] },
+      taskKcLinks: [{ taskId: 'st_1_new', linkedKCs: ['kc_new'] }],
+    };
+    freshKc.conceptKcs = [
+      { conceptId: 'c1', kcs: [{ kcId: 'kc1' }, { kcId: 'kc_new' }] },
+      { conceptId: 'c2', kcs: [{ kcId: 'kc2' }] },
+    ];
+    freshKc.kcGraph = { nodes: [{ kcId: 'kc1' }, { kcId: 'kc_new' }, { kcId: 'kc2' }], edges: [{ from: 'kc1', to: 'kc_new', type: 'prerequisite' }] };
+    freshKc.taskKcLinks = [
+      { taskId: 'st_1_new', linkedKCs: ['kc_new'] },
+      { taskId: 'st_2_a', linkedKCs: ['kc2'] },
+    ];
+    (fresh.stageDesigns as Record<string, unknown>)['stage-1'] = {
+      normalizedOutput: { subtasks: [{ id: 'st_1_new' }] },
+      redesignedAt: 'new',
+    };
+    fresh._generation = { ...(fresh._generation as Record<string, unknown>), stageDesign: 'processing', lastError: null, triggerSource: 'api', updatedAt: 'new' };
+    fresh.materialRefs = { byTask: { st_1_new: [{ materialId: 'm-new' }] } };
+
+    const restored = restoreSidecarsOnTemplate(fresh, snapshot, ['st_1_new']);
+    const kc = restored.kcAnnotation as {
+      byStage: Record<string, unknown>; conceptKcs: unknown[]; kcGraph: { nodes: Array<{ kcId: string }>; edges: unknown[] }; taskKcLinks: Array<{ taskId: string }>;
+    };
+
+    // 阶段 1 的 KC 快照回到重排前；阶段 2 不受影响
+    expect(kc.byStage['1']).toEqual(STAGE1_KC);
+    expect(kc.byStage['2']).toEqual(STAGE2_KC);
+    // 顶层并集重算：只属于被回退设计的新 KC / 节点 / 边被清掉
+    expect(kc.conceptKcs).toEqual(ORIGINAL_TEMPLATE.kcAnnotation.conceptKcs);
+    expect(kc.kcGraph.nodes.map((node) => node.kcId)).toEqual(['kc1', 'kc2']);
+    expect(kc.kcGraph.edges).toEqual([]);
+    // 任务级 sidecar 同步还原
+    expect((kc.taskKcLinks as Array<{ taskId: string }>).map((link) => link.taskId).sort()).toEqual(['st_1_a', 'st_2_a']);
+    expect((restored.materialRefs as { byTask: Record<string, unknown> }).byTask.st_1_a).toEqual([{ materialId: 'm-old' }]);
+    expect((restored.materialRefs as { byTask: Record<string, unknown> }).byTask.st_1_new).toBeUndefined();
+    // 阶段设计还原；_generation.stageDesign 还原，其余诊断键保留重排写入值
+    expect((restored.stageDesigns as Record<string, unknown>)['stage-1']).toEqual(ORIGINAL_TEMPLATE.stageDesigns['stage-1']);
+    expect((restored.stageDesigns as Record<string, unknown>)['stage-2']).toEqual(ORIGINAL_TEMPLATE.stageDesigns['stage-2']);
+    expect((restored._generation as Record<string, unknown>).stageDesign).toBe('succeeded');
+    expect((restored._generation as Record<string, unknown>).lastError).toBeNull();
+  });
+
+  it('重排前没有的阶段设计 / 阶段 KC / _generation.stageDesign：回退删除对应键，不残留', () => {
+    const original = {
+      kcAnnotation: {
+        version: 2,
+        byStage: { '2': STAGE2_KC },
+        conceptKcs: STAGE2_KC.conceptKcs,
+        kcGraph: STAGE2_KC.kcGraph,
+        taskKcLinks: STAGE2_KC.taskKcLinks,
+      },
+      stageDesigns: { 'stage-2': { normalizedOutput: { subtasks: [] } } },
+    };
+    const snapshot = buildReplanContentSnapshot({
+      pathId: 'lp_x',
+      milestones: [fakeMilestone(1, fakeTasks(1, [['st_1_a', '旧任务A', 30]]))],
+      template: original,
+    });
+    expect(snapshot.sidecars?.kcByStage).toEqual({ '1': null });
+    expect(snapshot.sidecars?.stageDesigns).toEqual({ 'stage-1': null });
+    expect(snapshot.sidecars?.generationStageDesign).toBeNull();
+
+    const fresh = clone(original) as Record<string, unknown>;
+    const freshKc = fresh.kcAnnotation as { byStage: Record<string, unknown>; conceptKcs: unknown[]; kcGraph: unknown };
+    freshKc.byStage['1'] = {
+      conceptKcs: [{ conceptId: 'c1', kcs: [{ kcId: 'kc_new' }] }],
+      kcGraph: { nodes: [{ kcId: 'kc_new' }], edges: [] },
+      taskKcLinks: [],
+    };
+    freshKc.conceptKcs = [...(freshKc.conceptKcs as unknown[]), { conceptId: 'c1', kcs: [{ kcId: 'kc_new' }] }];
+    freshKc.kcGraph = { nodes: [{ kcId: 'kc2' }, { kcId: 'kc_new' }], edges: [] };
+    (fresh.stageDesigns as Record<string, unknown>)['stage-1'] = { normalizedOutput: { subtasks: [] } };
+    fresh._generation = { stageDesign: 'succeeded', triggerSource: 'api' };
+
+    const restored = restoreSidecarsOnTemplate(fresh, snapshot, []);
+    const kc = restored.kcAnnotation as { byStage: Record<string, unknown>; conceptKcs: unknown[]; kcGraph: { nodes: Array<{ kcId: string }> } };
+
+    expect(kc.byStage['1']).toBeUndefined();
+    expect(kc.byStage['2']).toEqual(STAGE2_KC);
+    expect(kc.conceptKcs).toEqual(STAGE2_KC.conceptKcs);
+    expect(kc.kcGraph.nodes.map((node) => node.kcId)).toEqual(['kc2']);
+    expect((restored.stageDesigns as Record<string, unknown>)['stage-1']).toBeUndefined();
+    expect((restored.stageDesigns as Record<string, unknown>)['stage-2']).toBeDefined();
+    expect((restored._generation as Record<string, unknown>).stageDesign).toBeUndefined();
+    expect((restored._generation as Record<string, unknown>).triggerSource).toBe('api');
+  });
+
+  it('v1 标注（无 byStage）：重排合并出 legacy/version 后回退，恢复 v1 形状与顶层 KC', () => {
+    const v1Annotation = {
+      conceptKcs: [{ kcId: 'kc_old', name: '旧概念' }],
+      kcGraph: { nodes: [{ kcId: 'kc_old', name: '旧概念' }], edges: [] },
+      taskKcLinks: [{ taskId: 'st_1_a', taskTitle: '旧任务', linkedKCs: ['kc_old'] }],
+    };
+    const original = { kcAnnotation: v1Annotation, _generation: { stageDesign: 'failed' } };
+    const snapshot = buildReplanContentSnapshot({
+      pathId: 'lp_x',
+      milestones: [fakeMilestone(1, fakeTasks(1, [['st_1_a', '旧任务A', 30]]))],
+      template: original,
+    });
+    expect(snapshot.sidecars?.kcHadByStage).toBe(false);
+    expect(snapshot.sidecars?.kcByStage).toEqual({ '1': null });
+
+    // mergeKcStageAnnotation 的结果：v1 整包进 byStage.legacy，顶层并集含新 KC
+    const fresh = clone(original) as Record<string, unknown>;
+    fresh.kcAnnotation = {
+      version: 2,
+      byStage: {
+        legacy: clone(v1Annotation),
+        '1': {
+          conceptKcs: [{ kcId: 'kc_new', name: '新概念' }],
+          kcGraph: { nodes: [{ kcId: 'kc_new', name: '新概念' }], edges: [] },
+          taskKcLinks: [{ taskId: 'st_1_new', linkedKCs: ['kc_new'] }],
+        },
+      },
+      conceptKcs: [{ kcId: 'kc_old', name: '旧概念' }, { kcId: 'kc_new', name: '新概念' }],
+      kcGraph: { nodes: [{ kcId: 'kc_old' }, { kcId: 'kc_new' }], edges: [] },
+      taskKcLinks: [
+        { taskId: 'st_1_a', taskTitle: '旧任务', linkedKCs: ['kc_old'] },
+        { taskId: 'st_1_new', linkedKCs: ['kc_new'] },
+      ],
+    };
+    fresh.stageDesigns = { 'stage-1': { normalizedOutput: { subtasks: [{ id: 'st_1_new' }] } } };
+    fresh._generation = { stageDesign: 'succeeded', triggerSource: 'api' };
+
+    const restored = restoreSidecarsOnTemplate(fresh, snapshot, ['st_1_new']);
+    const kc = restored.kcAnnotation as { byStage?: unknown; version?: unknown; conceptKcs: unknown[]; kcGraph: { nodes: Array<{ kcId: string }> }; taskKcLinks: Array<{ taskId: string }> };
+
+    // 回到 v1：没有 byStage / version，顶层 KC 只剩旧概念
+    expect(kc.byStage).toBeUndefined();
+    expect(kc.version).toBeUndefined();
+    expect(kc.conceptKcs).toEqual(v1Annotation.conceptKcs);
+    expect(kc.kcGraph.nodes.map((node) => node.kcId)).toEqual(['kc_old']);
+    expect(kc.taskKcLinks.map((link) => link.taskId)).toEqual(['st_1_a']);
+    expect(restored.stageDesigns).toBeUndefined();
+    expect((restored._generation as Record<string, unknown>).stageDesign).toBe('failed');
   });
 });

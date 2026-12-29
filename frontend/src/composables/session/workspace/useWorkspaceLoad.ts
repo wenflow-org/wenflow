@@ -31,7 +31,6 @@ export function useWorkspaceLoad(deps: {
   isRealMode: ComputedRef<boolean>
   isBlackbox: ComputedRef<boolean>
   isTerminal: ComputedRef<boolean>
-  busy: Ref<boolean>
   realKind: Ref<'teaching' | 'goal'>
   bindings: ComputedRef<Record<string, unknown>>
   timelineEntries: Ref<TimelineEntry[]>
@@ -43,7 +42,7 @@ export function useWorkspaceLoad(deps: {
   parseBlackbox: () => void
 }) {
   const {
-    sessionId, session, sessionLoadFailed, isRealMode, isBlackbox, isTerminal, busy, realKind,
+    sessionId, session, sessionLoadFailed, isRealMode, isBlackbox, isTerminal, realKind,
     bindings, timelineEntries, rawLogs, clockTick, logsFailed, appendLogs, resetLogs, parseBlackbox
   } = deps
 
@@ -111,11 +110,6 @@ export function useWorkspaceLoad(deps: {
   // 会话级模型覆盖（#12）：空 = 用 api-config 默认路由；可选值来自 liveApiConfig.availableModels
   const simModel = ref('')
   const simModelSaving = ref(false)
-  /* 实验/采样开关（2026-10-21）：与 frictionBudget/model 同属 simulationConfig，合并成一次保存 */
-  const experimentArm = ref<'' | 'A' | 'B'>('')
-  const extensionProbe = ref(false)
-  const advisoryResponse = ref<'' | 'keep' | 'later' | 'preview'>('')
-  const simFlagsSaving = ref(false)
   // 自动学习回合上限（前端可配，默认 40，不同课收束节奏不同；画像预算可设默认值）
   const learnAutoTurnCap = ref(40)
 
@@ -159,12 +153,6 @@ export function useWorkspaceLoad(deps: {
       if (['none', 'low', 'normal', 'high', 'stress_test'].includes(fb)) {
         frictionBudget.value = fb as typeof frictionBudget.value
       }
-      // 实验/采样开关（2026-10-21）：与驱动脚本写的是同一组 simulationConfig 字段
-      const arm = String(simCfg.experimentArm || '').toUpperCase()
-      experimentArm.value = arm === 'A' || arm === 'B' ? arm : ''
-      extensionProbe.value = simCfg.extensionProbe === true
-      const adv = String(simCfg.advisoryResponse || '')
-      advisoryResponse.value = ['keep', 'later', 'preview'].includes(adv) ? adv as typeof advisoryResponse.value : ''
       // 每课回合上限初始值：画像运行偏好（会话创建时写入 simulationConfig），驾驶舱可临时调
       const turnCap = Number(simCfg.turnCapPerLesson)
       if (Number.isFinite(turnCap) && turnCap >= 1 && turnCap <= 100) {
@@ -467,40 +455,14 @@ export function useWorkspaceLoad(deps: {
     }
   )
 
-  /* 实验/采样开关一次保存（2026-10-21）：臂标签只做对照、探针每会话一次、处置只留痕，都不改默认行为 */
-  async function saveSimFlags() {
-    if (!sessionId.value || isBlackbox.value || busy.value || simFlagsSaving.value) return
-    simFlagsSaving.value = true
-    const previous = {
-      arm: experimentArm.value,
-      probe: extensionProbe.value,
-      advisory: advisoryResponse.value,
-    }
-    try {
-      await adminVirtualLearnersApi.updateSessionSimulationConfig(sessionId.value, {
-        experimentArm: experimentArm.value || null,
-        extensionProbe: extensionProbe.value,
-        advisoryResponse: advisoryResponse.value || null,
-      })
-      toast.success(`实验设置已保存：臂 ${experimentArm.value || '默认'} · 延伸探针 ${extensionProbe.value ? '开' : '关'} · 建议处置 ${advisoryResponse.value || '不记录'}`)
-    } catch (e) {
-      experimentArm.value = previous.arm
-      extensionProbe.value = previous.probe
-      advisoryResponse.value = previous.advisory
-      toast.error(`更新失败：${errMsg(e)}`)
-    } finally {
-      simFlagsSaving.value = false
-    }
-  }
-
   return {
     pathStatus, pathStatusFailed, teachingDetail, teachingDetailFailed, teachingDetailLoading,
     selectedTeachingSessionId, lessonWrapup, scoreText,
     simClock, loadSimClock,
     frictionBudget, frictionSaving, simModel, simModelSaving,
-    experimentArm, extensionProbe, advisoryResponse, simFlagsSaving, learnAutoTurnCap,
+    learnAutoTurnCap,
     refresh, loadLogs, loadPathStatus, loadTeachingDetail,
-    showCurrentTeaching, showArchivedTeaching, saveSimFlags,
+    showCurrentTeaching, showArchivedTeaching,
     startPolling, stopPolling, pollingActive,
     reconstructFromLearner
   }

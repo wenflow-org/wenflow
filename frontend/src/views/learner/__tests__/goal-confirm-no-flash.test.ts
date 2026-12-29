@@ -40,6 +40,18 @@ describe('确认生成：同一个 Modal 壳原位换态', () => {
     expect(confirm, '失败时没有留在浮层内重试').toContain('confirmError.value = true;');
   });
 
+  it('D2-01：doConfirm 必须核对 isCompleted 终态后才进 done，非终局回预览提示再确认', () => {
+    const confirm = block('async function doConfirm()', '\n}');
+    const mainSuccess = confirm.slice(confirm.indexOf('// D2-01：确认回包不保证已到终局'));
+    expect(mainSuccess, '没有核对确认回包的终态').toContain('live.isCompleted === true');
+    const guardIdx = mainSuccess.indexOf('if (!completed)');
+    const doneIdx = mainSuccess.indexOf("phase.value = 'done';");
+    expect(guardIdx, '缺少非终局分支').toBeGreaterThan(-1);
+    expect(doneIdx, '缺少终局 done 分支').toBeGreaterThan(-1);
+    expect(guardIdx, '非终局判断必须在 done 之前').toBeLessThan(doneIdx);
+    expect(mainSuccess.slice(guardIdx, doneIdx), '非终局分支没有 return 拦截 done').toContain('return;');
+  });
+
   it('提交中预览卡用快照兜底（live.proposal 已被消费）', () => {
     const review = block('const reviewProposal = computed', ');');
     expect(review, '提交中方案被清空后没有回落快照，浮层会空白').toContain('confirming.value && !live.proposal');

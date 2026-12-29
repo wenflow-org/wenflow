@@ -13,6 +13,7 @@ import {
 import { randomUUID } from 'crypto';
 import prisma from '../../config/database';
 import { withTransaction } from '../../utils/with-transaction';
+import { logger } from '../../utils/logger';
 import { simulatedNowOr } from '../../core/clock';
 import {
   commitTeachingMessages,
@@ -47,6 +48,10 @@ export {
   FINALIZATION_LEASE_RENEW_MS,
 };
 const RECOVERABLE_SESSION_STATUSES = ['active', 'paused', 'timeout'] as const;
+
+/** 异步板书允许写回的状态：除仍在学状态外，还包含收束进行中的 finalizing（D3-01 会在
+ *  completeWithEvent 事务内合并当前板书，二者配套；终态 completed/abandoned 等仍禁止）。 */
+const BOARD_WRITE_SESSION_STATUSES = new Set<string>(['active', 'paused', 'timeout', 'finalizing']);
 
 function isRecoverableSessionStatus(status: string): boolean {
   return (RECOVERABLE_SESSION_STATUSES as readonly string[]).includes(status);
@@ -999,6 +1004,10 @@ export class TeachingSessionRepository {
   /**
    * 异步白板回写（visual-canvas 与 final 解耦）：不递增 revision，不与下一回合的
    * commitTurnState 冲突；仅当会话仍处于同一 taskId 且现有板不存在或版本更旧时写入。
+   *
+   * D3-05（2026-12-29）：增加会话状态守卫——仅 active/paused/timeout/finalizing
+   * 允许写入；completed/abandoned/finalization_failed 等终态（含被 supersede/discard 后）
+   * 一律跳过并打日志，避免后台板书任务把 board 写回已结束会话（幽灵写回 / event:board 泄漏）。
    */
   async patchSessionBoard(
     sessionId: string,
@@ -1008,9 +1017,20 @@ export class TeachingSessionRepository {
     return withTransaction(async (tx) => {
       const row = await tx.teaching_sessions.findUnique({
         where: { id: sessionId },
-        select: { taskId: true, teachingState: true },
+        select: { taskId: true, status: true, teachingState: true },
       });
       if (!row || String(row.taskId || '') !== String(taskId)) return false;
+      // D3-05：终态守卫。finalizing 允许写（收束窗口内由 D3-01 completeWithEvent 合并保留）；
+      // completed/abandoned 等终态一律跳过。
+      if (!BOARD_WRITE_SESSION_STATUSES.has(row.status)) {
+        logger.info('[AITeaching] 终态会话忽略异步板书回写（幽灵写回已拦截）', {
+          sessionId,
+          taskId,
+          status: row.status,
+          revision: nextBoard.revision,
+        });
+        return false;
+      }
       const teachingState = parseJsonSafe<TeachingSessionStatePatch | null>(row.teachingState ?? null, null);
       if (!teachingState) return false;
       const existingBoard = (teachingState.sessionArtifacts as { board?: { taskId?: string; revision?: number } | null } | undefined)?.board;
@@ -1130,4 +1150,3 @@ export class TeachingSessionRepository {
 }
 
 export const teachingSessionRepository = new TeachingSessionRepository();
-

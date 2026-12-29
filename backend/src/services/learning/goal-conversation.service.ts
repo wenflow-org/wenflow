@@ -74,6 +74,9 @@ import {
 } from './goal-clarification-gate';
 import { rejudgeHardBlockedCompletion, type GoalConversationRejudgeDeps } from './goal-conversation-rejudge';
 
+/** D2-01：并发确认落败且赢家未绑定路径时的可重试提示（绝不说路径已创建/正在生成）。 */
+const PATH_CONFIRM_RETRY_USER_VISIBLE = '刚才的对话有了新进展，学习路径还没有创建。请再确认一次，我会立即为你生成路径。';
+
 interface GoalConversationOptions {
   contextMode?: 'recent' | 'full';
   confirmProposal?: boolean;
@@ -300,24 +303,57 @@ class GoalConversationService {
   }
 
   /** 并发确认的落败方：读最新状态，返回赢家已绑定的路径（不再创建/绑定任何新路径） */
-  private async resolveConcurrentConfirmation(conversationId: string, fallbackData: Record<string, unknown>) {
+  private async resolveConcurrentConfirmation(
+    conversationId: string,
+    fallbackData: Record<string, unknown>,
+    options?: { appendMessage?: { role: 'user' | 'ai'; content: string } }
+  ) {
     const latest = await prisma.goal_conversations.findUnique({ where: { id: conversationId } });
     const latestData = latest?.collectedData ? JSON.parse(latest.collectedData) : fallbackData;
-    const winnerPath = latest?.learningPathId
-      ? await getPathCompletionProjection(latest.learningPathId)
-      : null;
-    return this.buildConfirmedResult(
-      conversationId,
-      latestData,
-      winnerPath
-        ? {
-            id: winnerPath.id,
-            status: winnerPath.status,
-            lifecycle: winnerPath.lifecycle,
-            canStartLearning: winnerPath.canStartLearning,
-          }
-        : null
-    );
+    if (latest?.learningPathId) {
+      const winnerPath = await getPathCompletionProjection(latest.learningPathId);
+      return this.buildConfirmedResult(
+        conversationId,
+        latestData,
+        winnerPath
+          ? {
+              id: winnerPath.id,
+              status: winnerPath.status,
+              lifecycle: winnerPath.lifecycle,
+              canStartLearning: winnerPath.canStartLearning,
+            }
+          : null
+      );
+    }
+    // D2-01：赢家没有绑定路径（并发赢家是普通回合，或重试后仍失配）。会话实际仍在
+    // understanding/proposing，绝不能构造成 completed + path_bound 的假终态——前端
+    // useGoalProposalFlow 依赖 isCompleted/stage 切 done 面板，假完成会让用户以为路径已创建。
+    // 返回可重试的非终局信封，并把本次确认文本补落库（CAS 事务已回滚，否则确认被静默吞掉）。
+    const latestStage: 'understanding' | 'proposing' = latest?.stage === 'understanding' ? 'understanding' : 'proposing';
+    if (latest && options?.appendMessage) {
+      await this.updateConversationLifecycle(conversationId, latestStage, {
+        appendMessage: options.appendMessage,
+      });
+    }
+    return {
+      userVisible: PATH_CONFIRM_RETRY_USER_VISIBLE,
+      internal: {
+        core: {
+          conversationId,
+          stage: latestStage,
+          confidence: typeof latestData.confidence === 'number' ? latestData.confidence : 0.9,
+          isCompleted: false,
+          learningPath: null,
+        },
+        ext: {
+          goalConversation: buildGoalConversationExt({
+            understanding: latestData.understanding as Record<string, unknown> | null | undefined,
+            collected: latestData.collected as Record<string, unknown> | null | undefined,
+            clarification: latestData.clarification,
+          }),
+        },
+      },
+    };
   }
 
   /**

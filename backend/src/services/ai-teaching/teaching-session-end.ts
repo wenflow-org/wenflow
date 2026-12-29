@@ -1033,6 +1033,9 @@ export async function endSession(
       session.learningPathId ?? null,
       // B2 证据补齐（收尾批 C6）：session:outcome 证据挂会话，测量面可追溯直写来源
       sessionId,
+      // D3-03（P0）：复习课（mode=review）的 FSRS 排程由 review:completed 消费者单一写入。
+      // 这里只更新掌握度、不传 fsrsGrade、不 +extractionCount，避免同一批看板点被双写两次。
+      { skipFsrs: session.mode === 'review', skipEvidence: session.mode === 'review' },
     ).catch((error) => {
       logger.warn('[AITeaching] 记忆痕迹回写失败', {
         sessionId,

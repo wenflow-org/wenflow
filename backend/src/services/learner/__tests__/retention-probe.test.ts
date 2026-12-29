@@ -3,6 +3,7 @@
  * 窗口/散列、目标选择、到期判定、幂等排期、失败降级与答案键不下发。
  */
 import type { LessonReport } from '../../ai-teaching/lesson-contract';
+import { runWithContext } from '../../../core/request-context';
 
 // B3 / P1-12：干预模式 applyReview 后必须走与 schedulers.ts review:completed 同源的
 // 画像缓存失效 + 快照刷新。这里拦下共享刷新链路的两侧依赖，断言调用口径与顺序。
@@ -85,6 +86,7 @@ function makeDeps(overrides: Partial<RetentionProbeDeps> = {}) {
       return { totalItems: 1, appliedItems: 1, skippedDuplicateItems: 0, skippedNegativeInterval: 0 };
     },
     pathExists: async () => true,
+    userExists: async () => true,
     now: () => T0,
     ...overrides,
   };
@@ -172,6 +174,68 @@ describe('RetentionProbeService.scheduleForSession', () => {
     }
     const second = await service.scheduleForSession(input);
     expect(second).toEqual({ scheduled: 0, skipped: 3 });
+  });
+
+  it('D4-01：用户已删除 → 不排探针、不写 learner_projections', async () => {
+    const { deps, rows } = makeDeps({ userExists: async () => false });
+    const service = new RetentionProbeService(deps);
+    const result = await service.scheduleForSession({
+      userId: 'u1',
+      sessionId: 's1',
+      pathId: 'p1',
+      lessonAt: T0,
+      lessonReport: { independentKcs: ['识别隐含前提'] } as unknown as LessonReport,
+    });
+
+    expect(result).toEqual({ scheduled: 0, skipped: 0 });
+    expect(rows.size).toBe(0);
+  });
+
+  it('D4-05：租约信号已 aborted → 不排探针、不写投影并抛 AbortError', async () => {
+    const { deps, rows } = makeDeps();
+    const createSpy = jest.spyOn(deps, 'createProjection');
+    const controller = new AbortController();
+    controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+    const service = new RetentionProbeService(deps);
+
+    await expect(
+      runWithContext({ abortSignal: controller.signal }, () => service.scheduleForSession({
+        userId: 'u1',
+        sessionId: 's1',
+        pathId: 'p1',
+        lessonAt: T0,
+        lessonReport: { independentKcs: ['识别隐含前提', '补写成立前提句'] } as unknown as LessonReport,
+      }))
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(rows.size).toBe(0);
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  it('D4-05：长循环中途租约丢失 → 剩余概念不再写投影，AbortError 透传（不按单条失败吞掉）', async () => {
+    const controller = new AbortController();
+    const { deps, rows } = makeDeps();
+    const originalCreate = deps.createProjection;
+    let created = 0;
+    deps.createProjection = async (row) => {
+      created += 1;
+      await originalCreate(row);
+      if (created === 1) controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'));
+    };
+    const service = new RetentionProbeService(deps);
+
+    await expect(
+      runWithContext({ abortSignal: controller.signal }, () => service.scheduleForSession({
+        userId: 'u1',
+        sessionId: 's1',
+        pathId: 'p1',
+        lessonAt: T0,
+        lessonReport: { independentKcs: ['识别隐含前提', '补写成立前提句', '已掌握点'] } as unknown as LessonReport,
+      }))
+    ).rejects.toMatchObject({ name: 'AbortError' });
+
+    expect(rows.size).toBe(1);
+    expect(created).toBe(1);
   });
 });
 

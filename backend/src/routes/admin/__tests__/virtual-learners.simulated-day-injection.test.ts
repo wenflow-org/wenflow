@@ -343,4 +343,114 @@ describe('单轨 blackbox-api：日期模拟已开放给 blackbox，拒绝历史
     expect(res.body.success).toBe(false)
     expect(String(res.body.error)).toContain('只读')
   })
+
+  it('D1-P2-01：runTasks 中途异常但已有一节课落库（chunks>0）→ 仍推进时钟，不返回 reverted', async () => {
+    const sessionRow = {
+      id: 's1',
+      virtualProfileId: 'vp1',
+      userId: 'u1',
+      createdAt: new Date('2026-09-14T00:00:00Z'),
+      stageResults: JSON.stringify({
+        experiment: { mode: 'blackbox-api', experimentId: 'e1', runId: 'r1' },
+        simulationClock: { enabled: true, baseDate: BASE_DATE, dayIndex: 2, timezone: 'Asia/Shanghai' },
+      }),
+    }
+    mockFindSessionById.mockResolvedValue(sessionRow)
+    mockRunDayLearning.mockResolvedValue({ started: true, chunks: 1, error: 'second step exploded', executedSteps: 1 })
+    jest.spyOn(simulatedDayService, 'getSimulationClock').mockResolvedValue(null)
+
+    const handler = routeHandlers().get('POST /sessions/:sessionId/advance-day')!
+    const res = await call(handler, {
+      params: { sessionId: 's1' },
+      body: { days: 1, runTasks: true },
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.body?.data?.reverted).toBeUndefined()
+    expect(res.body?.data?.advancedDayIndexes).toEqual([3])
+    expect(res.body?.data?.learning).toEqual(expect.objectContaining({
+      started: true,
+      chunks: 1,
+      error: 'second step exploded',
+    }))
+    expect(mockMergeSessionStageResults).toHaveBeenCalledWith('s1', expect.objectContaining({
+      simulationClock: expect.objectContaining({ dayIndex: 3 }),
+    }))
+  })
+
+  it('D1-P2-04：runTasks 只推进了 goal/path、未完成任何课时（chunks=0）→ reverted 且不推进时钟', async () => {
+    const sessionRow = {
+      id: 's1',
+      virtualProfileId: 'vp1',
+      userId: 'u1',
+      createdAt: new Date('2026-09-14T00:00:00Z'),
+      stageResults: JSON.stringify({
+        experiment: { mode: 'blackbox-api', experimentId: 'e1', runId: 'r1' },
+        simulationClock: { enabled: true, baseDate: BASE_DATE, dayIndex: 2, timezone: 'Asia/Shanghai' },
+      }),
+    }
+    mockFindSessionById.mockResolvedValue(sessionRow)
+    mockRunDayLearning.mockResolvedValue({ started: false, chunks: 0, error: '当天未完成任何课程' })
+    jest.spyOn(simulatedDayService, 'getSimulationClock').mockResolvedValue(null)
+
+    const handler = routeHandlers().get('POST /sessions/:sessionId/advance-day')!
+    const res = await call(handler, {
+      params: { sessionId: 's1' },
+      body: { days: 1, runTasks: true },
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(res.body?.data?.reverted).toBe(true)
+    expect(res.body?.data?.advancedDayIndexes).toEqual([])
+    expect(res.body?.data?.learning).toEqual(expect.objectContaining({
+      started: false,
+      chunks: 0,
+      error: '当天未完成任何课程',
+    }))
+    expect(mockMergeSessionStageResults).not.toHaveBeenCalled()
+  })
+
+  it('D1-P2-03：simulation-config 不再接收/落库 experimentArm/extensionProbe/advisoryResponse（旧残留一并清掉）', async () => {
+    const sessionRow = {
+      id: 's1',
+      createdAt: new Date('2026-09-14T00:00:00Z'),
+      stageResults: JSON.stringify({
+        experiment: { mode: 'blackbox-api', experimentId: 'e1', runId: 'r1' },
+        simulationConfig: {
+          frictionBudget: 'normal',
+          model: 'm1',
+          experimentArm: 'A',
+          extensionProbe: true,
+          advisoryResponse: 'keep',
+        },
+      }),
+    }
+    mockFindSessionById.mockResolvedValue(sessionRow)
+    mockUpdateSessionStageResults.mockResolvedValue(undefined)
+    mockRunAssistedSessionMutation.mockImplementation(async (_id: string, work: AssistedMutationWork) =>
+      work(sessionRow, async () => {}),
+    )
+
+    const handler = routeHandlers().get('PUT /sessions/:sessionId/simulation-config')!
+    const res = await call(handler, {
+      params: { sessionId: 's1' },
+      body: {
+        frictionBudget: 'high',
+        experimentArm: 'B',
+        extensionProbe: false,
+        advisoryResponse: 'adopt',
+      },
+    })
+
+    expect(res.statusCode).toBe(200)
+    expect(mockUpdateSessionStageResults).toHaveBeenCalledTimes(1)
+    const persisted = JSON.parse(String(mockUpdateSessionStageResults.mock.calls[0][1])) as {
+      simulationConfig: Record<string, unknown>
+    }
+    expect(persisted.simulationConfig).toEqual({ frictionBudget: 'high', model: 'm1' })
+    expect(persisted.simulationConfig.experimentArm).toBeUndefined()
+    expect(persisted.simulationConfig.extensionProbe).toBeUndefined()
+    expect(persisted.simulationConfig.advisoryResponse).toBeUndefined()
+    expect(res.body?.data?.simulationConfig).toEqual({ frictionBudget: 'high', model: 'm1' })
+  })
 })

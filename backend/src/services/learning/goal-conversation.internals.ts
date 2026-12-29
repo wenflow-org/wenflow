@@ -192,7 +192,11 @@ interface GoalConversationInternalsThis {
     refusalVetoed: boolean,
     userReply: string
   ): void;
-  resolveConcurrentConfirmation(conversationId: string, fallbackData: GoalConversationData): Promise<GoalConversationEnvelope>;
+  resolveConcurrentConfirmation(
+    conversationId: string,
+    fallbackData: GoalConversationData,
+    options?: { appendMessage?: { role: 'user' | 'ai'; content: string } }
+  ): Promise<GoalConversationEnvelope>;
   inferSubject(goal: string): string;
   /** 异步构建占位模板载荷；调用方必须 await，否则 JSON.stringify(Promise) 会把 aiPromptTemplate 落成 {}。 */
   buildPlaceholderPromptTemplatePayload(
@@ -389,30 +393,62 @@ export async function advanceConfirmedProposalImpl(this: unknown,
     }
 
     try {
-      const { bound, placeholderPath, runId, seedResult } = await bindGeneratingPath(self.rejudgeDeps(), {
+      const appendMessage = saveUserTurn ? { role: 'user' as const, content: userReply } : undefined;
+      // 同意计量落库（拍板 #2，2026-10-08）：flag=按钮通道 / text=自然语言确认（UI 标志 or 模型 confirmIntent）；
+      // 计数口径 SELECT json_extract(collectedData,'$.lastConfirmation.channel'), COUNT(*)
+      const onBound = (currentData: Record<string, unknown>) => {
+        self.recordConfirmationMetering(
+          currentData,
+          options?.confirmProposal === true ? 'flag' : 'text',
+          false,
+          userReply
+        );
+        // 显式路径终局：与 learningPathId 同笔事务落库，重载后不再靠「有没有路径」猜终局语义。
+        markGoalTerminal(currentData, 'path_bound');
+      };
+
+      let attempt = await bindGeneratingPath(self.rejudgeDeps(), {
         conversation,
         data,
-        appendMessage: saveUserTurn ? { role: 'user', content: userReply } : undefined,
+        appendMessage,
         expectedRevision: conversation.revision,
-        // 同意计量落库（拍板 #2，2026-10-08）：flag=按钮通道 / text=自然语言确认（UI 标志 or 模型 confirmIntent）；
-        // 计数口径 SELECT json_extract(collectedData,'$.lastConfirmation.channel'), COUNT(*)
-        onBound: (currentData) => {
-          self.recordConfirmationMetering(
-            currentData,
-            options?.confirmProposal === true ? 'flag' : 'text',
-            false,
-            userReply
-          );
-          // 显式路径终局：与 learningPathId 同笔事务落库，重载后不再靠「有没有路径」猜终局语义。
-          markGoalTerminal(currentData, 'path_bound');
-                  }
+        onBound,
       });
 
-      if (!bound) {
-        // 落败方：bindGeneratingPath 已删除本请求的占位路径（#212），直接复用赢家已绑定的路径
-        return self.resolveConcurrentConfirmation(conversationId, data);
+      if (!attempt.bound) {
+        // D2-01：CAS 失配时先区分赢家是谁——另一个确认（已绑路径）还是普通回合（只推进了 revision）。
+        // 后者用最新 revision 重试一次绑定，避免用户点了确认却被普通回合挤掉、确认文本也被回滚吞掉。
+        const latest = await prisma.goal_conversations.findUnique({ where: { id: conversationId } });
+        if (
+          latest
+          && !latest.learningPathId
+          && typeof latest.revision === 'number'
+          && latest.revision !== conversation.revision
+        ) {
+          let latestData: GoalConversationData = data;
+          try {
+            latestData = JSON.parse(latest.collectedData || '{}') as GoalConversationData;
+          } catch {
+            latestData = data;
+          }
+          attempt = await bindGeneratingPath(self.rejudgeDeps(), {
+            conversation: latest as GoalConversationRow,
+            data: latestData,
+            appendMessage,
+            expectedRevision: latest.revision,
+            onBound,
+          });
+        }
       }
 
+      if (!attempt.bound) {
+        // 落败方：bindGeneratingPath 已删除本请求的占位路径（#212）。若赢家已绑路径则复用；
+        // 若赢家仍未绑路径，resolveConcurrentConfirmation 返回非终局可重试信封并补落确认文本，
+        // 绝不构造 completed + path_bound 的假成功（D2-01）。
+        return self.resolveConcurrentConfirmation(conversationId, data, { appendMessage });
+      }
+
+      const { placeholderPath, runId, seedResult } = attempt;
       await kickPathGeneration(self.rejudgeDeps(), {
         conversation,
         seedResult,

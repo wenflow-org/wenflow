@@ -254,25 +254,39 @@ describe('满员时更新已有资料（upload / mcp）：不占新名额，不�
     expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
   });
 
-  it('mcp：满员后重同步同一标题快照 → updated，新标题仍如实报满额', async () => {
+  it('mcp：满员后重同步同一快照 → updated；返回文档数超过上限时如实报失败且不新增超额行', async () => {
     const callTool = mcpGateway.callTool as jest.Mock;
-    for (let i = 1; i <= TOPIC_PACK_MATERIAL_LIMIT; i += 1) {
-      callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: `# 文档${i}\n\n正文 ${i}` }] });
-      const result = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
-      expect(result.added).toEqual([`文档${i}.md`]);
-    }
+    const fullText = Array.from(
+      { length: TOPIC_PACK_MATERIAL_LIMIT },
+      (_, i) => `# 文档${i + 1}\n\n正文 ${i + 1}`
+    ).join('\n\n');
+    callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: fullText }] });
+    const first = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
+    expect(first.added).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
+    expect(first.failed).toEqual([]);
     expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
 
-    callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: '# 文档1\n\n更新后的快照' }] });
+    callTool.mockResolvedValueOnce({
+      content: [{ type: 'text', text: fullText.replace('正文 1', '更新后的快照') }],
+    });
     const updated = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
-    expect(updated.updated).toEqual(['文档1.md']);
+    expect(updated.updated).toContain('文档1.md');
     expect(updated.failed).toEqual([]);
+    expect(updated.removed).toEqual([]);
     expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
 
-    callTool.mockResolvedValueOnce({ content: [{ type: 'text', text: '# 新文档\n\n不占新名额' }] });
+    callTool.mockResolvedValueOnce({
+      content: [{ type: 'text', text: `${fullText}\n\n# 新文档\n\n不占新名额` }],
+    });
     const blocked = await syncFromMcp(PACK_ID, { toolId: 'kb:search' });
     expect(blocked.added).toEqual([]);
-    expect(blocked.failed).toEqual([{ name: '新文档.md', reason: `已达到 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限` }]);
+    expect(blocked.failed).toEqual([
+      {
+        name: 'MCP 同步',
+        reason: `MCP 返回文档超过 ${TOPIC_PACK_MATERIAL_LIMIT} 份上限，仅同步前 ${TOPIC_PACK_MATERIAL_LIMIT} 份`,
+      },
+    ]);
+    expect(rows).toHaveLength(TOPIC_PACK_MATERIAL_LIMIT);
   });
 });
 

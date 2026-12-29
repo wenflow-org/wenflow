@@ -732,4 +732,63 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
 
     clearOverviewStatsCache();
   });
+
+  /* D6-02（2026-12-29 审计）：总任务数/已完成任务数按 subtasks.userId 归属过滤，
+     此前 bizUserSet 来自未过滤 deletedAt 的 findRealUserIds/findNonVirtualUserIds，
+     软删用户的 subtasks 仍被计入，与同页用户/路径/对话（走 statBizUserWhere）口径不一致。 */
+  it('D6-02：总任务数/已完成任务数只计未软删的业务账号（与 statBizUserWhere 同源）', async () => {
+    clearOverviewStatsCache();
+    const users = [
+      { id: 'u-active', name: '活跃', email: 'active@example.com', isVirtualLearner: false, deletedAt: null },
+      { id: 'u-deleted', name: '已删账号', email: 'deleted@example.com', isVirtualLearner: false, deletedAt: new Date('2026-12-01T00:00:00Z') },
+      { id: 'u-test', name: 'e2e_scope', email: 'e2e_scope@example.com', isVirtualLearner: false, deletedAt: null },
+      { id: 'u-virtual', name: '虚拟', email: 'virtual_1@test.local', isVirtualLearner: true, deletedAt: null },
+    ];
+    mockPrisma.users.findMany.mockImplementation((args: QueryArgs) => {
+      const deletedAt = args?.where?.deletedAt;
+      return Promise.resolve(deletedAt === null ? users.filter((u) => u.deletedAt === null) : users);
+    });
+
+    const handler = getRouteHandler('/overview/stats', 'get');
+    const res = createResponse();
+    await handler({}, res);
+
+    // 路由默认 excludeTest=true：bizUserSet 只能是未软删的真实账号 u-active
+    const subtaskWheres = mockPrisma.subtasks.count.mock.calls.map((c) => c[0]?.where);
+    expect(subtaskWheres.length).toBeGreaterThanOrEqual(2);
+    for (const w of subtaskWheres) {
+      expect(w.userId).toEqual({ in: ['u-active'] });
+      expect(w.userId.in).not.toContain('u-deleted');
+      expect(w.userId.in).not.toContain('u-test');
+      expect(w.userId.in).not.toContain('u-virtual');
+    }
+  });
+
+  it('D6-02：excludeTest=false 时任务 KPI 仍排除软删账号（非虚拟口径 + deletedAt:null）', async () => {
+    clearOverviewStatsCache();
+    const users = [
+      { id: 'u-active', name: '活跃', email: 'active@example.com', isVirtualLearner: false, deletedAt: null },
+      { id: 'u-deleted', name: '已删账号', email: 'deleted@example.com', isVirtualLearner: false, deletedAt: new Date('2026-12-01T00:00:00Z') },
+      { id: 'u-test', name: 'e2e_scope', email: 'e2e_scope@example.com', isVirtualLearner: false, deletedAt: null },
+      { id: 'u-virtual', name: '虚拟', email: 'virtual_1@test.local', isVirtualLearner: true, deletedAt: null },
+    ];
+    mockPrisma.users.findMany.mockImplementation((args: QueryArgs) => {
+      const deletedAt = args?.where?.deletedAt;
+      return Promise.resolve(deletedAt === null ? users.filter((u) => u.deletedAt === null) : users);
+    });
+
+    const handler = getRouteHandler('/overview/stats', 'get');
+    const res = createResponse();
+    await handler({ query: { excludeTest: 'false' } }, res);
+
+    const subtaskWheres = mockPrisma.subtasks.count.mock.calls.map((c) => c[0]?.where);
+    expect(subtaskWheres.length).toBeGreaterThanOrEqual(2);
+    for (const w of subtaskWheres) {
+      // 非虚拟口径下测试账号照常计入，但软删账号与虚拟学习者都不计入
+      expect(w.userId).toEqual({ in: expect.arrayContaining(['u-active', 'u-test']) });
+      expect(w.userId.in).toHaveLength(2);
+      expect(w.userId.in).not.toContain('u-deleted');
+      expect(w.userId.in).not.toContain('u-virtual');
+    }
+  });
 });

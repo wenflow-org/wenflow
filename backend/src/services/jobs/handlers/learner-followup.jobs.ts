@@ -30,6 +30,12 @@ import type {
 import { lessonPrepService } from '../../ai-teaching/lesson-prep.service';
 import { runWithTeachingSession } from '../../ai-teaching/teaching-session-context';
 import { getFollowupJobAction } from '../../../core/followup-job-actions';
+import {
+  attachJobAbortSignal,
+  isJobAbortError,
+  isJobSignalAborted,
+  throwIfJobSignalAborted,
+} from './job-abort';
 
 /**
  * 课后跟进泳道的 handler（Phase 2.4 收尾）。
@@ -51,12 +57,17 @@ const handleRetentionProbeSchedule: BackgroundJobHandler<RetentionProbeScheduleJ
   payload,
   context
 ) => {
+  throwIfJobSignalAborted(context.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(context.signal);
+    throwIfJobSignalAborted(context.signal);
     try {
       const action = getFollowupJobAction('retentionProbeSchedule');
       if (!action) throw new Error('retentionProbeSchedule 动作未注入（bootstrap 未安装）');
       await action(payload);
+      throwIfJobSignalAborted(context.signal);
     } catch (error) {
+      if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
       if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 保持探针排期失败（fail-open）', {
         sessionId: payload.sessionId,
@@ -69,7 +80,10 @@ const handleRetentionProbeSchedule: BackgroundJobHandler<RetentionProbeScheduleJ
 const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (payload, context) => {
   // P1-9：开关关闭时安全跳过（即使 handler 因历史注册/运行时切换仍被调用，也不加载 VL 服务）。
   if (!isVirtualLabEnabled()) return;
+  throwIfJobSignalAborted(context.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(context.signal);
+    throwIfJobSignalAborted(context.signal);
     try {
       const { onTeachingSessionCompleted } = await import(
         '../../../modules/virtual-lab/services/story-chapter.service'
@@ -79,7 +93,9 @@ const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (
         learningPathId: payload.learningPathId,
         wrapupReliable: payload.wrapupReliable,
       });
+      throwIfJobSignalAborted(context.signal);
     } catch (error) {
+      if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
       if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 故事续章生成失败（fail-open）', {
         userId: payload.userId,
@@ -93,12 +109,17 @@ const handleStoryChapter: BackgroundJobHandler<StoryChapterJobPayload> = async (
 const handleLearnerSnapshotTaskCompleted: BackgroundJobHandler<
   LearnerSnapshotTaskCompletedJobPayload
 > = async (payload, context) => {
+  throwIfJobSignalAborted(context.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(context.signal);
+    throwIfJobSignalAborted(context.signal);
     try {
       const action = getFollowupJobAction('learnerSnapshotRefresh');
       if (!action) throw new Error('learnerSnapshotRefresh 动作未注入（bootstrap 未安装）');
       await action(payload);
+      throwIfJobSignalAborted(context.signal);
     } catch (error) {
+      if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
       if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 教学快照刷新失败（fail-open）', {
         userId: payload.userId,
@@ -113,7 +134,10 @@ const handleDashboardGuidanceRefresh: BackgroundJobHandler<DashboardGuidanceRefr
   payload,
   context
 ) => {
+  throwIfJobSignalAborted(context.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(context.signal);
+    throwIfJobSignalAborted(context.signal);
     const run = async () => {
       const action = getFollowupJobAction('dashboardGuidanceRefresh');
       if (!action) throw new Error('dashboardGuidanceRefresh 动作未注入（bootstrap 未安装）');
@@ -125,7 +149,9 @@ const handleDashboardGuidanceRefresh: BackgroundJobHandler<DashboardGuidanceRefr
       } else {
         await run();
       }
+      throwIfJobSignalAborted(context.signal);
     } catch (error) {
+      if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
       if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 首页引导快照刷新失败（fail-open）', {
         userId: payload.userId,
@@ -140,7 +166,10 @@ const handleProfileStateReviewRefresh: BackgroundJobHandler<ProfileStateReviewRe
   payload,
   context
 ) => {
+  throwIfJobSignalAborted(context.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(context.signal);
+    throwIfJobSignalAborted(context.signal);
     const run = async () => {
       const action = getFollowupJobAction('profileStateReviewRefresh');
       if (!action) throw new Error('profileStateReviewRefresh 动作未注入（bootstrap 未安装）');
@@ -152,7 +181,9 @@ const handleProfileStateReviewRefresh: BackgroundJobHandler<ProfileStateReviewRe
       } else {
         await run();
       }
+      throwIfJobSignalAborted(context.signal);
     } catch (error) {
+      if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
       if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 学习者状态评审刷新失败（fail-open）', {
         userId: payload.userId,
@@ -167,7 +198,10 @@ const handleProfileConceptConsolidate: BackgroundJobHandler<ProfileConceptConsol
   payload,
   context
 ) => {
+  throwIfJobSignalAborted(context.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(context.signal);
+    throwIfJobSignalAborted(context.signal);
     const run = async () => {
       const action = getFollowupJobAction('profileConceptConsolidate');
       if (!action) throw new Error('profileConceptConsolidate 动作未注入（bootstrap 未安装）');
@@ -179,7 +213,9 @@ const handleProfileConceptConsolidate: BackgroundJobHandler<ProfileConceptConsol
       } else {
         await run();
       }
+      throwIfJobSignalAborted(context.signal);
     } catch (error) {
+      if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
       if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] 概念身份归并观察失败（fail-open）', {
         userId: payload.userId,
@@ -193,7 +229,10 @@ const handleLessonPrepNextLesson: BackgroundJobHandler<LessonPrepNextLessonJobPa
   payload,
   context
 ) => {
+  throwIfJobSignalAborted(context.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(context.signal);
+    throwIfJobSignalAborted(context.signal);
     const run = () =>
       lessonPrepService.prepareNextLesson({
         userId: payload.userId,
@@ -206,7 +245,9 @@ const handleLessonPrepNextLesson: BackgroundJobHandler<LessonPrepNextLessonJobPa
       } else {
         await run();
       }
+      throwIfJobSignalAborted(context.signal);
     } catch (error) {
+      if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
       if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] n+1 备课资料腿失败（fail-open）', {
         userId: payload.userId,
@@ -218,14 +259,20 @@ const handleLessonPrepNextLesson: BackgroundJobHandler<LessonPrepNextLessonJobPa
 };
 
 const handlePathFinalAlignmentReview: BackgroundJobHandler<PathFinalAlignmentReviewJobPayload> = async (
-  payload
+  payload,
+  context
 ) => {
+  throwIfJobSignalAborted(context.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(context.signal);
+    throwIfJobSignalAborted(context.signal);
     try {
       const action = getFollowupJobAction('pathFinalAlignmentReview');
       if (!action) throw new Error('pathFinalAlignmentReview 动作未注入（bootstrap 未安装）');
       await action(payload);
+      throwIfJobSignalAborted(context.signal);
     } catch (error) {
+      if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
       logger.warn('[background-jobs] 最终对齐评审失败（交给队列重试）', {
         pathId: payload.pathId,
         error: error instanceof Error ? error.message : String(error),
@@ -239,7 +286,10 @@ const handleTransferEvidenceRetry: BackgroundJobHandler<TransferEvidenceRetryJob
   payload,
   context
 ) => {
+  throwIfJobSignalAborted(context.signal);
   await runWithBackgroundJobContext(payload.context, async () => {
+    attachJobAbortSignal(context.signal);
+    throwIfJobSignalAborted(context.signal);
     try {
       const { drainPendingTransferEvidenceJobs } = await import(
         '../../ai-teaching/transfer-evidence/queue'
@@ -249,7 +299,9 @@ const handleTransferEvidenceRetry: BackgroundJobHandler<TransferEvidenceRetryJob
         pathId: payload.pathId ?? undefined,
         limit: 5,
       });
+      throwIfJobSignalAborted(context.signal);
     } catch (error) {
+      if (isJobSignalAborted(context.signal) || isJobAbortError(error)) throw error;
       if (shouldRetryFollowup(context)) throw error;
       logger.warn('[background-jobs] transfer-evidence 重试队列消费失败（fail-open）', {
         sessionId: payload.sessionId,

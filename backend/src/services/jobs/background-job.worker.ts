@@ -5,6 +5,7 @@ import { resolveFollowupJobTypes } from './background-job.lanes';
 import { addBackgroundJobWakeListener, removeBackgroundJobWakeListener } from './background-job-wake';
 import {
   BACKGROUND_JOB_DEFAULT_LEASE_MS,
+  BACKGROUND_JOB_LONG_RUNNING_LEASE_MS,
   NonRetryableBackgroundJobError,
   claimNextBackgroundJob,
   completeBackgroundJob,
@@ -33,6 +34,14 @@ export interface BackgroundJobContext {
   /** 本行登记的最大尝试次数；handler 据此判断「这是最后一次」以便落业务终态。 */
   maxAttempts: number;
   workerId: string;
+  /**
+   * 租约丢失时 abort 的取消信号（D4-05）。可选：worker 始终传入；既有 handler/测试 mock
+   * 构造 context 时可省略，handler 使用处做 `context.signal?.aborted` 空值保护。
+   * 心跳 CAS 失败（或心跳连续失败超过整个租约窗）说明该行已被回收/重新领取或租约不再可信，
+   * worker 会 abort 本信号；长耗时 handler 应在继续副作用/LLM 调用/业务写入前检查
+   * `signal.aborted`（或把 signal 透传给 fetch/executor），避免与二次领取的执行双写。
+   */
+  signal?: AbortSignal;
 }
 
 export type BackgroundJobHandler<T = unknown> = (
@@ -191,13 +200,43 @@ export class BackgroundJobWorker {
       return;
     }
 
+    // D4-05：租约丢失时中止 handler，而不是只打 warn 让它继续跑完并静默丢失结果。
+    // 仅在心跳确认失租（CAS 返回 false）或心跳异常持续超过整个租约窗时 abort：
+    // 单次 SQLite busy/连接抖动不误杀仍在续租的任务。
+    const controller = new AbortController();
+    let leaseLostReason: string | null = null;
+    let jobFinished = false;
+    let lastLeaseConfirmedAt = Date.now();
+    const markLeaseLost = (reason: string): void => {
+      // 已结算（completed/failed 已写回）后迟到的在途心跳失败不代表租约丢失，不误报/误 abort。
+      if (jobFinished || leaseLostReason) return;
+      leaseLostReason = reason;
+      logger.error(`[background-jobs] 任务 ${id}（${jobType}）租约丢失，中止 handler`, {
+        jobId: id,
+        jobType,
+        workerId: this.workerId,
+        reason,
+      });
+      controller.abort(new Error(`BACKGROUND_JOB_LEASE_LOST:${reason}`));
+    };
+
     const heartbeat = setInterval(() => {
       void heartbeatBackgroundJob(id, this.workerId, { leaseMs: this.leaseMs })
         .then((ok) => {
-          if (!ok) logger.warn(`[background-jobs] 任务 ${id} 租约丢失，handler 结果将被丢弃`);
+          if (jobFinished) return;
+          if (ok) {
+            lastLeaseConfirmedAt = Date.now();
+            return;
+          }
+          markLeaseLost('HEARTBEAT_REJECTED');
         })
         // SQLite busy/连接抖动不能变成 unhandledRejection：全局兜底会直接退出进程。
         .catch((error: unknown) => {
+          if (jobFinished) return;
+          if (Date.now() - lastLeaseConfirmedAt >= this.leaseMs) {
+            markLeaseLost('HEARTBEAT_TIMEOUT');
+            return;
+          }
           logger.warn(`[background-jobs] 任务 ${id} 心跳失败（下个周期重试）`, {
             error: error instanceof Error ? error.message : String(error),
           });
@@ -207,28 +246,74 @@ export class BackgroundJobWorker {
 
     try {
       const payload = parseBackgroundJobPayload(payloadJson);
-      await handler(payload, { jobId: id, jobType, attempts, maxAttempts, workerId: this.workerId });
-      await completeBackgroundJob(id, this.workerId);
+      await handler(payload, {
+        jobId: id,
+        jobType,
+        attempts,
+        maxAttempts,
+        workerId: this.workerId,
+        signal: controller.signal,
+      });
+      // 租约已丢：该行可能已被回收并重新领取（新的 lockOwner 在跑），不再尝试写 complete；
+      // 即使写也会因 lockOwner CAS 失败。把「结果被丢弃」显式上报为 error，不再静默。
+      if (leaseLostReason) {
+        logger.error(`[background-jobs] 任务 ${id}（${jobType}）handler 已返回，但租约已丢失，完成结果被丢弃`, {
+          jobId: id,
+          jobType,
+          workerId: this.workerId,
+          reason: leaseLostReason,
+        });
+        return;
+      }
+      const completed = await completeBackgroundJob(id, this.workerId);
+      if (!completed) {
+        logger.error(`[background-jobs] 任务 ${id}（${jobType}）完成写回被拒绝（租约已丢失或行已被回收/终结）`, {
+          jobId: id,
+          jobType,
+          workerId: this.workerId,
+        });
+      }
     } catch (error) {
+      if (leaseLostReason) {
+        logger.error(`[background-jobs] 任务 ${id}（${jobType}）租约丢失后 handler 中止/失败，跳过状态写入`, {
+          jobId: id,
+          jobType,
+          workerId: this.workerId,
+          reason: leaseLostReason,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return;
+      }
       // handler 明确判定不可重试（业务终态已自行落库）：直接 failed，跳过退避重试。
       if (error instanceof NonRetryableBackgroundJobError) {
         const permanent = await failBackgroundJobPermanently(id, this.workerId, error.message);
         if (permanent) {
           logger.error(`[background-jobs] 任务 ${id}（${jobType}）不可重试，已落 failed：`, error.failure);
         } else {
-          logger.warn(`[background-jobs] 任务 ${id} 不可重试但租约已丢失，跳过状态写入`);
+          logger.error(`[background-jobs] 任务 ${id}（${jobType}）不可重试但租约已丢失，状态写入被拒绝`, {
+            jobId: id,
+            jobType,
+            workerId: this.workerId,
+          });
         }
         return;
       }
       const status = await failBackgroundJob(id, this.workerId, error);
       if (status === null) {
-        logger.warn(`[background-jobs] 任务 ${id} 失败但租约已丢失，跳过状态写入`);
+        // complete/fail 的 CAS 落空 = 租约已不在本 worker 手里（完成写回同理），必须 error 上报。
+        logger.error(`[background-jobs] 任务 ${id}（${jobType}）失败写回被拒绝（租约已丢失或行已被回收/终结）`, {
+          jobId: id,
+          jobType,
+          workerId: this.workerId,
+          error: error instanceof Error ? error.message : String(error),
+        });
       } else if (status === 'pending') {
         logger.warn(`[background-jobs] 任务 ${id}（${jobType}）失败，已安排重试：`, error);
       } else {
         logger.error(`[background-jobs] 任务 ${id}（${jobType}）失败且已达上限：`, error);
       }
     } finally {
+      jobFinished = true;
       clearInterval(heartbeat);
     }
   }
@@ -245,6 +330,8 @@ export const backgroundJobFollowupWorker = new BackgroundJobWorker({
   includeJobTypes: () => resolveFollowupJobTypes(),
   // P1-9：再与已注册 handler 求交集——运行期开启但未注册 VL handler 时保留 pending，不领取成 NO_HANDLER。
   filterJobTypesByRegisteredHandlers: true,
+  // D4-05：followup 泳道承载 LLM/资料采集等长任务，租约放宽到 5 分钟（心跳仍为 1/3≈100s）
+  leaseMs: BACKGROUND_JOB_LONG_RUNNING_LEASE_MS,
   batchSize: 5,
 });
 

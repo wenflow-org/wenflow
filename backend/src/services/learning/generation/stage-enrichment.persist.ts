@@ -252,13 +252,7 @@ export function buildStageDesignSuccessGeneration(
 
 export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Promise<void> {
     const typedCtx = ctx as unknown as StageEnrichmentContext;
-    const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, triggerSource, ctxState, preservedKcAnnotation, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, kcCriteriaByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = typedCtx;
-    const stageDesignsToWrite = mergeStageDesignSnapshots({
-      progressive,
-      appendOnly,
-      previousStageDesigns: parsedTemplate?.stageDesigns,
-      incomingStageDesigns: stageDesignRawOutputs,
-    });
+    const { pathId, runId, data, options, progressive, appendOnly, appendMilestoneIds, restrictMilestoneIds, learningPath, allMilestones, parsedTemplate, normalizedInput, pathCognitiveDesign, pathSchoolAnchor, stageDesignRawOutputs, stageMaterialAudit, zeroRefSupplementGate, stageDesignOutputs, triggerSource, ctxState, subtaskIdByTaskKey, kcMappingDegraded, kcMappingError, materialRefsByTask, misconceptionHintsByTask, adjustabilityByTask, materialPayloadByTask, kcCriteriaByTask, canonicalConceptIdsByName, taskConceptMap, analysis } = typedCtx;
     const normalizedInputRecord = normalizedInput && typeof normalizedInput === 'object'
       ? normalizedInput as Record<string, unknown>
       : {};
@@ -284,6 +278,24 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
         appendOnly ? 'append-tasks' : 'replace-tasks',
         buildStageMutationScope(appendOnly, appendMilestoneIds, options.allowCompleted)
       );
+      // D2-03：parsedTemplate 是 LLM 调用前的快照，不能作为整包写回基底——回退/replan 在事务内
+      // 重读模板写回（删 replanSnapshots / 恢复 stageDesigns / 裁剪 byTask），评审也会并发回写；
+      // 用旧快照展开会把这些并发改动整包覆盖（丢失更新）。这里与 path-replan.redesign 同口径，
+      // 事务内重读最新模板作为基底，只覆盖本轮拥有的键：stageDesigns[本轮阶段]、kcAnnotation、
+      // byTask 增量（append/progressive）、_generation。
+      const latestTemplateBeforeWrite = parsePathPromptTemplate(
+        (await tx.learning_paths.findUnique({ where: { id: learningPath.id }, select: { aiPromptTemplate: true } }))?.aiPromptTemplate || null
+      );
+      const templateBase = latestTemplateBeforeWrite;
+      const stageDesignsToWrite = mergeStageDesignSnapshots({
+        progressive,
+        appendOnly,
+        previousStageDesigns: templateBase?.stageDesigns,
+        incomingStageDesigns: stageDesignRawOutputs,
+      });
+      const latestGenerationBeforeWrite = templateBase?._generation;
+      const previousGenerationForStageDesign = latestGenerationBeforeWrite;
+      const priorKcMapping = templateBase?._generation?.kcMapping;
       for (const milestone of learningPath.milestones) {
         if (!appendOnly) {
           await tx.subtasks.deleteMany({ where: { milestoneId: milestone.id } });
@@ -498,12 +510,15 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
       // P0 回归（2026-12-16）：kcAnnotationToWrite 必须在这里（绑定之后）计算，不能再在事务前
       // 预取旧快照，否则写回的 taskKcLinks 只有 taskKey 没有 taskId。事务重试时 subtaskIdByTaskKey
       // 会重新填充，这里也随每次尝试重新绑定，确保 taskId 是最终创建的那批 subtask。
+      // kcAnnotation 本轮拥有，但「本轮映射失败/空输出」时的回退基底必须取事务内最新模板：
+      // 若仍用事务外 parsedTemplate/preservedKcAnnotation，回退删掉的旧标注会被重新写回。
+      const latestKcAnnotation = (templateBase?.kcAnnotation as KcAnnotation | null) ?? null;
       const kcPersistValues = resolveBoundKcAnnotationForPersistence({
         progressive,
         appendOnly,
         nextKcAnnotation: ctxState.kcAnnotation,
-        preservedKcAnnotation,
-        previousKcAnnotation: parsedTemplate?.kcAnnotation,
+        preservedKcAnnotation: latestKcAnnotation,
+        previousKcAnnotation: latestKcAnnotation,
         subtaskIdByTaskKey,
       });
       ctxState.kcAnnotation = kcPersistValues.boundKcAnnotation;
@@ -567,7 +582,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
       const fullPathRun = !appendOnly && !progressive && !restrictMilestoneIds;
       const reconciledConservation = fullPathRun
         ? reconcileDeliveryConservation({
-            conservation: parsedTemplate.budgetConservation,
+            conservation: templateBase.budgetConservation,
             deliveredHours: pathNormalizedHours,
             declaration: 'none',
           })
@@ -623,7 +638,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
             stages: stagesInOrder as unknown as Parameters<typeof auditGeneratedPath>[0]['stages'],
             kcAnnotation: ctxState.kcAnnotation,
             totalMinutes: pathTotalMinutes,
-            afterHours: Number(asRecord(parsedTemplate.budgetConservation).after) || null,
+            afterHours: Number(asRecord(templateBase.budgetConservation).after) || null,
             delivery: (reconciledConservation as { delivery?: string } | null)?.delivery ?? null,
           })
         : null;
@@ -640,16 +655,6 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
         });
       }
 
-      // 评审回写与 stageDesign 并发：parsedTemplate 可能在评审完成前读取；写前重读最新评审字段。
-      const latestTemplateBeforeWrite = parsePathPromptTemplate(
-        (await tx.learning_paths.findUnique({ where: { id: learningPath.id }, select: { aiPromptTemplate: true } }))?.aiPromptTemplate || null
-      );
-      const latestGenerationBeforeWrite = latestTemplateBeforeWrite?._generation;
-      const previousGenerationForStageDesign = mergeLatestReviewGeneration(
-        parsedTemplate?._generation,
-        latestGenerationBeforeWrite
-      );
-      const priorKcMapping = parsedTemplate?._generation?.kcMapping;
       // 只有本阶段真的降级才覆盖；「本轮无任务而 skipped」不能把前一轮的 degraded 洗白。
       const nextKcMapping: 'succeeded' | 'degraded' | 'skipped' = ctxState.kcAnnotation
         ? 'succeeded'
@@ -663,7 +668,7 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
           ...(pathHoursToWrite !== undefined ? { estimatedHours: pathHoursToWrite } : {}),
           ...(descriptionWithNotes ? { description: descriptionWithNotes } : {}),
           aiPromptTemplate: JSON.stringify({
-            ...parsedTemplate,
+            ...templateBase,
             stageDesigns: stageDesignsToWrite,
             kcAnnotation: kcAnnotationToWrite,
             ...(capacityOverload ? { capacityOverload } : {}),
@@ -674,13 +679,13 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
             ...(Object.keys(materialRefsByTask).length
               ? {
                   materialRefs: {
-                    ...(parsedTemplate?.materialRefs && typeof parsedTemplate.materialRefs === 'object' ? parsedTemplate.materialRefs : {}),
+                    ...(templateBase?.materialRefs && typeof templateBase.materialRefs === 'object' ? templateBase.materialRefs : {}),
                     // 追加/渐进设计**合并**既有 byTask（否则 stage N+1 的设计会抹掉 stage N 的
                     // 引用——append 不删既有任务，refs 也不能丢）；eager replace 保持整体替换
                     // （旧 subtaskId 已随 replace 失效，合并只会留垃圾键）。
                     byTask: (appendOnly || progressive)
                       ? {
-                          ...existingByTask(parsedTemplate?.materialRefs),
+                          ...existingByTask(templateBase?.materialRefs),
                           ...materialRefsByTask,
                         }
                       : materialRefsByTask,
@@ -691,10 +696,10 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
               ? {
                   // 迷思预判 sidecar：合并语义与 materialRefs 相同（append/progressive 保留旧任务）
                   misconceptionHints: {
-                    ...(parsedTemplate?.misconceptionHints && typeof parsedTemplate.misconceptionHints === 'object' ? parsedTemplate.misconceptionHints : {}),
+                    ...(templateBase?.misconceptionHints && typeof templateBase.misconceptionHints === 'object' ? templateBase.misconceptionHints : {}),
                     byTask: (appendOnly || progressive)
                       ? {
-                          ...existingByTask(parsedTemplate?.misconceptionHints),
+                          ...existingByTask(templateBase?.misconceptionHints),
                           ...misconceptionHintsByTask,
                         }
                       : misconceptionHintsByTask,
@@ -705,10 +710,10 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
               ? {
                   // 课堂材料 sidecar：合并语义与 materialRefs 相同（append/progressive 保留旧任务）
                   taskMaterials: {
-                    ...(parsedTemplate?.taskMaterials && typeof parsedTemplate.taskMaterials === 'object' ? parsedTemplate.taskMaterials : {}),
+                    ...(templateBase?.taskMaterials && typeof templateBase.taskMaterials === 'object' ? templateBase.taskMaterials : {}),
                     byTask: (appendOnly || progressive)
                       ? {
-                          ...existingByTask(parsedTemplate?.taskMaterials),
+                          ...existingByTask(templateBase?.taskMaterials),
                           ...materialPayloadByTask,
                         }
                       : materialPayloadByTask,
@@ -721,10 +726,10 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
                   // 合并语义与 taskMaterials 相同（append/progressive 保留旧任务）。
                   // 只有课堂锚与简答裁判读它，路径页/学员侧永远不展示。
                   kcCriteria: {
-                    ...(parsedTemplate?.kcCriteria && typeof parsedTemplate.kcCriteria === 'object' ? parsedTemplate.kcCriteria : {}),
+                    ...(templateBase?.kcCriteria && typeof templateBase.kcCriteria === 'object' ? templateBase.kcCriteria : {}),
                     byTask: (appendOnly || progressive)
                       ? {
-                          ...existingByTask(parsedTemplate?.kcCriteria),
+                          ...existingByTask(templateBase?.kcCriteria),
                           ...kcCriteriaByTask,
                         }
                       : kcCriteriaByTask,
@@ -735,10 +740,10 @@ export async function persistStageEnrichmentTx(ctx: Record<string, unknown>): Pr
               ? {
                   // 可调整性 sidecar：合并语义与 materialRefs 相同（append/progressive 保留旧任务）
                   taskAdjustability: {
-                    ...(parsedTemplate?.taskAdjustability && typeof parsedTemplate.taskAdjustability === 'object' ? parsedTemplate.taskAdjustability : {}),
+                    ...(templateBase?.taskAdjustability && typeof templateBase.taskAdjustability === 'object' ? templateBase.taskAdjustability : {}),
                     byTask: (appendOnly || progressive)
                       ? {
-                          ...existingByTask(parsedTemplate?.taskAdjustability),
+                          ...existingByTask(templateBase?.taskAdjustability),
                           ...adjustabilityByTask,
                         }
                       : adjustabilityByTask,

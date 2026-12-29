@@ -31,6 +31,7 @@ import { assembleLearningState } from '../assemble-learning-state'
 import { learnerStateReviewService, reviewProjectionKey } from '../LearnerStateReviewService'
 import { insightCalibrationService } from '../insight-calibration.service'
 import { conceptBeliefService } from '../concept-belief.service'
+import { runWithContext } from '../../../core/request-context'
 
 describe('LearnerStateReviewService (Slice 2a)', () => {
   beforeEach(() => {
@@ -418,5 +419,35 @@ describe('LearnerStateReviewService (Slice 2a)', () => {
       expect(applyActiveTransferEvidenceToBeliefs).toHaveBeenCalledTimes(2);
     });
   });
+
+  describe('D4-05 租约信号：写评审投影前中止', () => {
+    it('signal 已 aborted → 不聚合/不调 LLM/不写评审投影，抛 AbortError', async () => {
+      const controller = new AbortController()
+      controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'))
+
+      await expect(
+        runWithContext({ abortSignal: controller.signal }, () =>
+          learnerStateReviewService.refresh('u1', 'lp1'))
+      ).rejects.toMatchObject({ name: 'AbortError' })
+
+      expect(assembleLearningState).not.toHaveBeenCalled()
+      expect(executeSkillWithResult).not.toHaveBeenCalled()
+      expect(upsert).not.toHaveBeenCalled()
+    })
+
+    it('LLM 诊断期间租约丢失 → 不降级成规则评审写库，AbortError 透传且不 upsert', async () => {
+      const controller = new AbortController()
+      ;(executeSkillWithResult as jest.Mock).mockImplementationOnce(async () => {
+        controller.abort(new Error('BACKGROUND_JOB_LEASE_LOST:HEARTBEAT_REJECTED'))
+        throw Object.assign(new Error('Skill execution aborted by caller'), { code: 'CALLER_ABORTED' })
+      })
+
+      await expect(
+        runWithContext({ abortSignal: controller.signal }, () =>
+          learnerStateReviewService.refresh('u1', 'lp1'))
+      ).rejects.toBeInstanceOf(Error)
+      expect(upsert).not.toHaveBeenCalled()
+    })
+  })
 
 })

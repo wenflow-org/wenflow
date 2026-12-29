@@ -15,7 +15,6 @@ import {
   planClockAdvance,
   explainPlanFailure,
   resolveDayWindow,
-  shouldAdvanceSimulationClock,
   type SimulationClockInput,
 } from '../services/simulated-day.service';
 import { getVirtualLabSettings, DEFAULT_VIRTUAL_LAB_SETTINGS } from '../services/virtual-lab-settings.service';
@@ -84,8 +83,10 @@ function getAdvanceDayCommandId(req: Request): string {
 
 /**
  * PUT /sessions/:sessionId/simulation-config 请求体：
- * frictionBudget/model/experimentArm/extensionProbe/advisoryResponse/simulationClock 均可选；
+ * frictionBudget/model/simulationClock 均可选；
  * 枚举与合法性仍由 handler 给出既有 400 文案，schema 只声明形状并保留 null（清除语义）。
+ * D1-P2-03：experimentArm/extensionProbe/advisoryResponse 已无消费者（blackbox runner 不读取），
+ * 不再接收/落库——旧客户端即使仍发送也会被 passthrough 忽略，不再写入 simulationConfig。
  */
 const simulationConfigBodySchema = z.object({
   frictionBudget: z.string().optional(),
@@ -95,9 +96,6 @@ const simulationConfigBodySchema = z.object({
     enabled: z.boolean().optional(),
     autoAdvance: z.boolean().optional(),
   }).passthrough().optional(),
-  experimentArm: z.unknown().nullish(),
-  extensionProbe: z.boolean().nullable().optional(),
-  advisoryResponse: z.unknown().nullish(),
 }).passthrough().prefault({});
 
 /** POST /sessions/:sessionId/simulation-clock/reset 请求体：可选重设 baseDate。 */
@@ -115,34 +113,21 @@ export function registerAssistedSimulationRoutes(router: Router): void {
 /**
  * 更新 session 的模拟配置 (目前主要是 frictionBudget)
  * PUT /api/admin/virtual-learners/sessions/:sessionId/simulation-config
- * body: { frictionBudget?: 'none' | 'low' | 'normal' | 'high' | 'stress_test', experimentArm?: 'A' | 'B' | null,
- *         extensionProbe?: boolean, advisoryResponse?: 'keep' | 'later' | 'preview' | 'adopt' | null }
- * experimentArm：冻结考卷双臂协议（#85）的会话级臂标签。A = 护栏前口径（关闭 #84 后续回合
- * 肯定语护栏），B/缺省 = 现行口径；null 清除标签。仅用于对照实验，不改变默认行为。
- * extensionProbe：延伸学探针（2026-10-21）——每会话一次，在正课收束时强制开一节延伸课，
- * 用于验证 #124 链路；null 关闭。advisoryResponse：收束带回重排建议时记账的处置动作（只留痕，不执行重排）。
+ * body: { frictionBudget?: 'none' | 'low' | 'normal' | 'high' | 'stress_test', model?: string | null,
+ *         simulationClock?: { baseDate?: string, enabled?: boolean, autoAdvance?: boolean } }
+ * 注：experimentArm/extensionProbe/advisoryResponse 三个 assisted 时代旋钮已退役（D1-P2-03）：
+ * blackbox runner 无任何读取点，保存成功却无效果会误导实验配置，故不再接收/落库。
  */
 router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConfigBodySchema), async (req: Request, res, next) => {
   try {
     const { sessionId } = req.params;
-    const { frictionBudget, model, simulationClock, experimentArm, extensionProbe, advisoryResponse } = req.body || {};
+    const { frictionBudget, model, simulationClock } = req.body || {};
 
     if (frictionBudget && !SIMULATION_FRICTION_BUDGETS.includes(frictionBudget)) {
       return next(new BadRequestError('frictionBudget 不合法'));
     }
     if (model !== undefined && model !== null && typeof model !== 'string') {
       return next(new BadRequestError('model 必须是字符串'));
-    }
-    if (experimentArm !== undefined && experimentArm !== null
-      && !['A', 'B'].includes(String(experimentArm).toUpperCase())) {
-      return next(new BadRequestError('experimentArm 只能是 A/B 或 null'));
-    }
-    if (extensionProbe !== undefined && extensionProbe !== null && typeof extensionProbe !== 'boolean') {
-      return next(new BadRequestError('extensionProbe 必须是布尔值'));
-    }
-    if (advisoryResponse !== undefined && advisoryResponse !== null
-      && !['keep', 'later', 'preview', 'adopt'].includes(String(advisoryResponse))) {
-      return next(new BadRequestError('advisoryResponse 只能是 keep/later/preview/adopt 或 null'));
     }
     // 日期模拟时钟（配置项）：baseDate=起点（YYYY-MM-DD）、enabled=会话级开关覆盖。
     // dayIndex/history 属推进进度，由 advance-day 写，不在此接受。
@@ -163,27 +148,17 @@ router.put('/sessions/:sessionId/simulation-config', validateBody(simulationConf
     const result = await runBlackboxSessionMutation(sessionId, async (session, assertLeaseOwned) => {
       const stageResults = parseJson<StageResults>(session.stageResults, {});
       const stageClock = (stageResults.simulationClock || {}) as Record<string, unknown>;
+      // 落库前顺带清掉历史残留的三个死旋钮，避免旧会话继续带着「看似生效」的配置。
+      const nextSimulationConfig = { ...(stageResults.simulationConfig || {}) };
+      delete nextSimulationConfig.experimentArm;
+      delete nextSimulationConfig.extensionProbe;
+      delete nextSimulationConfig.advisoryResponse;
       const nextStageResults = {
         ...stageResults,
         simulationConfig: {
-          ...(stageResults.simulationConfig || {}),
+          ...nextSimulationConfig,
           ...(frictionBudget ? { frictionBudget } : {}),
           ...(typeof model === 'string' && model.trim() ? { model: model.trim() } : {}),
-          // experimentArm：null = 清除标签（JSON.stringify 时 undefined 键被丢弃）
-          ...(experimentArm !== undefined
-            ? {
-                experimentArm: experimentArm === null
-                  ? undefined
-                  : String(experimentArm).trim().toUpperCase(),
-              }
-            : {}),
-          // 延伸学探针 / 建议处置（2026-10-21）：null 清除；布尔/枚举写入
-          ...(extensionProbe !== undefined
-            ? { extensionProbe: extensionProbe === null ? undefined : extensionProbe }
-            : {}),
-          ...(advisoryResponse !== undefined
-            ? { advisoryResponse: advisoryResponse === null ? undefined : String(advisoryResponse) }
-            : {}),
         },
         ...(simulationClock ? {
           simulationClock: {
@@ -388,7 +363,7 @@ router.post('/sessions/:sessionId/advance-day', validateBody(advanceDayBodySchem
 
     let result: Record<string, unknown>;
     try {
-      let learning: { started: boolean; chunks: number; error?: string } | null = null;
+      let learning: { started: boolean; chunks: number; error?: string; executedSteps?: number } | null = null;
       if (runTasks) {
         // 关键：runBlackboxDayLearning 必须在 runWithSessionLease 之外执行，
         // 避免与 blackboxVirtualLearnerRunner.runCommand 内部租约自死锁。
@@ -399,7 +374,11 @@ router.post('/sessions/:sessionId/advance-day', validateBody(advanceDayBodySchem
           simulatedDay: dayWindow.simulatedDay,
         });
       }
-      if (!shouldAdvanceSimulationClock({ runTasks, learning })) {
+      // D1-P2-01：只要当天确实完成了课（chunks>0）就推进时钟——即使后续 step 抛异常、
+      // learning.error 非空：已落库的课堂/任务/记忆副作用不回滚，不推进会让「模拟日—数据」错位。
+      // runTasks=false（纯记账）始终推进；chunks=0（未完成任何课时，D1-P2-04）不消耗模拟日。
+      const completedChunks = Number(learning?.chunks ?? 0) || 0;
+      if (runTasks && completedChunks <= 0) {
         const reverted = { advancedDayIndexes: [], simulatedDay: dayWindow.simulatedDay, learning, reverted: true };
         if (receiptActive) {
           await failOperationReceipt({ ...receiptKey, error: learning?.error || '当天未推进，模拟日未消耗' });

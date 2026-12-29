@@ -203,9 +203,18 @@ export async function buildNonVirtualUserWhere(
   return { isVirtualLearner: false, ...(extra || {}) };
 }
 
-/** 非虚拟账号 id 清单（虚拟学习者之外的全部账号），供按用户聚合的统计口径复用。 */
-export async function findNonVirtualUserIds(): Promise<string[]> {
-  const rows = await prisma.users.findMany({ select: { id: true, isVirtualLearner: true } });
+/**
+ * 非虚拟账号 id 清单（虚拟学习者之外的全部账号），供按用户聚合的统计口径复用。
+ *
+ * extra 可传 Prisma where 片段（如 `{ deletedAt: null }`）把已软删账号排除在业务量口径之外
+ * （D6-02：总览任务 KPI 与 statBizUserWhere 同源）；不传时保持历史行为（含软删账号），
+ * 供运行量/日志归属等按 userId 聚合的统计继续使用。
+ */
+export async function findNonVirtualUserIds(extra?: Record<string, unknown>): Promise<string[]> {
+  const rows = await prisma.users.findMany({
+    ...(extra ? { where: extra } : {}),
+    select: { id: true, isVirtualLearner: true },
+  });
   return rows.filter((row) => !row.isVirtualLearner).map((row) => row.id);
 }
 
@@ -318,9 +327,14 @@ export async function buildListScopeWhere(
 }
 
 
-/** 真实（非虚拟、非测试/审计）账号 id 清单——历史口径，新代码请用 findNonVirtualUserIds。 */
-export async function findRealUserIds(): Promise<string[]> {
+/**
+ * 真实（非虚拟、非测试/审计）账号 id 清单——历史口径，新代码请用 findNonVirtualUserIds。
+ *
+ * extra 可传 Prisma where 片段（如 `{ deletedAt: null }`）排除已软删账号；不传时保持历史行为。
+ */
+export async function findRealUserIds(extra?: Record<string, unknown>): Promise<string[]> {
   const rows = await prisma.users.findMany({
+    ...(extra ? { where: extra } : {}),
     select: { id: true, email: true, name: true, isVirtualLearner: true },
   });
   return rows.filter((row) => !row.isVirtualLearner && !isTestAccountUser(row)).map((row) => row.id);

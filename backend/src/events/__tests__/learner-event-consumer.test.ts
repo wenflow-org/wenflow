@@ -3,7 +3,12 @@ const mockEnrichmentHandle = jest.fn()
 const mockEnqueueEnrichment = jest.fn()
 const mockProfileClear = jest.fn()
 const mockSnapshotRefresh = jest.fn()
+const mockUsersFindUnique = jest.fn()
 
+jest.mock('../../config/database', () => ({
+  __esModule: true,
+  default: { users: { findUnique: (...args: unknown[]) => mockUsersFindUnique(...args) } }
+}))
 jest.mock('../../services/learner/LearnerEvidenceProjector', () => ({
   __esModule: true,
   learnerEvidenceProjector: { handle: (event: unknown) => mockEvidenceHandle(event) }
@@ -37,6 +42,9 @@ jest.mock('../../utils/logger', () => ({
 
 import { handleLearnerEvent } from '../learner-event-consumer'
 import type { DurableDomainEvent } from '../contracts'
+
+// D4-01：默认用户仍存在（各用例按需覆盖为 null 验证早退）
+mockUsersFindUnique.mockResolvedValue({ id: 'user-1' })
 
 const buildEvent = (overrides: Record<string, unknown> = {}): DurableDomainEvent => ({
   id: 'evt-1',
@@ -130,6 +138,18 @@ describe('handleLearnerEvent（快路径：投影 + 清缓存 + 快照刷新，�
     await expect(handleLearnerEvent(buildEvent({ userId: null }))).resolves.toBeUndefined()
     expect(mockProfileClear).not.toHaveBeenCalled()
     expect(mockSnapshotRefresh).not.toHaveBeenCalled()
+  })
+
+  it('D4-01：用户已删除 → 整条消费链早退（不投影、不刷新、不登记增强）', async () => {
+    mockUsersFindUnique.mockResolvedValueOnce(null)
+
+    await expect(handleLearnerEvent(buildEvent())).resolves.toBeUndefined()
+
+    expect(mockUsersFindUnique).toHaveBeenCalledWith({ where: { id: 'user-1' }, select: { id: true } })
+    expect(mockEvidenceHandle).not.toHaveBeenCalled()
+    expect(mockProfileClear).not.toHaveBeenCalled()
+    expect(mockSnapshotRefresh).not.toHaveBeenCalled()
+    expect(mockEnqueueEnrichment).not.toHaveBeenCalled()
   })
 
   it('#147：教学收尾的 task:completed（带 sessionId）不再重复刷新快照，但证据投影照做', async () => {

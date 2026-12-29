@@ -20,7 +20,11 @@ import { safeJsonParse } from '../../utils/safe-json'
 import { resolveSessionBudget } from './session-budget'
 import blackboxVirtualLearnerRunner from './blackbox-runner'
 import { getRuntimeVirtualLabSettings } from './services/virtual-lab-settings.service'
-import { resolveSessionSimulatedNow } from './services/simulation-clock-resolver'
+// D1-P1-01：日期模拟已迁入 blackbox-api，runner 与 C 端 HTTP（synthetic-projection 中间件
+// 同样读 core）必须共用同一模拟钟。这里直接引用 core 解析器——兼容层
+// `./services/simulation-clock-resolver` 对 blackbox-api 会话恒返回 null，会让 autopilot
+// 的 runner 落真实墙钟、而 C 端子请求被中间件绑到模拟钟，同一会话出现双钟。
+import { resolveSessionSimulatedNow } from '../../core/simulation-clock-resolver'
 import { runWithSimulatedClock } from './services/simulation-clock-context'
 import type { VirtualSessionWithProfile } from './vlab-types'
 

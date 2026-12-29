@@ -833,7 +833,10 @@ export async function applyTimeoutWrapupFallback(sessionId: string): Promise<voi
     logger.info('[AITeaching] 超时会话已写入兜底学习记录', { sessionId, durationMinutes });
     // 兜底收尾也要回写课内温故（18 号报告 N10）：课上作答后直接超时/放弃，
     // 温故结果此前永不落地（正常 end_only / complete_task 路径早已回写）。失败不影响兜底。
-    await applyWarmupExtractionForSession(session);
+    // D3-06（2026-12-29）：兜底只回写已有明确 outcome 的温故点；askedAt 无 outcome 的
+    // not-recalled 推断留给后续正式收束，避免超时旧评分占住 (sessionId, evidenceKey)
+    // 去重键、恢复后真正答出的新结果被消费端跳过。
+    await applyWarmupExtractionForSession(session, { includeInferredNotRecalled: false });
   } catch (error) {
     logger.warn('[AITeaching] 超时会话兜底记录写入失败', {
       sessionId,

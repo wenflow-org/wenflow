@@ -9,8 +9,9 @@
  *   4) 全链路 fail-open：Embedding/Rerank 不可用或超时时平滑退回词面 + 原始序。
  */
 import { logger } from '../../utils/logger';
-import type { MaterialRecord } from './material-store';
-import { readVectorIndex } from './material-vector-store';
+import { resolveEmbeddingModelId } from '../embedding';
+import { readMaterial, type MaterialRecord } from './material-store';
+import { isVectorIndexFresh, readVectorIndex } from './material-vector-store';
 import { cosineSimilarity, embedTexts, isMaterialSemanticEnabled, rerankDocuments } from './material-semantic.service';
 
 export interface RankedMaterialHit {
@@ -119,12 +120,26 @@ export async function rankMaterialsForQuery(
   const cachedVectors = new Map<string, ReturnType<typeof readVectorIndex>>();
   let anyVectorAvailable = false;
   if (isMaterialSemanticEnabled()) {
+    const currentModel = resolveEmbeddingModelId();
+    let staleVectorCount = 0;
     for (const record of records) {
       const idx = readVectorIndex(record.userId, record.id);
-      if (idx && Array.isArray(idx.chunks) && idx.chunks.length > 0) {
-        cachedVectors.set(record.id, idx);
-        anyVectorAvailable = true;
+      if (!idx || !Array.isArray(idx.chunks) || idx.chunks.length === 0) continue;
+      // 新鲜度 = 结构版本 + 正文哈希 + 当前 embedding 模型（D5-02）：换模型或正文变更后，
+      // 旧向量不得再参与余弦打分（同维也会静默错乱），一律按「无缓存向量」处理并告警。
+      const found = readMaterial(record.userId, record.id);
+      if (!found || !isVectorIndexFresh(idx, found.markdown, currentModel)) {
+        staleVectorCount += 1;
+        continue;
       }
+      cachedVectors.set(record.id, idx);
+      anyVectorAvailable = true;
+    }
+    if (staleVectorCount > 0) {
+      logger.warn('[material-doc-retrieval] 忽略陈旧的向量侧车（模型或正文已变更），回退词面排序', {
+        staleVectorCount,
+        currentModel,
+      });
     }
   }
 

@@ -12,6 +12,7 @@
  * - 平局按原始位次稳定排序（同分不制造随机）。
  */
 import { cosineSimilarity, embedTexts } from '../embedding';
+import { logger } from '../../utils/logger';
 
 export interface SectionRef {
   id: string;
@@ -75,7 +76,12 @@ export async function buildSectionSemanticOrder(
       const ordered = [...(response.vectors || [])].sort((a, b) => a.index - b.index);
       vectors = ordered.map((item) => item.embedding);
     }
-  } catch {
+  } catch (error) {
+    // D5-03：失败不再静默——调用方只会在抛错时告警，这里补一条 warn 让降级可观测。
+    logger.warn('[material-semantic] 章节语义排序失败，按原序继续（fail-open）', {
+      error: error instanceof Error ? error.message : String(error),
+      sectionCount: usable.length,
+    });
     return null;
   }
   if (!Array.isArray(vectors) || vectors.length !== texts.length) return null;

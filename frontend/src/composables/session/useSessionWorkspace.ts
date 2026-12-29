@@ -18,7 +18,6 @@ import { useCockpitLogs } from '@/views/admin/useCockpitLogs'
 import { useCockpitTraces } from '@/views/admin/cockpitTraces'
 import { useCockpitStages } from '@/views/admin/cockpitStages'
 import { useCockpitAutopilot, autopilotDriverLine } from '@/views/admin/cockpitAutopilot'
-import { isAutopilotInterrupted } from '@/views/admin/vlab-controls'
 import { useWorkspaceStatus } from './workspace/useWorkspaceStatus'
 import { useWorkspaceBlackbox } from './workspace/useWorkspaceBlackbox'
 import { useWorkspaceNav } from './workspace/useWorkspaceNav'
@@ -156,13 +155,13 @@ export function useSessionWorkspace() {
     selectedTeachingSessionId, lessonWrapup, scoreText,
     simClock, loadSimClock,
     frictionBudget, frictionSaving, simModel, simModelSaving,
-    experimentArm, extensionProbe, advisoryResponse, simFlagsSaving, learnAutoTurnCap,
+    learnAutoTurnCap,
     refresh, loadLogs, loadPathStatus, loadTeachingDetail,
-    showCurrentTeaching, showArchivedTeaching, saveSimFlags,
+    showCurrentTeaching, showArchivedTeaching,
     startPolling, stopPolling, pollingActive,
     reconstructFromLearner
   } = useWorkspaceLoad({
-    sessionId, session, sessionLoadFailed, isRealMode, isBlackbox, isTerminal, busy, realKind,
+    sessionId, session, sessionLoadFailed, isRealMode, isBlackbox, isTerminal, realKind,
     bindings, timelineEntries, rawLogs, clockTick, logsFailed, appendLogs, resetLogs, parseBlackbox
   })
 
@@ -178,14 +177,6 @@ export function useSessionWorkspace() {
     stageResults, session, busy, isTerminal, isPaused, runLifecycleState,
     // 惰性读取：hasPath 在路径域装配后才定义（computed 求值发生在渲染时，不会踩 TDZ）
     computed(() => hasPath.value)
-  )
-
-  /** 辅助模式启动/恢复按钮（2026-12-10 启停走查）：暂停后同一颗按钮写「继续运行」。
-      此前写死「自动运行」，读者得自己把「刚停过一次」和「可以续跑」拼起来；
-      黑盒档已有同义标签，两档在这里对齐。 */
-  const assistedAutopilotLabel = computed(() =>
-    !isTerminal.value && (autopilot.value.status === 'stopped'
-      || isAutopilotInterrupted(autopilot.value.status, autopilot.value.lastError)) ? '继续运行' : '自动运行'
   )
 
   /** 驱动器行（2026-10-19 运营走查）：排队位置与心跳年龄——「在跑」与「在跑但不动」的唯一区分证据。
@@ -387,7 +378,7 @@ export function useSessionWorkspace() {
     manualStopped, teachingTimedOut, isPaused, runLifecycleState,
     autopilot, autopilotRunning, autopilotStopping, autopilotQueued,
     autopilotStartDisabled, autopilotStartTitle, autopilotResultText, autopilotHealth,
-    assistedAutopilotLabel, clockTick, autopilotDriver,
+    clockTick, autopilotDriver,
     lifeStateCockpit, lifeControlsNormal, lifeControlsDanger, runCockpitAction,
     pauseSession, resumeSession, terminateSession, restartLearning, removeSession,
     // tabs / navigation
@@ -429,8 +420,7 @@ export function useSessionWorkspace() {
     stageMiniStatus, goalRoundText, pathProgressText, wrapupLessonStat, wrapupProgressState,
     // simulated clock + sim config
     loadSimClock, frictionBudget, frictionSaving, simModel, simModelSaving,
-    experimentArm, extensionProbe, advisoryResponse, simFlagsSaving, learnAutoTurnCap,
-    saveSimFlags,
+    learnAutoTurnCap,
     // loaders
     refresh, loadPathStatus, loadTeachingDetail, showCurrentTeaching, showArchivedTeaching,
     startPolling, stopPolling, pollingActive,
