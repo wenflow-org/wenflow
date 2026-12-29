@@ -1,4 +1,4 @@
-﻿# One-click start script for WenFlow
+# One-click start script for WenFlow
 
 param(
     [switch]$NoBrowser,
@@ -382,6 +382,7 @@ http {
 
         client_max_body_size 2m;
 
+        # Host 必须原样透传（含端口）；用 $host 会丢端口，导致后端 CSRF 同源校验失败。
         root __FRONTEND_DIST__;
         index index.html;
 
@@ -389,7 +390,7 @@ http {
             client_max_body_size 11m;
             proxy_pass http://127.0.0.1:__BACKEND_PORT__;
             proxy_http_version 1.1;
-            proxy_set_header Host $host;
+            proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $remote_addr;
             proxy_read_timeout 300s;
@@ -401,7 +402,7 @@ http {
             client_max_body_size 51m;
             proxy_pass http://127.0.0.1:__BACKEND_PORT__;
             proxy_http_version 1.1;
-            proxy_set_header Host $host;
+            proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $remote_addr;
             proxy_read_timeout 300s;
@@ -412,7 +413,7 @@ http {
             proxy_http_version 1.1;
             proxy_set_header Upgrade $http_upgrade;
             proxy_set_header Connection 'upgrade';
-            proxy_set_header Host $host;
+            proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $remote_addr;
             proxy_cache_bypass $http_upgrade;
@@ -422,7 +423,7 @@ http {
         location ~ ^/(health|livez|readyz)$ {
             access_log off;
             proxy_pass http://127.0.0.1:__BACKEND_PORT__;
-            proxy_set_header Host $host;
+            proxy_set_header Host $http_host;
             proxy_set_header X-Real-IP $remote_addr;
             proxy_set_header X-Forwarded-For $remote_addr;
         }

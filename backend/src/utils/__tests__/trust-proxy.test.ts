@@ -77,6 +77,20 @@ describe('F-04：nginx 代理层 XFF 覆盖加固', () => {
   })
 })
 
+describe('CSRF 同源校验 × nginx Host 透传（非 80 端口）', () => {
+  const configs = ['nginx.docker.conf', 'frontend/nginx.conf', 'start-dev.ps1']
+  for (const file of configs) {
+    it(`${file} 的 Host 头保留端口（$http_host），避免 Origin:host:port 与 Host 失配`, () => {
+      const conf = fs.readFileSync(path.resolve(__dirname, '../../../../', file), 'utf8')
+      const hostLines = conf.split(/\r?\n/).filter((line) => /proxy_set_header\s+Host\b/.test(line))
+      expect(hostLines.length).toBeGreaterThan(0)
+      for (const line of hostLines) {
+        expect(line.trim()).toBe('proxy_set_header Host $http_host;')
+      }
+    })
+  }
+})
+
 /**
  * 2026-10-17：管理端「按来源 IP 放行」的白名单与 TRUST_PROXY 的组合风险。
  * 实测：TRUST_PROXY=true/跳数 时，把 X-Forwarded-For 写成 127.0.0.1 即可穿过 private 白名单。
