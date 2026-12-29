@@ -3,7 +3,7 @@
  * ① 4 个密码框都有 id / name / <label for>（含停用确认框的读屏 label）；
  * ② 「当前密码」补 placeholder「输入当前密码」，与停用确认「输入当前密码确认停用」区分；
  * ③ 修改密码 / 停用账号改成真正的 form + type=submit；Enter 与 submit 都能提交，且不刷新、不重复提交；
- * ④ 「可联系管理员恢复」补真实 mailto 联系方式；标题与按钮统一叫「修改密码」。
+ * ④ 「可联系管理员恢复」用通用文案指明联系平台管理员，不保留假邮箱/mailto；标题与按钮统一叫「修改密码」。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -112,7 +112,7 @@ describe('R13 设置页：form 语义、Enter 提交与防重复', () => {
     w.unmount();
   });
 
-  it('停用账号卡是 form + submit；恢复说明补 mailto 联系方式，不造死链', async () => {
+  it('停用账号卡是 form + submit；恢复说明为通用文案，不保留假邮箱/mailto', async () => {
     const w = await mountSettings();
     const form = w.find('form.uc-card--danger');
     expect(form.exists()).toBe(true);
@@ -121,11 +121,12 @@ describe('R13 设置页：form 语义、Enter 提交与防重复', () => {
     expect(submit.exists()).toBe(true);
     expect(submit.text()).toBe('停用账号');
     expect(w.find('.danger-tag').text()).toBe('可联系管理员恢复');
-    const link = w.find('.uc-card--danger a[href^="mailto:"]');
-    expect(link.exists()).toBe(true);
-    expect(link.attributes('href')).toBe('mailto:admin@wenflow.local');
-    expect(link.text()).toBe('admin@wenflow.local');
-    expect(w.find('#danger-desc').text()).toContain('恢复请联系');
+    expect(w.find('#danger-desc').text()).toBe('停用后无法登录，数据保留；恢复请联系平台管理员。');
+    // 不再保留硬编码管理员邮箱 / 假 mailto 链接
+    expect(w.find('.uc-card--danger a').exists()).toBe(false);
+    expect(w.find('.uc-card--danger a[href^="mailto:"]').exists()).toBe(false);
+    expect(form.text()).not.toContain('@');
+    expect(form.html()).not.toContain('mailto:');
     w.unmount();
   });
 

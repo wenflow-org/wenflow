@@ -40,6 +40,7 @@ import AgentLogs from '../AgentLogs.vue';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, '../AgentLogs.vue'), 'utf8');
+const formattersSource = readFileSync(resolve(here, '../agentLogFormatters.ts'), 'utf8');
 const template = source.slice(0, source.indexOf('<script'));
 const css = source.slice(source.indexOf('<style'));
 
@@ -139,14 +140,17 @@ describe('调用日志：表头与空值口径', () => {
   });
 
   it('缺失时间用 -\x20（与时长/Token/错误列同一个占位符）', () => {
-    expect(source).toContain("if (!date) return '-';");
-    expect(source).not.toContain("if (!date) return '—';");
+    expect(formattersSource).toContain("if (!date) return '-';");
+    expect(formattersSource).not.toContain("if (!date) return '—';");
+    /* 时间格式化已改为原生 Date，页面与字典都不再依赖 dayjs */
+    expect(source).not.toMatch(/from ['"]dayjs['"]/);
+    expect(formattersSource).not.toMatch(/from ['"]dayjs['"]|require\(['"]dayjs['"]\)/);
   });
 
   it('Token 统计卡有单位和千分位；本页无 Token 读数时给 — 而不是 0', () => {
     expect(template).toContain('tokens');
     expect(source).toMatch(/const hasTokenSamples = computed\(/);
-    expect(source).toContain("if (value == null || !Number.isFinite(value) || value < 0) return '-';");
+    expect(formattersSource).toContain("if (value == null || !Number.isFinite(value) || value < 0) return '-';");
     expect(template).not.toContain('{{ totalTokens }}');
   });
 

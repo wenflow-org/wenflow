@@ -1,0 +1,149 @@
+/* UserMcpToolsSection 样式（自 Settings.vue 拆出；.api-form__grid / .action-buttons 为 MCP 表单复用） */
+
+.api-form__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--wf-space-3);
+}
+
+@media (max-width: 640px) {
+  .api-form__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.action-buttons {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+@media (max-width: 1100px) {
+  .api-form__grid { gap: 10px; }
+  .action-buttons { gap: var(--wf-space-2); margin-top: 4px; }
+}
+
+/* ==================== 我的 MCP 工具 ==================== */
+/* 空列表不再画虚线占位框（2026-11-07 全站巡检 准则4）：单句空态套 18px 内衬 + 虚线边框
+   实测 57px，越过「空态不高于 56px」的上限，也把一句事实读成一块面板。
+   压成单行轻量提示，与「没有配置」这件事的份量相称。 */
+.mcp-empty {
+  margin: 0;
+  padding: 0;
+  font-size: calc(13px * var(--mk-fs-scale));
+  color: var(--faint, #8a93a3);
+}
+
+.mcp-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 10px;
+}
+
+.mcp-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #e3e9f4);
+  border-radius: var(--wf-radius-lg);
+  background: var(--surface, #fff);
+}
+
+.mcp-item__kind {
+  display: inline-grid;
+  place-items: center;
+  min-width: 46px;
+  padding: 2px 8px;
+  border-radius: var(--wf-radius-pill);
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: var(--canvas, #f3f6fb);
+  color: var(--faint, #67758f);
+}
+
+.mcp-item__kind.is-mcp {
+  background: color-mix(in srgb, var(--blue) 10%, transparent);
+  color: var(--blue-deep, #1f57cc);
+}
+
+.mcp-item__main {
+  flex: 1 1 200px;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mcp-item__main strong {
+  font-size: calc(13.5px * var(--mk-fs-scale));
+  color: var(--ink, #172033);
+}
+
+.mcp-item__sub {
+  font-size: calc(12px * var(--mk-fs-scale));
+  color: var(--faint, #67758f);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--mk-mono);
+}
+
+.mcp-item__toolname {
+  flex: 0 1 180px;
+  min-width: 140px;
+}
+
+.mcp-item__hint {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: calc(12px * var(--mk-fs-scale));
+  color: var(--amber-deep, #a15c07);
+  overflow-wrap: anywhere;
+}
+
+.mcp-item__actions {
+  display: flex;
+  gap: var(--wf-space-2);
+  margin-left: auto;
+}
+
+.mcp-form {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line, #e3e9f4);
+  display: grid;
+  gap: 14px;
+  max-width: 640px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mcp-form { animation: settings-reveal 0.15s var(--wf-ease-out, ease) both; }
+}
+@keyframes settings-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
+}
+
+.mcp-hint {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--wf-radius-lg);
+  background: var(--canvas, #f3f6fb);
+  border: 1px dashed var(--line, #e3e9f4);
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  color: var(--muted, #5b6577);
+  line-height: 1.7;
+}
+
+.mcp-hint code {
+  font-family: var(--mk-mono);
+  font-size: calc(12px * var(--mk-fs-scale));
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  color: var(--blue-deep, #1f57cc);
+  padding: 1px 5px;
+  border-radius: var(--wf-radius-xs);
+}

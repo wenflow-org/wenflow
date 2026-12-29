@@ -22,17 +22,15 @@ import {
   liveGetLearnerDetail, liveGetLearnerEvidence, liveGetLearnerPredictions,
   liveRecomputeLearner, liveGetMemoryTraces,
   timeAgo, errMsg,
-  type LearnerEvidenceRaw, type LoadCurvePoint, type PredictionCalibration,
+  type LoadCurvePoint, type PredictionCalibration,
   type MemoryTraceRow, type CalibrationDetailItem,
 } from '@/views/admin/live'
-import { evidenceDotTone, evidenceLowConfidence, evidenceSignalZh, evidenceDetailText } from '@/views/admin/evidence'
-import { isDegradedWrapup } from '@/views/admin/cockpitWrapup'
-import { loadCaliber, panelScopeNote, statusText as pathStatusText, statusBadge as pathStatusBadge } from '@/views/admin/opsShared'
+import { evidenceDotTone, evidenceLowConfidence, evidenceSignalZh } from '@/views/admin/evidence'
+import { loadCaliber, panelScopeNote, statusText as pathStatusText } from '@/views/admin/opsShared'
 import {
   adminLearningContentApi, adminMemoryReviewApi, adminTeachingSessionsApi,
   adminGoalConversationsApi, adminOpsApi, getUserIncludingDeleted,
 } from '@/api/adminApi'
-import type { SessionProgress, OpsAdvisoryLike } from '@/views/admin/statusText'
 import { askConfirm } from '@/views/admin/useConfirm'
 import { toast } from '@/utils/toast'
 import { copyText } from '@/utils/clipboard'
@@ -40,10 +38,13 @@ import { useIsDark } from '@/composables/useIsDark'
 import type { EmergentCandidate } from '@/components/mk/EmergentCandidatesPanel.vue'
 import {
   ALL_PATHS_SCOPE, LD_GOAL_PREVIEW, LD_SESSION_WINDOW, PATH_CARD_ROW_LIMIT,
-  absTime, formatDuration, goalSummaryOf, milestoneStageText, normalizeLdTab, shortId,
-  type Detail, type EvidenceItem, type LdGoalRow, type LdPathCard, type LdPathOption,
+  absTime, milestoneStageText, normalizeLdTab, shortId,
+  type Detail, type EvidenceItem, type LdGoalRow, type LdPathOption,
   type LdSessionRow, type LdTab,
 } from './learnerDetailShared'
+import {
+  buildPathCardRows, mapGoalRows, mapSessionRows, mergeEvidenceRows,
+} from './learnerDetailMappers'
 
 export function useLearnerDetail() {
   const isDark = useIsDark()
@@ -273,33 +274,12 @@ export function useLearnerDetail() {
     if (id !== scopePathId.value) scopePathId.value = id
   }
   /** 概览「学习路径」卡片组（2026-11-11 P1）：一张卡一条路径，读数全部取自 listPaths，
-   *  不为卡片补发详情请求。pct 优先按子任务口径（与「当前进度」主卡同源），缺任务数时回退里程碑。 */
-  const pathCardRows = computed<LdPathCard[]>(() =>
-    pathOptions.value.map((p) => {
-      const pct = p.totalTasks > 0
-        ? Math.round((p.completedTasks / p.totalTasks) * 100)
-        : p.totalMilestones > 0
-          ? Math.round((p.completedMilestones / p.totalMilestones) * 100)
-          : 0
-      const activityRaw = p.lastActivityAt || p.updatedAt
-      const statusLabel = p.status
-        ? pathStatusText(p.status)
-        : pct >= 100 ? '已完成' : pct > 0 ? '进行中' : '未开始'
-      return {
-        ...p,
-        pct,
-        isCurrent: p.id === learnerCurrentPathId.value
-          || (!learnerCurrentPathId.value && p.id === currentPathId.value),
-        isSelected: p.id === scopePathId.value,
-        statusLabel,
-        statusTone: p.status
-          ? pathStatusBadge(p.status).replace('mk-badge--', '')
-          : pct >= 100 ? 'ok' : pct > 0 ? 'info' : 'muted',
-        activityText: activityRaw ? timeAgo(activityRaw) : '—',
-        activityTitle: activityRaw ? absTime(activityRaw) : '',
-        milestoneText: p.totalMilestones > 0 ? `${p.completedMilestones}/${p.totalMilestones}` : '—',
-        taskText: p.totalTasks > 0 ? `${p.completedTasks}/${p.totalTasks}` : '—',
-      }
+   *  不为卡片补发详情请求；派生字段的纯映射见 learnerDetailMappers.buildPathCardRows。 */
+  const pathCardRows = computed(() =>
+    buildPathCardRows(pathOptions.value, {
+      learnerCurrentPathId: learnerCurrentPathId.value,
+      currentPathId: currentPathId.value,
+      scopePathId: scopePathId.value,
     }),
   )
   const visiblePathCards = computed(() =>
@@ -562,53 +542,7 @@ export function useLearnerDetail() {
       // 竞态守卫与 loadDetail 同款：换人/重载后丢弃旧响应
       if (stale()) return
       const body = res.data?.data ?? res.data ?? {}
-      const rows: LdSessionRow[] = ((body.items as Record<string, unknown>[]) || []).map((s): LdSessionRow => {
-        const progress = (s.progress || null) as SessionProgress | null
-        /* 产物列两条来源（降维口径照抄平台「教学会话」页 mapRow，保证跨页同读法）：
-           wrapup.status/sources → 总结档；advisory.ui/{shouldSuggest,priority} → 有效建议 */
-        const wrapup = (s.wrapup || null) as Record<string, unknown> | null
-        const summary = (wrapup?.summary || null) as Record<string, unknown> | null
-        const rawAdvisory = (s.advisory || null) as Record<string, unknown> | null
-        const advisory = rawAdvisory
-          ? {
-              priority: String(rawAdvisory.priority || ''),
-              recommendation: String(rawAdvisory.recommendation || ''),
-              scope: String(rawAdvisory.scope || ''),
-              reasonCodes: Array.isArray(rawAdvisory.reasonCodes) ? rawAdvisory.reasonCodes.map(String) : [],
-              rationale: String(rawAdvisory.rationale || ''),
-              learnerResponse: (rawAdvisory.learnerResponse as OpsAdvisoryLike['learnerResponse']) || null,
-              ui: (rawAdvisory.ui as OpsAdvisoryLike['ui']) || null,
-            }
-          : null
-        const advisoryRelevant = !!advisory && rawAdvisory?.shouldSuggest !== false && !['none', ''].includes(advisory.priority)
-        const status = String(s.status || '')
-        const msgCount = Number(s.messageCount || 0)
-        const durationMin = Number(s.duration || 0)
-        const terminal = ['completed', 'succeeded', 'failed', 'timeout', 'finalization_failed', 'discarded', 'superseded'].includes(status)
-        return {
-          id: String(s.id),
-          topic: String(s.topic || s.taskId || '未命名课堂'),
-          subText: `${String(s.subject || '—')} · 学习者发言 ${msgCount} 次`,
-          status,
-          mode: String(s.mode || 'tutor'),
-          startAgo: timeAgo(String(s.startTime || '')),
-          startTs: s.startTime ? new Date(String(s.startTime)).getTime() || 0 : 0,
-          startAbs: s.startTime ? absTime(String(s.startTime)) : '',
-          skill: String(s.subject || s.taskType || '—'),
-          stage: progress && progress.totalMilestones ? `里程碑 ${progress.milestoneIndex || 0}/${progress.totalMilestones}` : '—',
-          msIndex: progress && typeof progress.milestoneIndex === 'number' && progress.milestoneIndex > 0 ? progress.milestoneIndex : null,
-          turns: String(msgCount),
-          duration: formatDuration(durationMin),
-          durationMin,
-          msgCount,
-          kpCount: Number(s.knowledgePointCount || 0),
-          progress,
-          wrapupTier: wrapup?.status === 'complete' ? 'complete' : terminal ? 'missing' : 'pending',
-          wrapupDegraded: isDegradedWrapup(wrapup, summary?.practiceAdvice),
-          advisory: advisoryRelevant ? advisory : null,
-          lowPart: (status === 'completed' || status === 'succeeded') && msgCount < 2,
-        }
-      })
+      const rows = mapSessionRows((body.items as Record<string, unknown>[]) || [])
       ldSessionRows.value = rows
       // 换人/重载后旧筛选档可能已不存在（阶段集合随会话窗口变化）→ 回到「全部」
       const viewRows = ldSessView.value === 'active'
@@ -635,20 +569,7 @@ export function useLearnerDetail() {
       const res = await api.list({ userId: id, limit: 12, includeTest })
       if (stale()) return
       const body = res.data?.data ?? res.data ?? {}
-      ldGoalRows.value = ((body.conversations as Record<string, unknown>[]) || [])
-        .map((c) => ({
-          id: String(c.id),
-          summary: goalSummaryOf(c),
-          status: String(c.status || ''),
-          /* 2026-11-10 用户「左侧已经有了已完成，下方就不要再有已生成学习路径了」：
-             状态徽章已经说了结果，副行只在**异常**时补一句。 */
-          subText: c.learningPathId ? '' : '未生成学习路径',
-          createdAgo: timeAgo(String(c.createdAt || '')),
-          createdAbs: absTime(String(c.createdAt || '')),
-          createdTs: new Date(String(c.createdAt || '')).getTime() || 0,
-          learningPathId: String(c.learningPathId || ''),
-        }))
-        .sort((a, b) => b.createdTs - a.createdTs)
+      ldGoalRows.value = mapGoalRows((body.conversations as Record<string, unknown>[]) || [])
     } catch {
       if (!stale()) ldGoalError.value = true
     } finally {
@@ -803,35 +724,8 @@ export function useLearnerDetail() {
         total: Number(progress.totalMilestones || 0),
         pct,
       }
-      const mapEvidence = (e: Record<string, unknown>): EvidenceItem => {
-        const rawEvidence = e as LearnerEvidenceRaw
-        return {
-          title: String(rawEvidence.type || rawEvidence.kind || '学习事件'),
-          detail: evidenceDetailText(rawEvidence.detail || rawEvidence.signal || ''),
-          time: timeAgo(String(rawEvidence.happenedAt || rawEvidence.createdAt || '')),
-          signal: String(rawEvidence.signal || ''),
-          score: Number(rawEvidence.score || 0),
-          concepts: Array.isArray(rawEvidence.conceptKeys) ? rawEvidence.conceptKeys.map(String) : [],
-          sessionId: rawEvidence.sessionId ? String(rawEvidence.sessionId) : undefined,
-          taskId: rawEvidence.taskId ? String(rawEvidence.taskId) : undefined,
-          happenedAt: rawEvidence.happenedAt ? String(rawEvidence.happenedAt) : undefined,
-        }
-      }
       // 教学域 4 类 + 目标/路径域（learner_evidence 表持久化事件）合并为完整时间线，按时间倒序。
-      const seenEvidence = new Set<string>()
-      const merged = [
-        ...evidenceRes.items.map(mapEvidence),
-        ...evidenceRes.domain.map(mapEvidence),
-      ].filter((e) => {
-        const key = [e.title, e.detail, e.signal, e.happenedAt || '', e.sessionId || '', e.taskId || '', e.concepts.join(',')].join('|')
-        if (seenEvidence.has(key)) return false
-        seenEvidence.add(key)
-        return true
-      }).sort((a, b) => {
-        const ta = a.happenedAt ? new Date(a.happenedAt).getTime() : 0
-        const tb = b.happenedAt ? new Date(b.happenedAt).getTime() : 0
-        return tb - ta
-      })
+      const merged = mergeEvidenceRows(evidenceRes.items, evidenceRes.domain)
       liveEvidence.value = merged
       /* 切换路径范围后只剩事件、没有校准记录时，不把「校准记录」空 Tab 留在前台。 */
       if (timelineView.value === 'calibration'

@@ -8,16 +8,14 @@
           <span class="mk-badge mk-badge--sm">{{ tools.length }} 项</span>
         </div>
         <p class="mcp-sec__sub">
-          管理平台级 Streamable HTTP MCP Server 与 HTTP 工具（如主题包资料同步）。
+          管理平台级 MCP Server（Streamable HTTP / SSE / stdio）与 HTTP 工具（如主题包资料同步）。
         </p>
       </div>
       <div class="mcp-sec__actions">
         <button type="button" class="mk-btn mk-btn--sm" :disabled="loading" @click="refresh">
           {{ loading ? '加载中…' : '刷新' }}
         </button>
-        <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" @click="openCreate">
-          新增工具
-        </button>
+        <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" @click="openCreate">新增工具</button>
       </div>
     </div>
 
@@ -36,10 +34,15 @@
             <span v-if="!tool.enabled" class="mk-badge mk-badge--sm mk-badge--warn">已停用</span>
             <span v-if="tool.userAccessible" class="mk-badge mk-badge--sm">用户可调</span>
             <span v-if="tool.hasApiKey" class="mk-badge mk-badge--sm">已配密钥</span>
+            <span v-if="tool.auth?.type === 'oauth'" class="mk-badge mk-badge--sm">OAuth</span>
+            <span v-if="tool.config?.mcpTransport === 'stdio'" class="mk-badge mk-badge--sm">stdio</span>
           </div>
           <div class="mcp-sec__item-meta">
-            <span :title="tool.endpoint">{{ tool.endpoint }}</span>
+            <span :title="tool.endpoint">{{ tool.endpoint || '（无 endpoint）' }}</span>
             <span v-if="tool.description">· {{ tool.description }}</span>
+          </div>
+          <div v-if="tool.userAccessible" class="mcp-sec__item-meta">
+            {{ tool.allowedTools?.length ? '可用工具：' + tool.allowedTools.join('、') : '可用工具：空（fail-closed，不向用户暴露任何工具）' }}
           </div>
           <p
             v-if="probeMap[tool.id]"
@@ -89,98 +92,22 @@
 
     <p v-else class="mcp-sec__empty">尚未配置平台 MCP 工具。</p>
 
-    <Teleport to="body">
-      <div v-if="modalOpen" class="mk-modal" role="dialog" :aria-label="editingId ? '编辑 MCP 工具' : '新增 MCP 工具'">
-        <div class="mk-modal__panel">
-          <div class="mk-modal__head">
-            <h3 class="mk-modal__title">{{ editingId ? `编辑工具 · ${editingId}` : '新增 MCP 工具' }}</h3>
-            <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeModal">×</button>
-          </div>
-          <form class="mk-modal__body mcp-sec__form" @submit.prevent="submitForm">
-            <label class="mcp-sec__field">
-              <span>工具 ID</span>
-              <input
-                v-model="form.id"
-                class="mk-input"
-                type="text"
-                :disabled="Boolean(editingId)"
-                placeholder="例如 docs-mcp"
-                required
-              />
-            </label>
-            <label class="mcp-sec__field">
-              <span>名称</span>
-              <input v-model="form.name" class="mk-input" type="text" placeholder="例如 文档检索" required />
-            </label>
-            <label class="mcp-sec__field">
-              <span>传输协议</span>
-              <select v-model="form.transport" class="mk-input">
-                <option value="mcp">MCP (Streamable HTTP)</option>
-                <option value="http">HTTP POST</option>
-              </select>
-            </label>
-            <label class="mcp-sec__field">
-              <span>Endpoint</span>
-              <input
-                v-model="form.endpoint"
-                class="mk-input"
-                type="url"
-                placeholder="https://example.com/mcp"
-                required
-              />
-            </label>
-            <label class="mcp-sec__field">
-              <span>API Key（留空表示{{ editingId ? '保留原密钥' : '无密钥' }}）</span>
-              <input
-                v-model="form.apiKey"
-                class="mk-input"
-                type="password"
-                autocomplete="new-password"
-                :placeholder="editingId && editingHasKey ? '已配置密钥，留空不修改' : '可选'"
-              />
-            </label>
-            <label class="mcp-sec__field">
-              <span>说明</span>
-              <input v-model="form.description" class="mk-input" type="text" placeholder="可选" />
-            </label>
-            <div class="mcp-sec__checks">
-              <label><input v-model="form.enabled" type="checkbox" /> 启用</label>
-              <label><input v-model="form.userAccessible" type="checkbox" /> 允许用户调用</label>
-            </div>
-            <p v-if="formError" class="mcp-sec__probe is-bad" role="alert">{{ formError }}</p>
-            <div class="mk-modal__foot mcp-sec__foot">
-              <button type="button" class="mk-btn mk-btn--sm" @click="closeModal">取消</button>
-              <button type="submit" class="mk-btn mk-btn--sm mk-btn--primary" :disabled="saving">
-                {{ saving ? '保存中…' : '保存' }}
-              </button>
-            </div>
-          </form>
-        </div>
-      </div>
-    </Teleport>
+    <McpToolEditorModal
+      v-if="modalOpen"
+      :tool="editingTool"
+      :saving="saving"
+      :error="formError"
+      @close="closeModal"
+      @submit="handleSubmit"
+    />
   </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { adminMcpApi } from '../../api/admin/ops'
-
-interface McpToolItem {
-  id: string
-  name: string
-  description?: string
-  type?: string
-  transport?: 'mcp' | 'http'
-  endpoint: string
-  enabled: boolean
-  userAccessible?: boolean
-  hasApiKey?: boolean
-}
-
-interface DiscoveredMcpTool {
-  name: string
-  description?: string
-}
+import type { McpDiscoveredTool, McpToolItem, McpToolTestData, McpToolWritePayload } from '@wenflow/contracts'
+import McpToolEditorModal from './McpToolEditorModal.vue'
 
 const tools = ref<McpToolItem[]>([])
 const loading = ref(false)
@@ -190,22 +117,10 @@ const testingId = ref('')
 const discoveringId = ref('')
 const deletingId = ref('')
 const probeMap = ref<Record<string, { ok: boolean; text: string }>>({})
-const discoveredMap = ref<Record<string, DiscoveredMcpTool[]>>({})
-
+const discoveredMap = ref<Record<string, McpDiscoveredTool[]>>({})
 const modalOpen = ref(false)
-const editingId = ref('')
-const editingHasKey = ref(false)
+const editingTool = ref<McpToolItem | null>(null)
 const formError = ref('')
-const form = reactive({
-  id: '',
-  name: '',
-  transport: 'mcp' as 'mcp' | 'http',
-  endpoint: '',
-  apiKey: '',
-  description: '',
-  enabled: true,
-  userAccessible: false,
-})
 
 function extractError(error: unknown, fallback: string): string {
   const err = error as { response?: { data?: { error?: { message?: string } | string } }; message?: string }
@@ -220,8 +135,7 @@ async function refresh(): Promise<void> {
   loadError.value = ''
   try {
     const res = await adminMcpApi.list()
-    const payload = (res as { data?: { data?: { tools?: McpToolItem[] }; tools?: McpToolItem[] } })?.data
-    const list = payload?.data?.tools ?? payload?.tools ?? []
+    const list = res.data?.data?.tools ?? []
     tools.value = Array.isArray(list) ? list : []
   } catch (error) {
     loadError.value = extractError(error, '读取 MCP 工具列表失败')
@@ -231,32 +145,14 @@ async function refresh(): Promise<void> {
 }
 
 function openCreate(): void {
-  editingId.value = ''
-  editingHasKey.value = false
+  editingTool.value = null
   formError.value = ''
-  form.id = ''
-  form.name = ''
-  form.transport = 'mcp'
-  form.endpoint = ''
-  form.apiKey = ''
-  form.description = ''
-  form.enabled = true
-  form.userAccessible = false
   modalOpen.value = true
 }
 
 function openEdit(tool: McpToolItem): void {
-  editingId.value = tool.id
-  editingHasKey.value = Boolean(tool.hasApiKey)
+  editingTool.value = tool
   formError.value = ''
-  form.id = tool.id
-  form.name = tool.name
-  form.transport = tool.transport === 'mcp' ? 'mcp' : 'http'
-  form.endpoint = tool.endpoint
-  form.apiKey = ''
-  form.description = tool.description || ''
-  form.enabled = tool.enabled !== false
-  form.userAccessible = Boolean(tool.userAccessible)
   modalOpen.value = true
 }
 
@@ -265,23 +161,14 @@ function closeModal(): void {
   formError.value = ''
 }
 
-async function submitForm(): Promise<void> {
+async function handleSubmit(payload: McpToolWritePayload, id: string): Promise<void> {
   saving.value = true
   formError.value = ''
   try {
-    const payload: Record<string, unknown> = {
-      name: form.name.trim(),
-      transport: form.transport,
-      endpoint: form.endpoint.trim(),
-      description: form.description.trim(),
-      enabled: form.enabled,
-      userAccessible: form.userAccessible,
-    }
-    if (form.apiKey.trim()) payload.apiKey = form.apiKey.trim()
-    if (editingId.value) {
-      await adminMcpApi.updateTool(editingId.value, payload)
+    if (editingTool.value) {
+      await adminMcpApi.updateTool(editingTool.value.id, payload)
     } else {
-      await adminMcpApi.createTool({ id: form.id.trim(), ...payload })
+      await adminMcpApi.createTool({ id, ...payload })
     }
     closeModal()
     await refresh()
@@ -293,7 +180,7 @@ async function submitForm(): Promise<void> {
 }
 
 async function removeTool(tool: McpToolItem): Promise<void> {
-  if (!window.confirm(`确认删除工具「${tool.name}（${tool.id}）」？`)) return
+  if (!window.confirm('确认删除工具「' + tool.name + '（' + tool.id + '）」？')) return
   deletingId.value = tool.id
   try {
     await adminMcpApi.removeTool(tool.id)
@@ -312,10 +199,27 @@ async function testTool(id: string): Promise<void> {
   testingId.value = id
   try {
     const res = await adminMcpApi.testTool(id)
-    const data = (res as { data?: { data?: { ok?: boolean; status?: number; message?: string; toolCount?: number } } })?.data?.data
-    const ok = data?.ok !== false
-    const detail = data?.message || (typeof data?.toolCount === 'number' ? `连通正常（发现 ${data.toolCount} 个工具）` : '连通正常')
-    probeMap.value = { ...probeMap.value, [id]: { ok, text: detail } }
+    // 后端失败也返回 HTTP 200：{ success:false, data:{ ok:false, latencyMs, error } }，必须以 data.ok 判定
+    const data: Partial<McpToolTestData> | undefined = res.data?.data
+    if (data?.ok === true) {
+      const meta = [
+        typeof data.latencyMs === 'number' ? '延迟 ' + data.latencyMs + ' ms' : '',
+        typeof data.preview === 'string' ? data.preview.trim() : '',
+      ].filter(Boolean).join(' · ')
+      probeMap.value = {
+        ...probeMap.value,
+        [id]: { ok: true, text: meta ? '连通正常（' + meta + '）' : '连通正常' },
+      }
+    } else {
+      const errorText = typeof data?.error === 'string' && data.error.trim()
+        ? data.error.trim()
+        : '测试失败（未返回错误详情）'
+      const latency = typeof data?.latencyMs === 'number' ? '（耗时 ' + data.latencyMs + ' ms）' : ''
+      probeMap.value = {
+        ...probeMap.value,
+        [id]: { ok: false, text: '连通失败：' + errorText + latency },
+      }
+    }
   } catch (error) {
     probeMap.value = { ...probeMap.value, [id]: { ok: false, text: extractError(error, '测试失败') } }
   } finally {
@@ -327,9 +231,8 @@ async function discoverTools(id: string, force = false): Promise<void> {
   discoveringId.value = id
   try {
     const res = await adminMcpApi.listMcpTools(id, force)
-    const data = (res as { data?: { data?: { tools?: DiscoveredMcpTool[] } } })?.data?.data
-    const list = Array.isArray(data?.tools) ? data.tools : []
-    discoveredMap.value = { ...discoveredMap.value, [id]: list }
+    const list = res.data?.data?.tools
+    discoveredMap.value = { ...discoveredMap.value, [id]: Array.isArray(list) ? list : [] }
   } catch (error) {
     probeMap.value = { ...probeMap.value, [id]: { ok: false, text: extractError(error, '发现工具失败') } }
   } finally {
@@ -361,8 +264,4 @@ onMounted(() => { void refresh() })
 .mcp-sec__discovered { font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
 .mcp-sec__discovered-head { color: var(--mk-text-muted, #6b7280); }
 .mcp-sec__discovered-list { display: flex; gap: 6px; flex-wrap: wrap; }
-.mcp-sec__form { display: flex; flex-direction: column; gap: 10px; }
-.mcp-sec__field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
-.mcp-sec__checks { display: flex; gap: 16px; font-size: 13px; }
-.mcp-sec__foot { display: flex; justify-content: flex-end; gap: 8px; padding-top: 8px; }
 </style>

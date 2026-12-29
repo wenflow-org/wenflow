@@ -65,6 +65,7 @@
 | --- | --- |
 | `CORE_FILES_DIR` | backend/src/services/prompt-lab/core-file-loader.ts<br>backend/src/services/prompt-lab/prompt-paths.ts |
 | `INSTANCE_ID` | backend/src/events/outbox.worker.ts<br>backend/src/services/learning/path-generation-status.ts |
+| `MCP_CONFIG_PATH` | backend/src/core/mcp/McpGateway.ts（未设置时默认 `backend/config/mcp.json`；容器内指向 `/app/data/config/mcp.json`） |
 | `ORCHESTRATION_DIR` | backend/src/services/field-routing/orchestration-file.ts |
 | `PROMPTS_DIR` | backend/src/composers/prompt-files/loader.ts<br>backend/src/services/prompt-lab/prompt-paths.ts |
 | `SAFE_HTTP_DNS_CACHE` | backend/src/utils/safe-http.ts |
@@ -125,7 +126,7 @@
 | `GOAL_CONVERSATION_MAX_PER_HOUR` | backend/src/routes/goal-conversation.ts |
 | `GOAL_TURN_TIMEOUT_MS` | backend/src/routes/goal-conversation.ts |
 | `LOG_RETENTION_DAYS_DEAD_OUTBOX` | backend/src/services/platform/log-retention.service.ts |
-| `MCP_STDIO_ALLOWED_COMMANDS` | backend/src/core/mcp/McpStdioTransport.ts |
+| `MCP_STDIO_ALLOWED_COMMANDS` | backend/src/core/mcp/McpStdioTransport.ts（逗号分隔、精确匹配可执行文件路径；未配置时 stdio MCP fail-closed） |
 | `PATH_AGENT_REQUEST_TIMEOUT_MS` | backend/src/services/agents/agent-request-timeout.service.ts |
 | `PATH_EVAL_BYPASS_GATES`（待复查） | backend/src/skills/path-planning/index.ts |
 | `PROGRESSIVE_STAGE_DESIGN` | backend/src/services/learning/generation/progressive-design.ts |
@@ -192,10 +193,8 @@
 | `VIRTUAL_LAB_FINALIZE_TIMEOUT_MS` | backend/src/modules/virtual-lab/platform-user-adapter.ts |
 | `VIRTUAL_LAB_STEP_TIMEOUT_MS` | backend/src/modules/virtual-lab/platform-user-adapter.ts |
 | `VIRTUAL_LEARNER_PRESETS_FILE` | backend/src/modules/virtual-lab/builtin-learners/loader.ts |
-| `VIRTUAL_LEARNER_PROXY_CONFIRM` | backend/src/modules/virtual-lab/coordinators/simulation.execution.step.ts |
 | `VIRTUAL_LEARNER_RPM_SHARE` | backend/src/services/agents/rpm-limit-config.service.ts |
 | `VIRTUAL_OPERATION_RECEIPT_TTL_MS` | backend/src/modules/virtual-lab/services/operation-receipt.service.ts |
-| `VIRTUAL_PATH_MAX_REPLANS` | backend/src/modules/virtual-lab/coordinators/simulation.path-phase.ts |
 | `VLAB_DAY_ADVANCE_TICK_MS` | backend/src/modules/virtual-lab/services/simulated-day-scheduler.ts |
 | `VLAB_RECLAIM_INTERVAL_MINUTES` | backend/src/modules/virtual-lab/session-reclaim.service.ts |
 | `VLAB_STALE_SESSION_FAST_MINUTES` | backend/src/modules/virtual-lab/session-reclaim.service.ts |

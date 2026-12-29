@@ -32,25 +32,9 @@ import { normalizeGoalActionWording } from './goal-conversation/goalWording';
 
 // 字段读取与三态判定在 components/goal/goalUnderstanding（C 端与管理台共用）；旧测试从此处导入，保留再导出。
 export { normalizeFieldValue, resolveFieldStatus } from '@/components/goal/goalUnderstanding';
-
-export interface LiveMessage {
-  role: 'user' | 'ai';
-  content: string;
-  time: string;
-  failed?: boolean;
-  id?: string;
-  /** P2-14：随消息持久化的快捷补充选项（刷新/恢复后仍可点选） */
-  quickReplies?: Array<{ text: string; icon?: string }>;
-}
-
-export interface LiveField {
-  key: string;
-  label: string;
-  value: string;
-  /** done=用户已确认；default=系统默认/推断（需校准）；todo=还没聊到 */
-  status: 'done' | 'default' | 'todo';
-  fresh?: boolean;
-}
+// 消息 / 字段视图类型拆至 goalLiveTypes.ts；保留再导出，既有 import 不变。
+import type { LiveMessage, LiveField } from './goalLiveTypes';
+export type { LiveMessage, LiveField } from './goalLiveTypes';
 
 /** 会话代次：reset/resetView 自增；在途流式响应落地前校验代次，过期响应整体丢弃，避免把已清空状态写回。 */
 let generation = 0;

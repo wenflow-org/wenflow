@@ -110,10 +110,10 @@ rules:
 - **沙盘说明书**：`prompts/agent-snapshots.md`（`npm --prefix backend run prompts:snapshots` 生成，纳入版本控制，CI 校验漂移）——写 Prompt 的人据此查阅各 Agent 的输入通道与合法沙盘键。
 - **边界**：声明目前是文档化与对账用途，不改变运行时装配（orchestrator 仍按代码装配输入）。
 
-**配置式值流转（现行）**：运行时装配按声明装配——
-- `field_definitions.pathInRawOutput`：字段值在产出方原始输出的物理抽取路径。
-- `assembleGoalHandoff`（field-dispatcher）：按 routings 表 goal-agent 交付行 + pathInRawOutput 从 skill 输出抽取 goal→path 字段；`buildNormalizedInputV1`（path.coordinator）按"handoff 字段优先 + visibleSummary 回退"装配（有 golden 等价验证）。
-- 输入通道：teaching 回合 4 条「配置式」通道（learner.learnerProjection/knowledge.state/controls.teachingControlContext/classroomContext）已登记（teaching-agent 注入行，可按 pathInRawOutput 装配）；另有「编排层整块组装」通道 scenario（承载 taskKcs/cognitiveFrame/materials/taskProfile/pathProgress 等）——由 buildTeachingTurnInput 组装成单个顶层对象注入、无单点抽取路径，故不设 routings 行，在编排文件 `prompts/orchestration/teaching.yaml` 以 fields 行声明，并在 core inputs（`sandbox:teaching.scenario`）+ 沙盘键注册表（`SANDBOX_EXTRA_KEYS`）登记；classroomEventContext / interactionProfile 属同类（不设 routings 行）。path-task-design 的 milestones/previousMilestone/normalizedInput 通道已有等价验证。
+**值流转现状**：运行时值流转由显式字段装配承担；原配置式运行时拼装器（`extractFieldsByPath` / `assembleGoalHandoff` / `assembleStageDesignerChannels` / `assembleTeachingTurnChannels` / `listConfigDrivenStageHandoffs`）已退役，`field-dispatcher` 只保留路由元数据读取与缓存（`getAgentRoutings` / `clearRoutingCache`，供 prompt-composer、agent-contract-view、input-handoff-check 与 goal-conversation.parser 消费）。
+- `field_definitions.pathInRawOutput`：仍声明字段值在产出方原始输出中的物理位置，供字段路由表、字段血缘与自述快照展示；运行时不再按它自动抽取。
+- goal→path：`buildGoalPathRequest` 产出 `visibleSummary` 透传给 Path；`buildNormalizedInputV1`（path.coordinator）按「`goalHandoffFields`（若载荷提供）优先 + visibleSummary 回退」装配。当前生产请求走 visibleSummary 通路。
+- 输入通道：teaching 回合的 scenario（承载 taskKcs/cognitiveFrame/materials/taskProfile/pathProgress 等）由 `buildTeachingTurnInput` 组装成单个顶层对象注入、无单点抽取路径，故不设 routings 行，在编排文件 `prompts/orchestration/teaching.yaml` 以 fields 行声明，并在 core inputs（`sandbox:teaching.scenario`）+ 沙盘键注册表（`SANDBOX_EXTRA_KEYS`）登记；classroomEventContext / interactionProfile 属同类（不设 routings 行）。learner.learnerProjection / knowledge.state / controls.teachingControlContext / classroomContext 保留教学回合输入通道的 routings 登记，由 `buildTeachingTurnInput` 显式组装。
 - 治理：`prompts:check-handoff --strict`（inputs与routings 双向对账）、`detectFieldRoutingDrift`（声明 vs DB 漂移启动 warn）、`validateFieldRoutingSeedSemantics`（handoff 白名单/组合语义 fail-fast）。
 
 ### 2.6 数据面配置（编排文件）
@@ -324,7 +324,7 @@ type SkillResult = {
 
 **字段声明契约校验默认全量启用**（`services/skill-registry/skill-output-validator.ts`，经 callPrompt 在 skill 领域校验后追加）：
 - 规则：按核心文件 fields 声明校验——必填缺失（`missing-required`）/类型不匹配（`type-mismatch`，受控词表）/enum 越界（`enum-out-of-range`）；`?` 可缺省；delta 模式仅验类型（缺席合法）。
-- 排除名单（以 `services/skill-registry/skill-output-validator.ts` 的 `FIELD_VALIDATION_EXCLUDED_SKILLS` 为准）：平台守门 `semantic-freeze-judge`；模拟器家族 `simulation-goal-dialogue` / `simulation-learn-turn` / `simulation-path-evaluate` / `simulation-persona-designer` / `simulation-referee` / `simulation-actor-audit` / `simulation-scenario-designer`（旁路特殊）。
+- 排除名单（以 `services/skill-registry/skill-output-validator.ts` 的 `FIELD_VALIDATION_EXCLUDED_SKILLS` 为准）：平台守门 `semantic-freeze-judge`；模拟器家族 `simulation-goal-dialogue` / `simulation-learn-turn` / `simulation-persona-designer` / `simulation-referee` / `simulation-actor-audit` / `simulation-scenario-designer`（旁路特殊）。
 - fields 声明即运行时校验契约：新增字段须标 `?` 或保证模型必出，否则会驱动重试（编辑分级 §7.1 的"新增字段受限级"同步生效）。
 
 ### 5.6 辅助 Skill（v4-aux-skills）调用约定与失败策略执行语义
@@ -398,7 +398,7 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 
 - conversational：goal-conversation、teaching-turn、simulation-goal-dialogue、simulation-learn-turn
 - generator：path-planning、path-task-design、simulation-persona-designer、simulation-scenario-designer
-- extractor：simulation-actor-audit、simulation-path-evaluate、simulation-referee
+- extractor：simulation-actor-audit、simulation-referee
 - distiller：profile-lesson-enrich、teaching-wrapup、profile-learning-predict（预测校准闭环：`learning_metrics` 预测 vs 实际，`prediction_records` 表）
 - copywriter：profile-adaptive-copy、teaching-peer-reinforcement
 - 规划与资料：path-reviewer、path-kc-mapping（handler-only 的 path-material-* 见下）

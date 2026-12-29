@@ -353,6 +353,7 @@ import {
 } from './live'
 import { adminPlatformSettingsApi, adminApiConfigApi } from '@/api/adminApi'
 import { useApiConfigYaml } from './api-config/useApiConfigYaml'
+import type { Reliability } from './api-config/reliability'
 import { askConfirm } from './useConfirm'
 import { useEscape } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
@@ -643,17 +644,7 @@ const DIRTY_GROUP_LABELS: Record<string, string> = {
 }
 const dirtyGroups = computed(() => [...dirty.value].map((g) => DIRTY_GROUP_LABELS[g] || g))
 
-/* AI 可靠性（live 加载） */
-interface Reliability {
-  maxUpstreamAttempts: number
-  maxTransportRetries: number
-  maxLogicalRetries: number
-  defaultRequestTimeoutMs: number
-  retryBaseDelayMs: number
-  maxRetryAfterMs: number
-  jitterEnabled: boolean
-  platformRpmLimit: number
-}
+/* AI 可靠性（live 加载）；表单态类型见 api-config/reliability.ts */
 const reliability = ref<Reliability | null>(null)
 const configLoadFailed = ref(false)
 

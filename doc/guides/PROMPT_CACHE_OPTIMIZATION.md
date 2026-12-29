@@ -97,7 +97,7 @@ return cacheSessionHeader ? { [cacheSessionHeader]: resolveCacheSessionKey(conte
 | 长上下文单发技能（`path-planning` 等） | **0% ~ 30%** | 取决于公共前缀热度 | 单次调用无轮间累加，主要依赖并发流量复用公共前缀 |
 | 短 prompt 单发技能（`adaptive-guidance-copy` 等） | **0% ~ 15%** | 0% | 无长稳定前缀可缓存，属正常 |
 
-> 成本结构提示：在带前缀缓存折扣的计价通道（如 `deepseek-v4.1-flash`）下，输出 token 是主要成本构成（约占 70%+），而输入缓存命中率是压缩输入成本的主杠杆。
+> 成本结构提示：在带前缀缓存折扣的计价通道下，输出 token 是主要成本构成（约占 70%+），而输入缓存命中率是压缩输入成本的主杠杆。
 
 ### 3.3 输出预算地板（64k）
 

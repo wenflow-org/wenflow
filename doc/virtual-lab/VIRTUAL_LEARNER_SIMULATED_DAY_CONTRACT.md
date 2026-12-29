@@ -112,7 +112,7 @@
   - `profile-state-review` / `teaching-replan-attribution` / `teaching-peer-reinforcement` / `profile-concept-consolidate` / `profile-concept-load`：无直接时间输入（重排召回门由 `deriveReplanSignal` 阈值代码决定）。
 - **虚拟学习者模拟链**：
   - `simulation-learn-turn`：接受可选 `temporalContext`（`prompts/core/simulation-learn-turn.yaml`），并经 `learnerMemory` 间接感知到期复习；受 `epistemicGrounding` 硬约束。
-  - `simulation-goal-dialogue` / `simulation-path-evaluate`：通过 `learnerMemory`（`dueReview` 等）间接感知。
+  - `simulation-goal-dialogue`：通过 `learnerMemory`（`dueReview` 等）间接感知。
   - `simulation-epistemic-grounding`：**保持无时间**（ESS 认知判决硬约束，保证 `sampledCorrectness` 与 persona 掌握度一致）。
   - `simulation-persona-designer` / `scenario-designer` / `simulation-memory-curate`：无时间语义；`simulation-referee` / `actor-auditor` 仅读证据时间戳，不因跨日推进降低角色保真分。
 

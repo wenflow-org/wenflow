@@ -54,16 +54,35 @@ export function useTopicPackImportExport(options: UseTopicPackImportExportOption
             reason: typeof item?.reason === 'string' && item.reason ? item.reason : '未知原因',
           }))
         : []
-      const failed = failedItems.length
-      if (failed) toast.error(`已导入 ${added} 份，${failed} 份未入库，失败原因已列在资料面板`)
+      // 后端 failed 明细有上限；failedCount/failedTruncated 才是全量口径，旧响应缺字段时按明细回退。
+      const failedCount = typeof data.failedCount === 'number' && Number.isFinite(data.failedCount)
+        ? Math.max(0, Math.trunc(data.failedCount))
+        : failedItems.length
+      const failedTruncated = typeof data.failedTruncated === 'number' && Number.isFinite(data.failedTruncated)
+        ? Math.max(0, Math.trunc(data.failedTruncated))
+        : Math.max(0, failedCount - failedItems.length)
+      const checksumMismatch = typeof data.checksumMismatch === 'number' && Number.isFinite(data.checksumMismatch)
+        ? Math.max(0, Math.trunc(data.checksumMismatch))
+        : 0
+      const failureDetail = failedCount > 0
+        ? [
+            failedItems.length > 0 ? '失败原因已列在资料面板' : '',
+            failedTruncated > 0 ? `另有 ${failedTruncated} 条原因未列出` : '',
+            checksumMismatch > 0 ? `其中 ${checksumMismatch} 份校验和不匹配` : '',
+          ].filter(Boolean).join('；')
+        : ''
+      if (failedCount > 0) toast.error(`已导入 ${added} 份，${failedCount} 份未入库${failureDetail ? `（${failureDetail}）` : ''}`)
       else toast.success(`已导入 ${added} 份资料，新方向为草稿状态`)
       await reload(1)
       if (data.packId) {
         await openFromList(String(data.packId))
         // openDetail 开头会清空同步结果：必须等新方向详情就绪后再回填导入失败明细
-        if (failedItems.length) {
+        if (failedCount > 0) {
           syncFailed.value = failedItems
-          syncMessage.value = `已导入 ${added} 份 · 失败 ${failedItems.length}`
+          const summary = [`已导入 ${added} 份`, `失败 ${failedCount}`]
+          if (checksumMismatch > 0) summary.push(`校验和不匹配 ${checksumMismatch} 份`)
+          if (failedTruncated > 0) summary.push(`另有 ${failedTruncated} 条原因未列出`)
+          syncMessage.value = summary.join(' · ')
         }
       }
     } catch (error) {

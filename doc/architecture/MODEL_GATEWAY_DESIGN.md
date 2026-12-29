@@ -141,7 +141,7 @@ export interface ModelDefinition {
 
 **模型引用**
 
-- **裸 id**（`deepseek-v4.1-flash`）：DB 配置默认采用裸 id。**多通道重名合法**（同一模型经平台聚合网关与用户自建供应商各服务一份）：裸 id 取声明在前的启用通道（first-wins），总览发歧义告警。
+- **裸 id**（例如 `deepseek-chat`）：DB 配置默认采用裸 id。**多通道重名合法**（同一模型经平台聚合网关与用户自建供应商各服务一份）：裸 id 取声明在前的启用通道（first-wins），总览发歧义告警。
 - **限定式** `providerId/modelId`：仅当命中已注册供应商 + 目录内模型才按限定式解析，否则整体按字面量处理（聚合网关自带 `/` 的模型 id 不误伤）。请求空间只认裸 id——限定式在路由层还原为上游字面 id。
 - **未命中注册表 = 字面量透传**：未知 id 原样发给上游，等价于「无能力声明」。
 
@@ -151,7 +151,7 @@ export interface ModelDefinition {
 
 网关端点**不提供能力声明**（`GET /v1/models` 只有 `supported_endpoint_types`），因此「这个模型能不能读图」由本注册表声明、由探针把关：
 
-- **声明**：`llm-providers.json` 的模型条目加 `"vision": true`（当前：`deepseek-v4.1-flash`、`agnes-3.0-flash`；实测两者都能读图）。
+- **声明**：`llm-providers.json` 的模型条目加 `"vision": true`（具体哪些模型声明，以实际配置与探针实测为准，不按模型名猜测）。
 - **把关**：`npm run vision:probe [-- --model=<id>] [--stream] [--history-image] [--image=<path>]`
   —— 内置确定性图案（左红最窄 / 中绿最宽 / 右蓝居中）+ 四项判据（颜色、顺序、最宽=绿、最窄=红），
   颜色顺序说反或宽度归属读错都会 FAIL，避免"配了但读不了图"静默上线。

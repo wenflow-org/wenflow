@@ -1,129 +1,22 @@
 /**
- * 会话编排域（从 SessionCockpit.vue 拆出，职责边界）：
- * 阶段操作可用性（disabled / title 文案单源）、会话仿真配置保存、统一动作入口 act()（按阶段路由到各端点）
- * 与动作后的落点跳转。消费工作区实例，保证状态与动作单实例。
+ * 会话编排域（从 SessionCockpit.vue 拆出）：会话仿真配置保存、统一动作入口 act()
+ * （自动运行 / 终止 / 重跑）与动作后的落点跳转。消费工作区实例，保证状态与动作单实例。
  */
-import { computed } from 'vue'
 import { askConfirm } from '@/views/admin/useConfirm'
 import { adminVirtualLearnersApi } from '@/api/adminApi'
 import { toast } from '@/utils/toast'
 import { errMsg } from '@/views/admin/live'
 import { VS_CONTROL_DEFS } from '@/views/admin/vlab-controls'
 import { openSubPage, subPage } from '@/views/admin/store'
-import { stageFlow, type StageKey } from '@/views/admin/cockpitStages'
-import {
-  FRICTION_LABEL, BLACKBOX_CONTROL_BLOCK, TERMINAL_STEP_BLOCK, PATH_NOT_READY_TITLE,
-  type SessionWorkspace
-} from './useSessionWorkspace'
+import { FRICTION_LABEL, type SessionWorkspace } from './useSessionWorkspace'
 
 export function useSessionComposer(ws: SessionWorkspace) {
   const {
-    session, sessionId, busy, isBlackbox, isTerminal, isFailedTerminal, currentStage,
-    goalConverged, hasPath, learningActive, pathStartable, learningBlockedReason,
-    hasRunnablePathTask, wrapupAvailable, wrapupTaskSettled, hasWrapup, hasLearnHistoryOrProgress,
+    sessionId, busy, isBlackbox,
     autopilotRunning, autopilotQueued,
     blackboxTraceCount, refresh, selectStageTab, frictionBudget, frictionSaving,
     simModel, simModelSaving, learnAutoTurnCap, pollingActive, startPolling
   } = ws
-
-  const assistedControlBlockReason = computed(() => {
-    if (!session.value) return '会话仍在加载'
-    if (busy.value) return '操作执行中'
-    if (isBlackbox.value) return BLACKBOX_CONTROL_BLOCK
-    if (isFailedTerminal.value) return '会话已失败或终止，请保留现场记录'
-    if (isTerminal.value) return '会话已完成'
-    return ''
-  })
-  const stepDisabled = computed(() => !session.value || busy.value || isTerminal.value)
-  const stepTitle = computed(() => {
-    if (!session.value) return '会话仍在加载'
-    if (busy.value) return '操作执行中'
-    if (isTerminal.value) return TERMINAL_STEP_BLOCK
-    return isBlackbox.value ? '执行一条黑盒实验轨迹' : '推进一步：当前阶段前进一轮（目标阶段对话一轮，教学阶段课堂对话一轮），结果即时可见'
-  })
-  const autoDisabled = computed(() => !session.value || busy.value || isTerminal.value || isBlackbox.value)
-  const autoTitle = computed(() => {
-    if (!session.value) return '会话仍在加载'
-    if (busy.value) return '操作执行中'
-    if (isBlackbox.value) return '黑盒模式仅支持单步推进'
-    if (isTerminal.value) return TERMINAL_STEP_BLOCK
-    return '自动推进当前阶段，直到完成或到达回合上限（目标阶段推进完自动转入路径，教学阶段跑完当前课）'
-  })
-
-  /* 分页内的阶段操作：除通用禁用外，还要求后端 currentStage 匹配，防止在错误阶段误推 */
-  function stageMismatchTitle(stage: StageKey, action: string) {
-    return currentStage.value !== stage
-      ? `当前阶段是「${ws.stageLabel(currentStage.value)}」，请先进入对应分页再${action}`
-      : ''
-  }
-  const goalStepDisabled = computed(() => stepDisabled.value || currentStage.value !== 'goal')
-  const goalStepTitle = computed(() => stageMismatchTitle('goal', '推进目标') || stepTitle.value)
-  const goalAutoDisabled = computed(() => autoDisabled.value || currentStage.value !== 'goal')
-  const goalAutoTitle = computed(() => stageMismatchTitle('goal', '自动推进目标') || autoTitle.value)
-  const learnStepDisabled = computed(() => stepDisabled.value || currentStage.value !== 'learning')
-  const learnStepTitle = computed(() => stageMismatchTitle('learning', '推进教学') || stepTitle.value)
-  const learnAutoDisabled = computed(() => autoDisabled.value || currentStage.value !== 'learning')
-  const learnAutoTitle = computed(() => stageMismatchTitle('learning', '自动推进对话直至本课完成') || autoTitle.value)
-  const advancePathDisabled = computed(() =>
-    !!assistedControlBlockReason.value || !goalConverged.value || hasPath.value
-  )
-  const advancePathTitle = computed(() => {
-    if (assistedControlBlockReason.value) return assistedControlBlockReason.value
-    if (!goalConverged.value) return '目标对话尚未确认，不能生成路径'
-    if (hasPath.value) return '已有路径，不能重复生成'
-    return '根据已确认的目标生成路径'
-  })
-  const startLearningDisabled = computed(() =>
-    !!assistedControlBlockReason.value || !pathStartable.value || learningActive.value
-  )
-  const startLearningTitle = computed(() => {
-    if (assistedControlBlockReason.value) return assistedControlBlockReason.value
-    if (learningActive.value) return '教学已在进行中'
-    if (!pathStartable.value) return learningBlockedReason.value || PATH_NOT_READY_TITLE
-    return '启动教学：从第一个可运行课程开始（评审不是前置条件，可直接启动）'
-  })
-  const wrapupDisabled = computed(() => {
-    if (!session.value || busy.value || isBlackbox.value || isFailedTerminal.value) return true
-    return !wrapupAvailable.value
-  })
-  const wrapupTitle = computed(() => {
-    if (!session.value) return '会话仍在加载'
-    if (busy.value) return '操作执行中'
-    if (isBlackbox.value) return BLACKBOX_CONTROL_BLOCK
-    if (isFailedTerminal.value) return '会话已失败或终止，不能生成学习总结'
-    if (hasWrapup.value) return '学习总结已生成'
-    if (!wrapupAvailable.value && !wrapupTaskSettled.value && learningActive.value) return '课堂总结在当前课程完成后才会生成'
-    if (!wrapupAvailable.value) return '请先启动教学并产生消息或学习进度'
-    return '根据当前教学记录生成总结'
-  })
-  const resetPathDisabled = computed(() =>
-    !!assistedControlBlockReason.value || !hasPath.value || hasLearnHistoryOrProgress.value
-  )
-  const resetPathTitle = computed(() => {
-    if (hasLearnHistoryOrProgress.value) return '已有教学历史或进度，为保留历史不能重建路径'
-    if (assistedControlBlockReason.value) return assistedControlBlockReason.value
-    if (!hasPath.value) return '尚无路径可重建'
-    return '删除当前路径并重新生成'
-  })
-  const resetLearningBlockReason = computed(() => {
-    if (!session.value) return '会话仍在加载'
-    if (busy.value) return '操作执行中'
-    if (isBlackbox.value) return BLACKBOX_CONTROL_BLOCK
-    if (isTerminal.value && !isFailedTerminal.value) return '会话已结束，不能重启教学'
-    return ''
-  })
-  const canRestartFromFailedLearn = computed(() => isFailedTerminal.value && hasRunnablePathTask.value)
-  const resetLearningDisabled = computed(() =>
-    !!resetLearningBlockReason.value
-    || !(pathStartable.value || canRestartFromFailedLearn.value)
-    || !hasRunnablePathTask.value
-  )
-  const resetLearningTitle = computed(() => {
-    if (resetLearningBlockReason.value) return resetLearningBlockReason.value
-    if (!pathStartable.value && !canRestartFromFailedLearn.value) return learningBlockedReason.value || PATH_NOT_READY_TITLE
-    if (!hasRunnablePathTask.value) return '路径中没有可重启的学习任务'
-    return isFailedTerminal.value ? '从当前可运行任务恢复失败的教学' : '从可运行的任务重新启动教学，无需等待评审'
-  })
 
   function clampLearnAutoTurnCap(): number {
     const n = Math.round(Number(learnAutoTurnCap.value))
@@ -165,7 +58,7 @@ export function useSessionComposer(ws: SessionWorkspace) {
     }
   }
 
-  /* 控制动作：按阶段路由（learning 走 learning-step / auto-learning） */
+  /* 控制动作：自动运行 / 终止 / 重跑等活跃动作统一入口 */
   async function act(kind: string) {
     if (busy.value) return
     busy.value = true
@@ -189,21 +82,11 @@ export function useSessionComposer(ws: SessionWorkspace) {
         })
         if (!ok) return
       }
-      /* 重开学习/结束学习：确认文案统一来自 vlab-controls（retry/stop），防语义漂移 */
-      if (kind === 'resetLearn' || kind === 'stop') {
-        const c = VS_CONTROL_DEFS[kind === 'resetLearn' ? 'retry' : 'stop']
+      /* 终止会话：确认文案统一来自 vlab-controls（stop），防语义漂移 */
+      if (kind === 'stop') {
+        const c = VS_CONTROL_DEFS.stop
         if (!c.confirm) return
         const ok = await askConfirm({ title: c.confirm.title, message: c.confirm.message, confirmText: c.confirm.confirmText })
-        if (!ok) return
-      }
-      /* 重建路径：会替换现有 Path 方案（覆盖型操作），必须确认 */
-      if (kind === 'resetPath') {
-        const ok = await askConfirm({
-          title: '重建学习路径',
-          message: '将删除当前路径方案并重新生成（目标上下文保留）。\n已有教学历史或进度时会拒绝执行。',
-          confirmText: '重建路径',
-          danger: false
-        })
         if (!ok) return
       }
       /* D9（2026-10-22 拍板 A）：自动运行会一直跑到路径完成或触发成本护栏，
@@ -236,15 +119,6 @@ export function useSessionComposer(ws: SessionWorkspace) {
           break
         case 'stop':
           await adminVirtualLearnersApi.terminateVirtualSessions({ sessionIds: [id], dryRun: false })
-          break
-        case 'step':
-        case 'auto':
-        case 'advancePath':
-        case 'startLearning':
-        case 'wrapup':
-        case 'resetPath':
-        case 'resetLearn':
-          toast.info('辅助模式手动步骤已退役，请使用自动运行控制')
           break
         case 'abandon':
           /* 2026-12-12 走查：自动运行单步 2–5 分钟，终止请求会排在当前步之后；
@@ -282,24 +156,8 @@ export function useSessionComposer(ws: SessionWorkspace) {
       // 再统一弹「指令已执行」会一次点击两条（rerun 走 early return 不经过这里）
       if (kind !== 'autopilotStart' && kind !== 'autopilotStop') toast.success('指令已执行')
       await refresh()
-      // 操作闭环：成功后跳到结果所在分页；推进类操作跟随新的当前阶段
-      if (!isBlackbox.value) {
-        const tabAfterAction: Record<string, StageKey> = {
-          advancePath: 'path',
-          resetPath: 'path',
-          startLearning: 'learning',
-          resetLearn: 'learning',
-          stop: 'learning',
-          wrapup: 'wrapup'
-        }
-        const target = tabAfterAction[kind]
-        if (target) {
-          selectStageTab(target)
-        } else if (['step', 'auto'].includes(kind)) {
-          const next = currentStage.value
-          if ((stageFlow as readonly string[]).includes(next)) selectStageTab(next as StageKey)
-        }
-      }
+      // 操作闭环：终止会话成功后跳到学习分页（其余活跃动作不跳转）
+      if (!isBlackbox.value && kind === 'stop') selectStageTab('learning')
     } catch (e) {
       const message = `执行失败：${errMsg(e)}`
       await refresh()
@@ -310,12 +168,6 @@ export function useSessionComposer(ws: SessionWorkspace) {
   }
 
   return {
-    assistedControlBlockReason, stepDisabled, stepTitle, autoDisabled, autoTitle,
-    goalStepDisabled, goalStepTitle, goalAutoDisabled, goalAutoTitle,
-    learnStepDisabled, learnStepTitle, learnAutoDisabled, learnAutoTitle,
-    advancePathDisabled, advancePathTitle,
-    startLearningDisabled, startLearningTitle, wrapupDisabled, wrapupTitle,
-    resetPathDisabled, resetPathTitle, resetLearningDisabled, resetLearningTitle,
     clampLearnAutoTurnCap, saveFriction, saveModel, act
   }
 }

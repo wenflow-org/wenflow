@@ -65,7 +65,7 @@ Taking *"I want to understand why users make choices that look irrational, start
 
 - **Personal library (`/library`)**: upload lecture notes or books for chunking and vector indexing (Embedding + Rerank); relevant passages are retrieved and cited automatically during matching stages.
 - **Platform directions & topic packs (admin operations)**: define a default platform direction or open topic packs with scope/boundary declarations, curated material pools, and dedicated entry links, verified with one-click virtual-learner dry runs before launch; learners are bound seamlessly on the server without extra UI chrome.
-- **Multi-model gateway & external integrations**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, a single platform default plus user BYOK (Bring Your Own Key), structured outputs, and thinking-mode control; external integrations include web search and web fetch (System settings → Models & integrations).
+- **Multi-model gateway & external integrations**: unified OpenAI-compatible gateway supporting Chat, Embedding, and Rerank slots, a single platform-level default model (configured in the admin console), structured outputs, and thinking-mode control; external integrations include web search and web fetch (System settings → Models & integrations).
 - **Admin & virtual lab console (`/admin`)**: a dedicated observability and operations console backed 100% by live APIs—covering platform overview, token cost analytics, execution traces, field flow & lineage, Prompt / Skill version A/B experiments, ops tools (background-job requeue/cancel and finalization retry), and the **Virtual Learner Lab** (60 source learner cards, 56 loadable, cross-day simulation, and an independent LLM judge).
 
 <details>
@@ -79,7 +79,7 @@ Taking *"I want to understand why users make choices that look irrational, start
 
 ## Quick start
 
-All you need is an OpenAI-compatible API key. The default configuration targets [DeepSeek](https://platform.deepseek.com/); administrators can switch providers in `/admin`, and learners can supply their own key (BYOK) in personal settings.
+All you need is an OpenAI-compatible API key. The default configuration targets [DeepSeek](https://platform.deepseek.com/) (default model `deepseek-chat`); administrators can switch providers and set the default model in `/admin`.
 
 ### Docker (Linux / macOS)
 
@@ -90,6 +90,8 @@ cd wenflow
 ```
 
 On first run, `./docker-start.sh` auto-generates security keys, lets you set or auto-generate the initial admin password, and **allows starting without an AI API key**. Once up, sign in at [http://localhost/admin](http://localhost/admin) and follow the in-app setup guide to connect your LLM endpoint and model.
+
+Model provider and MCP configuration persist in the data volume at `/app/data/config` (seeded from `/app/config` on first start without overwriting existing files), so container rebuilds keep them; see [DEPLOYMENT.md](DEPLOYMENT.md).
 
 ### Local development (Windows / Linux / macOS)
 

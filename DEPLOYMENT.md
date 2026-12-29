@@ -115,6 +115,8 @@ Compose 默认发布到 `127.0.0.1`，适合本机试用。远程访问请在宿
 
 Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app/data/prompts`。后续容器重建会保留管理台已发布的文件，镜像附带的新文件会补入，新版本的已有文件需要通过提示词发布流程合入。
 
+Compose 的 `migrate` 服务在全新数据卷上会把镜像内 `/app/config` 下的 `llm-providers.json`、`mcp.json` 种子化到 `/app/data/config`（已有文件不覆盖，管理台后续修改在容器重建后保留）；`backend` 服务通过 `LLM_PROVIDERS_CONFIG=/app/data/config/llm-providers.json` 与 `MCP_CONFIG_PATH=/app/data/config/mcp.json` 读取这两份可写配置。因此模型供应商/默认模型与平台 MCP 配置的持久化位置是数据卷的 `/app/data/config`，不是镜像内只读的 `/app/config`。
+
 路径质量评审在后台独立泳道运行，不影响正常路径交付（事件类型与消费者见 `backend/src/bootstrap/schedulers.ts`）。原隔离实验开关已退役，当前没有单独的比较/返工开关。
 
 ### 局域网调试（Windows）
@@ -157,6 +159,8 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 | 决策模型（decision-gate） | `DECISION_PROVIDER`（默认 `startlux`；也支持 `custom`）+ `STARTLUX_DECISION_API_KEY`（或 `DECISION_CUSTOM_*`） | 资料质量闸门的判定 | 闸门自动按放行处理，不阻塞路径生成 |
 | 联网搜索 / 抓取 | `SEARCH_*` / `FETCH_*`（TinyFish 免费） | 目标资料采集（找 URL + 取正文） | 资料采集外挂不可用，其余流程正常 |
 | 生图 | `TEACHING_VISUAL_ENABLED=1` + `IMAGE_PROVIDER/URL/KEY/MODEL` | 课堂配图（默认关闭；仅显式开启的视觉实验通道；无管理界面，产品面已下线） | 不配置或未开启则不可用 |
+
+> MCP stdio 传输默认 fail-closed：只有 `MCP_STDIO_ALLOWED_COMMANDS`（逗号分隔、精确匹配可执行文件路径；Windows 下不区分大小写）白名单内的命令才允许启动子进程，未配置时任何 stdio MCP server 都会被拒绝。需要本地 stdio MCP 时在 `backend/.env` 显式配置，例如 `MCP_STDIO_ALLOWED_COMMANDS=/usr/local/bin/mcp-server`；HTTP/SSE 传输不受该白名单限制。
 
 **第 3 档：访问拓扑（本机玩可全部默认；远程/反代必改）**
 
@@ -422,6 +426,7 @@ Copy-Item frontend/.env.example frontend/.env
 |--------|------|--------|
 | `VITE_API_BASE_URL` | API 地址 | `/api` |
 | `VITE_APP_TITLE` | 应用标题 | `问流 WenFlow` |
+| `VITE_DEMO_NOTICE` | 认证页页脚是否显示演示环境数据清理提示（仅 `true` 开启） | 未设置（关闭） |
 
 ---
 
@@ -491,7 +496,7 @@ npm run prompts:sync-core
 
 ### 1.2) 应用读写的库与迁移的库不是同一个（换 worktree / 移动目录后）
 
-现象：同一台机切换或移动 worktree / 目录后，应用实际读写的是**另一棵树**的库（例如 `D:\test\wenflow-develop\backend\prisma\dev.db`），而 `prisma migrate deploy` 迁移的却是当前工作区的库，导致迁移与运行数据分离。
+现象：同一台机切换或移动 worktree / 目录后，应用实际读写的是**另一棵树**的库（例如旧工作树下的 `backend/prisma/dev.db`），而 `prisma migrate deploy` 迁移的却是当前工作区的库，导致迁移与运行数据分离。
 
 原因：Prisma 生成客户端时把相对路径写进 `node_modules/.prisma/client/index.js`（`alternativePaths`，按运行时 cwd 解析），换目录后可能仍指向旧树。
 

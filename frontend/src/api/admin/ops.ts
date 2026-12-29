@@ -3,9 +3,20 @@
 import { AI_REQUEST_TIMEOUT } from '@/utils/api';
 import { adminAxios } from './client';
 // 共享 DTO 单源在 @wenflow/contracts；本模块只保留请求封装，类型同名重导出保持调用方 import 不变。
-import type { TokenCostScope, NotificationItem, ContentReviewItem } from '@wenflow/contracts';
+import type {
+  TokenCostScope, NotificationItem, ContentReviewItem,
+  McpToolCreateRequest, McpToolUpdateRequest, McpToolListResponse,
+  McpToolMutationResponse, McpToolTestResponse, McpDiscoveredToolsResponse,
+} from '@wenflow/contracts';
 
-export type { TokenCostScope, NotificationItem, ContentReviewItem } from '@wenflow/contracts';
+export type {
+  TokenCostScope, NotificationItem, ContentReviewItem,
+  McpToolTransport, McpWireTransport, McpAuthType,
+  McpToolRuntimeConfig, McpToolRuntimeConfigInput, McpToolAuthConfig, McpToolAuthInput,
+  McpToolWritePayload, McpToolItem, McpToolCreateRequest, McpToolUpdateRequest,
+  McpToolTestData, McpToolTestResponse, McpDiscoveredTool, McpDiscoveredToolsResponse,
+  McpToolListData, McpToolListResponse, McpToolMutationResponse,
+} from '@wenflow/contracts';
 
 /* token-cost 四个端点是全表聚合慢查询（冷载实测 7 天窗 ~11.6s、90 天窗 ~21.7s；
    负载下可超默认 30s 被 axios abort——走查 F8-3 的 net::ERR_ABORTED @30007ms）。
@@ -107,23 +118,23 @@ export const adminAnnouncementsApi = {
  */
 export const adminMcpApi = {
   list: async () => {
-    return adminAxios.get('/admin/mcp');
+    return adminAxios.get<McpToolListResponse>('/admin/mcp');
   },
-  createTool: async (data: Record<string, unknown>) => {
-    return adminAxios.post('/admin/mcp/tools', data);
+  createTool: async (data: McpToolCreateRequest) => {
+    return adminAxios.post<McpToolMutationResponse>('/admin/mcp/tools', data);
   },
-  updateTool: async (id: string, data: Record<string, unknown>) => {
-    return adminAxios.put(`/admin/mcp/tools/${encodeURIComponent(id)}`, data);
+  updateTool: async (id: string, data: McpToolUpdateRequest) => {
+    return adminAxios.put<McpToolMutationResponse>(`/admin/mcp/tools/${encodeURIComponent(id)}`, data);
   },
   removeTool: async (id: string) => {
     return adminAxios.delete(`/admin/mcp/tools/${encodeURIComponent(id)}`);
   },
   testTool: async (id: string) => {
-    return adminAxios.post(`/admin/mcp/tools/${encodeURIComponent(id)}/test`);
+    return adminAxios.post<McpToolTestResponse>(`/admin/mcp/tools/${encodeURIComponent(id)}/test`);
   },
   /** 列出真 MCP server 发现到的工具（transport='mcp'）；refresh=true 强制重取 */
   listMcpTools: async (id: string, refresh = false) => {
-    return adminAxios.get(`/admin/mcp/tools/${encodeURIComponent(id)}/mcp-tools`, {
+    return adminAxios.get<McpDiscoveredToolsResponse>(`/admin/mcp/tools/${encodeURIComponent(id)}/mcp-tools`, {
       params: refresh ? { refresh: 1 } : undefined
     });
   }

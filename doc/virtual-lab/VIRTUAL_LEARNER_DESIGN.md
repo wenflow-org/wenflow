@@ -17,11 +17,10 @@
 ├─ 故事池 storyPool[]  N 个故事（情境 → 当次学习需求）
 └─ 记忆 learner-memory  已掌握 / 到期复习 / 易混淆 / 最近完成事项（跨会话累积、写入画像）
 
-              ┌── assisted 链：选故事 → Goal（模拟器扮演学习者）→ Path → Learn
-运行方式 ──────┴── blackbox-api 链：黑盒实验（step / observe / evaluate / checkpoint）
+运行方式 ────── blackbox-api 单轨：黑盒实验（选故事 → Goal → Path → Learn；step / observe / evaluate / checkpoint）
 ```
 
-- 模式开关：`backend/src/modules/virtual-lab/session-mode.ts` → `'assisted' | 'blackbox-api'`（互斥，混用会抛 `VirtualSessionModeError`）。
+- 模式判定：`backend/src/modules/virtual-lab/session-mode.ts` 仍识别 `'assisted' | 'blackbox-api'`；新建会话统一为 `blackbox-api`（`session-factory.ts` 单轨），无 `experiment.mode` 的历史辅助模式会话仅支持只读回看，混用/非黑盒操作会抛 `VirtualSessionModeError`。
 - 关键点：系统由 LLM **扮演**学习者，与真实的 Goal / Path / 教学 agent 对话（§6）。
 
 ---
@@ -109,19 +108,19 @@
 | `simulation-goal-dialogue` | **Goal 阶段扮演学习者**（按 goal 轮次循环） |
 | `simulation-learn-turn` | 教学阶段扮演学习者（按教学回合循环） |
 | `simulation-memory-curate` | 课后记忆整理 |
-| `simulation-referee` / `actor-auditor` | 独立评估面，通过 `POST /api/admin/session-audits/sessions/:id/evaluations`（`routes/admin/session-audits.ts`）调用 |
+| `simulation-referee` / `simulation-actor-audit` | 独立评估面，通过 `POST /api/admin/session-audits/sessions/:id/evaluations`（`routes/admin/session-audits.ts`）调用 |
 | `simulation-epistemic-grounding` | 黑盒链的认知接地（仿真核内） |
-| `simulation-path-evaluate` | assisted 链调试用路径评估 |
 
-Goal 模拟器每轮的输入（`simulation.coordinator.ts`）：
+Goal 模拟器每轮的输入（`blackbox-runner.autostep.ts` 的 goal 分支；首轮开场诉求直接取自 `story-demand`，不调用模拟器）：
 
 ```
-learner: {profile, learningGoal, knownConcepts, struggleConcepts, personalityTraits}
+learner: actorProfile（人设与学习目标）
 story:   storyContext（故事全文）
-visibleContext: 最近对话（只含学习者可见内容）
-currentPhase: 'opening' | 'understanding' | 'proposal_evaluation'
-previousLearnerState / goalState / frictionBudget
+visibleContext: { history, lastGoalAgentMessage }（只含学习者可见内容）
+currentPhase: 'understanding' | 'proposal_evaluation'
+previousLearnerState: stageResults.blackbox.learnerPrivateState.goal
 learnerMemory: ← 长期记忆注入（见 §7）
+frictionBudget
 ```
 
 **摩擦预算 `frictionBudget`**（`virtual-learner-shared/schemas.ts`）：`none | low | normal | high | stress_test`，**默认 `normal`**（`triggerProbability = 0.30`，`none = 0`、`low = 0.15`）。它决定模拟器抗拒、追问、偏题、情绪波动的触发强度。会话级配置存于 `stageResults.simulationConfig.frictionBudget`；TIR 反馈（角色审计分低）可上调一档。
@@ -135,7 +134,7 @@ learnerMemory: ← 长期记忆注入（见 §7）
 - **写**：课后把知识看板回写画像（`mastered → knownConcepts`；`review/learning → struggleConcepts`）；任务结算登记已完成事项（`recentCompleted`）。
 - **读**：`buildLearnerMemorySnapshot(userId)` → `{mastered, dueReview（memory_traces 到期点）, recentCompleted, …}`。
 - **注入点**：
-  1. **Goal 模拟器**：`simulation.coordinator.ts`（目标澄清时学习者可提及过往学习经历）；
+  1. **Goal 模拟器**：`blackbox-runner.autostep.ts`（经 `buildLearnerMemoryForSimulator`；目标澄清时学习者可提及过往学习经历）；
   2. 教学阶段模拟器：`learnerMemoryForSimulator`；
   3. 故事生成：`buildLearnerMemoryStoryHints`（新故事可延续过往经历）。
 - **评测影响**：重复运行同一虚拟学习者会产生跨会话记忆累积，做“改动前后”对照实验时须配对或使用新建学习者隔离。
@@ -159,7 +158,7 @@ learnerMemory: ← 长期记忆注入（见 §7）
 |---|---|
 | 管理台「虚拟学习者」 | 批量/单例调度、运行监控与卡死回收（底层模块 `backend/src/modules/virtual-lab/`）；不再有脱离平台的 CLI 跑批脚本 |
 | `npm run vl:e2e` | 单人端到端烟测（`backend/src/scripts/simulate-learner-e2e.ts`：可丢弃学习者、等就绪、断点续跑、自动清理） |
-| `POST /:id/start-session` + `POST /sessions/:id/run-full` | 单例运行（`maxRounds` / `maxMilestones` / `autoAdvanceToPath`） |
+| `POST /:id/start-session` | 单例运行：建会话后默认启动 autopilot（`autopilot: 'final'`）；传 `'off'` 时只建会话，由驾驶舱手动推进 |
 | 黑盒接口 | `start-blackbox-session` / `blackbox-step` / `blackbox-observe` / `blackbox-rerun`（评估独立走 `POST /api/admin/session-audits/sessions/:id/evaluations`） |
 | 结果落盘 | 会话、教学与执行日志等数据库表；旧 `backend/vlab-runs/preset-run-<ts>.json` 随 `vl-preset-run.mjs` 退役，不再产生 |
 
@@ -169,18 +168,18 @@ learnerMemory: ← 长期记忆注入（见 §7）
 
 ## 10. 与「体量链路」的接口
 
-虚拟学习者的人设字段会影响路径规划提示中的体量收紧：
+路径规划提示支持按负荷画像收紧体量，但该收紧只在调用方显式传入 `learnerLoadProfile` 时生效：
 
 ```
-persona.availableTime / cognitiveLoadTolerance
-   └─ simulation.path-phase.ts 组装 learnerLoadProfile
-        └─ derivePlanningHints（path-planning-hints.ts）
+collectedData.learnerLoadProfile（Goal 会话）
+   └─ buildGoalPathRequest → GoalPathRequest.learnerLoadProfile（learner-load-profile.ts 读取/归一）
+        └─ buildNormalizedInputV1（path.coordinator）→ derivePlanningHints（path-planning-hints.ts）
              └─ 命中"紧/低" ⇒ milestoneRange 与每阶段任务数各降一档（下界由 tightBudgetConfig.rangeReductionFloors 控制）
                   └─ 出口收束：里程碑区间保持非单点
 ```
 
+- **当前接线范围**：真实用户链路不写 `collectedData.learnerLoadProfile`；blackbox-api 虚拟链路经 `platform-user-adapter.startGoal` 只传开场文本（`input.text`），当前未写入该字段，因此跑批不会默认触发负荷收紧。人设中的 `availableTime` / `cognitiveLoadTolerance` 仍随 profile 进入 Goal/Learn 模拟器输入。
 - **紧预算收紧口径**：命中紧预算分支时将里程碑数与每阶段任务数下调一档，下界由 `tightBudgetConfig.rangeReductionFloors`（`[1,2] / [1,1] / [1,2]`）决定；目标层 `keyStages` 下限为 1，`ONE_SITTING_BOUNDS`（`[1,2]/[1,2]`）支持「单点概念 → 1 阶段 1–2 节」的合法产出。
-- **作用范围**：真实用户链路不构造 `learnerLoadProfile`，该收紧机制仅作用于虚拟学习者语料。
 - **模型输入隔离**：`pathAgentInput.metadata.normalizedInput` 中的 `learnerLoadProfile.availableTime` 仅用于落库审计；进入 LLM 的是 `buildPromptFriendlyNormalizedInput()` 的白名单投影（`backend/src/skills/path-planning/index.ts`），不含 `learnerLoadProfile`。提示词中的「可用时间」来自 Goal 产出的 `timePerDay`。
 
 ---
@@ -191,7 +190,7 @@ persona.availableTime / cognitiveLoadTolerance
 
 | # | 偏置 / 局限 | 说明 |
 |---|---|---|
-| 1 | **负荷收紧仅作用于虚拟学习者** | 真实用户不带 `learnerLoadProfile`；若自定义评测语料中 `availableTime=minimal` 占比过高，会系统性压低路径体量均值 |
+| 1 | **负荷收紧依赖显式 `learnerLoadProfile`** | 真实用户不传该字段；当前 blackbox-api 虚拟链路也未写入（见 §10），默认不触发。若后续恢复接线，自定义语料中 `availableTime=minimal` 占比过高会系统性压低路径体量均值 |
 | 2 | **内置预设负荷轴分布** | `virtual-learners/presets.yaml`（v2 语料，含 `moderate` / `minimal` / `abundant` 分布）已做均衡配置，自定义 LLM 生成人设仍可能偏向 `minimal` |
 | 3 | **同一学习者重复跑不独立** | 记忆会跨会话注入 Goal/教学模拟器（§7），改动前后对照需配对或新建隔离账号 |
 | 4 | **`cognitiveLoadTolerance` 自由文本正则推断** | 散文描述靠正则匹配存在漏判与误判风险 |
@@ -244,7 +243,7 @@ persona.availableTime / cognitiveLoadTolerance
 | 关注点 | 文件 |
 |---|---|
 | 人设/故事/会话 CRUD、生成、跑批入口 | `backend/src/modules/virtual-lab/routes/virtual-learners.ts` |
-| 模拟编排（Goal/Learn 扮演、记忆注入） | `backend/src/modules/virtual-lab/coordinators/simulation.{coordinator,execution,goal.steps,learn.steps,helpers}.ts` |
+| 模拟编排（Goal/Learn 扮演、记忆注入、黑盒推进） | `backend/src/modules/virtual-lab/blackbox-runner.ts` + `blackbox-runner.{autostep,commands,completion,memory,snapshot,audit,errors}.ts`；平台接口适配 `platform-user-adapter.ts`；步序拓扑 `backend/src/core/simulation.definition.ts` |
 | 记忆三链统一 | `backend/src/modules/virtual-lab/learner-memory.ts` |
 | 摩擦预算/隐性状态 | `backend/src/skills/virtual-learner-shared/schemas.ts` |
 | 故事→诉求传递 | `backend/src/modules/virtual-lab/story-demand.ts`（另见 `doc/virtual-lab/VIRTUAL_LEARNER_CHAIN.md`） |

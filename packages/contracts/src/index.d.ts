@@ -10,3 +10,4 @@ export * from './admin-security.types';
 export * from './ai-teaching.types';
 export * from './admin-skills.types';
 export * from './admin-platform.types';
+export * from './mcp.types';

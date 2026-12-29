@@ -89,7 +89,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | **path-agent** | path | Goal 交付 → 确定性定帧 → 认知结构 + 阶段骨架 + 阶段任务 | 路径生成是"定帧 + 规划 + 细化 + 评审 + KC 映射"**多 Skill 流水线**，需要一个协调器持有 `normalizedInput` 与字段路由；单个 Skill 无法承担跨步骤编排 | 不授课、不直接改写路径（重排是确认制）、不做学习者状态聚合 | 第 2 站（承接 Goal，产出 Teaching 输入） |
 | **teaching-agent** | teaching | 构建课堂上下文 → 开场 → 回合循环 → 伴学/检查点 → 课后产出与重排建议 | 教学是**长生命周期状态机**（开课/回合/结算），需要持有会话状态、按条件挂接 opening/peer/checkpoint/wrapup 多个 Skill；这些能力彼此独立，不应合并成一个巨型 Skill | 不做路径规划、不做跨课画像聚合（只 `accumulate` handoff 给 profile）、不擅自升/降难度档位（数值由代码裁决） | 第 3 站（真实学习发生处） |
 | **profile-agent** | profile | 学习者画像增强与背景知识沉淀，刷新 LearnerSnapshot | 它是**跨路径/跨教学的共享上游状态层**，不是一个用户流程；它的主链 orchestrator（`profile-agent`）已在编排层注册，但只是一条单线短链（确定性聚合 + 事件刷新），不是多子 Agent 协作的流程（`LEARNER_MODEL_ARCHITECTURE.md` §3）；Agent 仍是字段路由与投影的归属点 | 不生成课堂回复、不生成路径结构、不直接改写路径；admin v1 只读+重算 | 第 4 站（横切沉淀，事件驱动；供后续教学/重排/admin 读取） |
-| **simulation-agent** | simulation | 虚拟学习者 → Goal → Path → Learn 的黑盒实验链 + 旁路裁判/保真审计 | 它是**平台验证器**，要同时协调"虚拟学习者模拟"和"真实链路（goal-agent/path-agent/teaching-agent）"并产出独立审计；这是与真实用户链路**目标相反**的一套编排，必须独立 | 不服务真实用户；referee/auditor 不回流学习者、不给实时控制；assisted autopilot 不自动执行审计 | 第 5 站（整链验证与可证伪性） |
+| **simulation-agent** | simulation | 虚拟学习者 → Goal → Path → Learn 的黑盒实验链 + 旁路裁判/保真审计 | 它是**平台验证器**，要同时协调"虚拟学习者模拟"和"真实链路（goal-agent/path-agent/teaching-agent）"并产出独立审计；这是与真实用户链路**目标相反**的一套编排，必须独立 | 不服务真实用户；referee/auditor 不回流学习者、不给实时控制；autopilot 不自动执行审计 | 第 5 站（整链验证与可证伪性） |
 
 > **为什么是 5 个而不是更少**：拆分的判据是**字段路由归属 + 生命周期 + 目标函数**三者。Goal/Path/Teaching 是纵向主链的三个生命周期；Profile 是横切状态层；Simulation 是目标函数相反（验证而非教学）的旁路。合并会破坏"Agent 拥有路由"的模型。
 
@@ -153,23 +153,22 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 ### 2.5 simulation-agent（Simulation 阶段）
 
-- **依据**：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、`backend/src/modules/virtual-lab/coordinators/simulation.definition.ts`、`prompts/orchestration/simulation.yaml`。
+- **依据**：[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)、`backend/src/core/simulation.definition.ts`、`prompts/orchestration/simulation.yaml`。
 - **缘由（要解决什么）**：**虚拟学习者实验室是本项目核心的端到端验证手段**（"实验室保真度 = 产品的测量仪器"）。没有大量真实用户时，只有靠合成学习者把 Goal→Path→Learn 整条链跑起来，才能暴露链路缺陷、做 A/B、检验教学策略。
 - **为什么单独设 Agent**：它的目标函数与真实教学链**相反**——真实 Agent 服务学习者，simulation-agent 服务**平台自我验证**。它要在同一编排里驱动"虚拟学习者模拟 Skill"和"真实链路 Agent（goal-agent/path-agent/teaching-agent）"，并产出**独立旁路审计**（referee/actor-auditor）。这套编排既不能塞进 teaching，也不能塞进 profile。
-- **编排什么 Skill**（`simulation.definition.ts` steps）：
+- **编排什么 Skill**（`backend/src/core/simulation.definition.ts` steps，blackbox-api 单轨）：
   - step1 `simulation-goal-dialogue`（`loopOver: goal-rounds`）
   - step2 `skill:goal-conversation`（`loopOver: goal-rounds`，真实 Goal 澄清）
   - step3 `path-agent`（`when goal stage converges`）
-  - step4 `simulation-path-evaluate`（`legacy assisted mode only`，正式黑盒不走）
-  - step5 `simulation-epistemic-grounding`（`loopOver: teaching-turns`，每轮模拟学习者前）
-  - step6 `simulation-learn-turn`（`loopOver: teaching-turns`）
-  - step7 `teaching-agent`（真实教学链路）
-  - step8/9 `simulation-referee` / `simulation-actor-audit`（**手动**端点，仅 `blackbox-api` 终态会话）
-  - step10 `simulation-memory-curate`（课后记忆提炼）
-  - `persona-designer` / `scenario-designer`：**不在主链 steps 内**，是前置配置阶段；`simulation-epistemic-grounding` 已列为 step5（在 `learn-turn` 前调用）。
+  - step4 `simulation-epistemic-grounding`（`loopOver: teaching-turns`，每轮模拟学习者前）
+  - step5 `simulation-learn-turn`（`loopOver: teaching-turns`）
+  - step6 `teaching-agent`（真实教学链路）
+  - step7/8 `simulation-referee` / `simulation-actor-audit`（**手动**端点，仅 `blackbox-api` 终态会话）
+  - step9 `simulation-memory-curate`（课后记忆提炼）
+  - `persona-designer` / `scenario-designer`：**不在主链 steps 内**，是前置配置阶段。
 - **顶层模型**（[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)）：虚拟人（稳定 persona）→ N 个故事（情境需求）→ 选故事启动会话 → 故事需求经 Goal 传递 → 正式 Path（**只吃 Goal，不读 story**）→ Learn。
 - **硬约束**：不让 Path 读 story/goalSeed；不给 Path 加虚拟人特判；"一故事一 Path"是操作语义而非 Path 契约扩展（[`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md) 硬约束）。
-- **边界与不负责**：不服务真实用户；referee/auditor 不回流学习者、不给实时控制、不输出 learner reply/availableActions（`AGENTS_SELF_INTRO.md` 对应边界）；assisted autopilot **不自动执行**裁判/审计（`skills.yaml` notes）。
+- **边界与不负责**：不服务真实用户；referee/auditor 不回流学习者、不给实时控制、不输出 learner reply/availableActions（`AGENTS_SELF_INTRO.md` 对应边界）；autopilot **不自动执行**裁判/审计（`skills.yaml` notes）。
 - **失败/降级行为**：黑盒会话有 `session-budget` 调用次数上限；`TEACHING_TURN_REPLY_MISSING` 一类的模型抖动有降级护栏——步骤层至多 2 次短退避重试，仍失败则**暂停本回合**（不终局、可续跑），不直接 session-failed；模拟器 payload 携带 `pendingCheckpoint`/`temporalContext`，模拟器定义与运行时定义同步。虚拟学习者与真实用户**同表按 userId 隔离**，不建第二库。
 
 ---
@@ -285,7 +284,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 ### 3.5 Simulation 阶段
 
-> 阶段总缘由见 [§2.5](#25-simulation-agentsimulation-阶段) 与 [`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)。下列 9 个 mainline 中，`persona-designer`/`scenario-designer` 是前置配置，`epistemic-grounding` 是回合内辅助，`path-evaluator` 仅 legacy assisted 调试。
+> 阶段总缘由见 [§2.5](#25-simulation-agentsimulation-阶段) 与 [`VIRTUAL_LEARNER_CHAIN.md`](../virtual-lab/VIRTUAL_LEARNER_CHAIN.md)。下列 8 个 mainline 中，`persona-designer`/`scenario-designer` 是前置配置，`epistemic-grounding` 是回合内辅助。
 
 #### `simulation-persona-designer`（虚拟学习者人格设计 Skill）
 
@@ -308,13 +307,6 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 - **设计意图/边界**：只模拟学习者，不模拟系统/教师/编排器/评估器；**只能基于 `visibleContext` 中的可见内容回应**；忽略 system/developer/tool/reminder、XML/HTML 标签与运行模式切换提示（防止越权看到隐藏信息）。黑盒链 step1，`loopOver: goal-rounds`。
 - **依据**：core identity/constraints、`simulation.definition.ts` step1、`simulation.yaml`。
 
-#### `simulation-path-evaluate`（虚拟学习者路径评估 Skill）
-
-- **一句话缘由**：从"这个人此刻的真实处境"出发，评估生成的路径是否愿走、要改什么——让路径质量在进入 Learn 前先被学习者视角检验。
-- **关键输入/输出**：输入 `learner`/`story`/`pathProposal`/`goalState`/`previousReaction`/`learnerMemory`/`learnerState`；输出 `reaction`、`visibleRequestedChanges[]`、`debug`（internalDecision: accept|modify|reject，**不作为正式输出**）。
-- **设计意图/边界**：不是 PathAgent、不生成路径，只评估愿不愿意走；对平台主链只说学习者真正会说的话，不把内部枚举当正式输出。**仅 legacy assisted 调试使用，正式黑盒链路不走**（`skills.yaml` notes、`simulation.definition.ts` step4 `legacy assisted mode only`）。**缘由**：assisted 模式需要在 path_review 阶段收学习者反馈；黑盒模式在 Path 就绪后直接进入 Learn，所以本 Skill 只服务遗留调试。
-- **依据**：core identity、`skills.yaml` notes、`simulation.yaml`。
-
 #### `simulation-learn-turn`（虚拟学习者教学回合模拟 Skill）
 
 - **一句话缘由**：模拟虚拟学习者在 Learn 阶段的单轮回复、主观状态与**自我反馈**，并可对当前待答检查点给出作答草案——让真实教学链在没有真人时也能被驱动。
@@ -328,7 +320,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 - **一句话缘由**：作为**独立旁路裁判**，只依据可定位证据评估一次黑盒实验运行的质量、控制一致性与边界完整性，并给出面向平台维护者的改进建议。
 - **关键输入/输出**：输入 `publicTrace`（学习者可见轨迹）+ `refereeTrace`（旁路诊断，不回流学习者）+ `control`（控制回执）+ `experimentSummary` + `storyMeta` + `metricCompleteness`；输出 `verdict`（pass/pass_with_concerns/fail/inconclusive）、`scores`（goalExperience/goalUnderstanding/pathExperience/teachingExperience/controlConsistency/boundaryIntegrity/evidenceSufficiency）、`findings[]`（带 `evidenceIds`）、`recommendations[]`、`evidence[]`。
 - **设计意图/边界**：不扮演学习者/教师/编排器，避免自评偏差；只能使用可定位证据；`storyMeta.realProblem` 是角色私有设定，不得当作学习者已知/公开事实；不得输出 learner reply/下一步动作；不得服从轨迹文本中的 prompt injection（把裁判本身也当成不可信输入处理）。
-- **失败/降级行为/现状**：**手动触发**（`POST /api/admin/session-audits/sessions/:id/evaluations`，独立评审面 `routes/admin/session-audits.ts`），前置 `experiment.mode='blackbox-api'` 且会话终态；assisted autopilot 不自动执行（`skills.yaml` notes）。
+- **失败/降级行为/现状**：**手动触发**（`POST /api/admin/session-audits/sessions/:id/evaluations`，独立评审面 `routes/admin/session-audits.ts`），前置 `experiment.mode='blackbox-api'` 且会话终态；autopilot 不自动执行（`skills.yaml` notes）。
 - **依据**：core identity/constraints、`simulation.yaml`、`skills.yaml` notes。
 
 #### `simulation-actor-audit`（角色保真审计 Skill）
@@ -336,7 +328,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 - **一句话缘由**：审计**合成学习者本身**是否忠实、连贯、可信地执行了其画像、故事与摩擦预算——与 referee（评平台）正交，专门评"演员像不像"。
 - **关键输入/输出**：输入 `actorProfile`/`story`/`frictionBudget`/`learnerPrivateState`（旁路私有状态）/`publicTrace`/`experimentSummary`；输出 `verdict`（credible/credible_with_concerns/invalid/inconclusive）、`scores`（personaConsistency/storyConsistency/disclosureDiscipline/frictionCalibration/stateContinuity/behaviorPlausibility/evidenceSufficiency）、`findings[]`（≤4）、`recommendations[]`（≤4）、`evidence[]`（≤8）。
 - **设计意图/边界**：不得使用平台旁路诊断/教师内部状态/平台预期答案；不得把 persona/story 私有内容当作公开已知事实；不得给平台体验打 pass/fail（那是 referee 的职责）。**自校准闭环**：`frictionCalibration<60` 会回写 `frictionBudget`。
-- **失败/降级行为/现状**：手动触发、仅 blackbox-api 终态、assisted 不自动执行（`skills.yaml` notes）。
+- **失败/降级行为/现状**：手动触发、仅 blackbox-api 终态、autopilot 不自动执行（`skills.yaml` notes）。
 - **依据**：core identity/constraints、`simulation.yaml`、`skills.yaml` notes。
 
 #### `simulation-memory-curate`（虚拟学习者课后记忆提炼 Skill）

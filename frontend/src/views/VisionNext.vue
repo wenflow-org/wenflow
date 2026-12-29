@@ -96,7 +96,7 @@
             </p>
             <div class="vn-status__links">
               <a href="https://github.com/wenflow-org/wenflow" target="_blank" rel="noreferrer">GitHub</a>
-              <a href="https://wenflow.org/" target="_blank" rel="noreferrer">Demo</a>
+              <router-link :to="{ path: '/', hash: '#demo' }">Demo</router-link>
             </div>
           </div>
         </section>
@@ -129,7 +129,7 @@
           <router-link to="/">首页</router-link>
           <router-link to="/vision">愿景</router-link>
           <a href="https://github.com/wenflow-org/wenflow" target="_blank" rel="noreferrer">GitHub</a>
-          <a href="https://wenflow.org/" target="_blank" rel="noreferrer">Demo</a>
+          <router-link :to="{ path: '/', hash: '#demo' }">Demo</router-link>
         </div>
       </div>
     </footer>

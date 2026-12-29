@@ -8,6 +8,7 @@ import { sessionStorageSafe } from '../utils/storage';
 import { legacyHealthTabRedirect, legacySystemSettingsTabRedirect, legacyRedirects } from './legacyRedirects';
 import { adminLegacyDetailRedirect, adminRoutes } from './adminRoutes';
 import { detailPathOf } from '@/views/admin/admin-shell/detailPaths';
+import { agentLogsBeforeEnter } from './agentLogsGuard';
 
 function syncThemeForRoute(_path: string) {
   applyDocumentTheme(readTheme());
@@ -108,7 +109,8 @@ const routes: RouteRecordRaw[] = [
     path: '/user/agent-logs',
     name: 'UserAgentLogs',
     component: () => import('@/views/user/AgentLogs.vue'),
-    meta: { title: '调用日志', requiresAuth: true }
+    meta: { title: '调用日志', requiresAuth: true },
+    beforeEnter: agentLogsBeforeEnter
   },
   {
     path: '/user/settings',
@@ -474,7 +476,6 @@ router.beforeEach(async (to, from, next) => {
     }
     return;
   }
-  
   /* 2026-12-17 切换路径防闪：站内进入/切换路径详情前，先等详情预取（≤1.2s，失败放行），
      新页挂载即有数据，不再先闪一帧整页 loading；首次直达仍由详情页自己的 loading 承接。 */
   if (to.name === 'V2LearningPathDetail' && typeof to.params.id === 'string' && to.params.id && from.matched.length > 0) {
@@ -485,7 +486,6 @@ router.beforeEach(async (to, from, next) => {
   }
   next();
 });
-
 /* 路由切换后把焦点交给主内容容器（WCAG 2.4.3 / 4.1.3）：
    键盘与读屏用户导航后焦点不再滞留在旧页链接上，新页标题可被立即播报。
    app-main 带 tabindex="-1"（App.vue 预留的 skip-link 落点），

@@ -32,7 +32,6 @@
   "dependencies": {
     "@wenflow/contracts": "file:../packages/contracts",
     "axios": "^1.22.0",
-    "dayjs": "^1.11.10",
     "dompurify": "^3.5.1",
     "echarts": "^6.1.0",
     "highlight.js": "^11.11.1",

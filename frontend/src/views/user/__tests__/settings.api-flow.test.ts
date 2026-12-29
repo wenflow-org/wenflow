@@ -35,30 +35,33 @@ vi.mock('@/utils/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), war
 vi.mock('@/components/user/CapabilityShell.vue', () => ({ default: { template: '<div class="stub-shell"><slot /></div>' } }));
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(resolve(here, '../Settings.vue'), 'utf8').replace(/\r\n/g, '\n');
+const readSource = (file: string) => readFileSync(resolve(here, file), 'utf8').replace(/\r\n/g, '\n');
+const source = readSource('../Settings.vue');
+const apiSource = readSource('../UserApiConfigSection.vue');
+const mcpSource = readSource('../UserMcpToolsSection.vue');
 
 describe('API 接入流程对齐管理台', () => {
   it('获取即保存：loadModels 成功后直接落盘，不要求再点一次保存', () => {
-    expect(source).toMatch(/const saved = await saveApiConfig\(\{ silent: true \}\)/);
-    expect(source).toMatch(/已保存配置，获取到 \$\{models\.length\} 个可用模型/);
+    expect(apiSource).toMatch(/const saved = await saveApiConfig\(\{ silent: true \}\)/);
+    expect(apiSource).toMatch(/已保存配置，获取到 \$\{models\.length\} 个可用模型/);
   });
 
   it('保存常驻 + 脏检查：无未保存改动时禁用并给 title 说明', () => {
-    expect(source).toContain(':disabled="busy || !formDirty"');
-    expect(source).toContain("'没有未保存的改动'");
+    expect(apiSource).toContain(':disabled="busy || !formDirty"');
+    expect(apiSource).toContain("'没有未保存的改动'");
     /* 脏检查的判定域：端点/两个模型选择/新填的 Key（留空沿用不算改动） */
-    expect(source).toMatch(/apiConfig\.endpoint !== savedSnapshot\.value\.endpoint/);
-    expect(source).toMatch(/!!apiConfig\.apiKey\.trim\(\)/);
+    expect(apiSource).toMatch(/apiConfig\.endpoint !== savedSnapshot\.value\.endpoint/);
+    expect(apiSource).toMatch(/!!apiConfig\.apiKey\.trim\(\)/);
   });
 
   it('保存成功后刷新快照（否则保存按钮永远亮着）', () => {
-    expect(source).toMatch(/snapshotSaved\(\);\n {4}return true;/);
-    expect(source).toMatch(/snapshotSaved\(\);\n {2}} catch \{/);
+    expect(apiSource).toMatch(/snapshotSaved\(\);\n {4}return true;/);
+    expect(apiSource).toMatch(/snapshotSaved\(\);\n {2}} catch \{/);
   });
 
   it('内置模式收起态带已保存端点/密钥摘要（不再读成「配过的全丢了」）', () => {
-    expect(source).toContain('已保存端点');
-    expect(source).toContain("hasSavedApiKey ? '密钥已配置' : '未配置密钥'");
+    expect(apiSource).toContain('已保存端点');
+    expect(apiSource).toContain("hasSavedApiKey ? '密钥已配置' : '未配置密钥'");
   });
 });
 
@@ -93,11 +96,14 @@ describe('模型接入 / MCP 学员侧隐藏（2026-11-08 产品裁决）', () =
     w.unmount();
   });
 
-  it('模板三块挂了开关 v-if，开关收在可 mock 的 settings-features', () => {
+  it('模板两区拆成子组件并挂开关 v-if，开关收在可 mock 的 settings-features', () => {
     expect(source).toContain("import { SHOW_CUSTOM_MODEL_API, SHOW_MCP_TOOLS } from './settings-features'");
-    expect(source).toContain('v-if="SHOW_CUSTOM_MODEL_API"');
-    expect(source).toMatch(/<article v-if="SHOW_MCP_TOOLS" class="uc-card">/);
-    expect(source).toMatch(/if \(SHOW_CUSTOM_MODEL_API\) jobs\.push\(loadApiConfig\(\)\)/);
-    expect(source).toMatch(/if \(SHOW_MCP_TOOLS\) jobs\.push\(loadMcpConfig\(\)\)/);
+    expect(source).toContain('<UserApiConfigSection v-if="SHOW_CUSTOM_MODEL_API" />');
+    expect(source).toContain('<UserMcpToolsSection v-if="SHOW_MCP_TOOLS" />');
+    // 子组件自身不感知开关，只由 Settings 的 v-if 决定是否挂载；挂载后才在 onMounted 加载
+    expect(apiSource).not.toContain('settings-features');
+    expect(mcpSource).not.toContain('settings-features');
+    expect(apiSource).toMatch(/onMounted\(\(\) => \{\n {2}void loadApiConfig\(\);\n\}\);/);
+    expect(mcpSource).toMatch(/onMounted\(\(\) => \{\n {2}void loadMcpConfig\(\);\n\}\);/);
   });
 });

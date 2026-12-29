@@ -1480,7 +1480,65 @@ describe('合并后走查回归（口令入口链接 / 验课批级错误 / 换�
     expect(w.find('.tp-workspace').exists()).toBe(true)
     expect(w.text()).toContain('坏资料.pdf：解析失败')
     expect(w.find('.tp-sync-msg').text()).toContain('失败 1')
-    expect(mocks.toastError).toHaveBeenCalledWith('已导入 1 份，1 份未入库，失败原因已列在资料面板')
+    expect(w.find('.tp-sync-msg').text()).toContain('校验和不匹配 1 份')
+    expect(mocks.toastError).toHaveBeenCalledWith('已导入 1 份，1 份未入库（失败原因已列在资料面板；其中 1 份校验和不匹配）')
+    w.unmount()
+  })
+
+  it('导入失败明细被截断：按 failedCount/failedTruncated 展示全量口径与校验和不匹配数', async () => {
+    const imported = {
+      ...PACK,
+      id: 'pack-imported-truncated',
+      slug: 'imported-truncated',
+      title: '导入方向',
+      status: 'draft',
+      entryEnabled: false,
+      materialCount: 1,
+    }
+    primeList([PACK, imported], 2)
+    mocks.detail.mockImplementation(async (id: string) => ({
+      data: {
+        data: {
+          ...(id === 'pack-imported-truncated' ? imported : PACK),
+          scopeInclude: [],
+          scopeExclude: [],
+          hasAccessCode: false,
+        },
+      },
+    }))
+    mocks.materials.mockResolvedValue({ data: { data: { items: [] } } })
+    mocks.importPack.mockResolvedValue({
+      data: {
+        data: {
+          packId: 'pack-imported-truncated',
+          slug: 'imported-truncated',
+          title: '导入方向',
+          added: ['好资料.md'],
+          updated: [],
+          removed: [],
+          failed: [{ name: '坏资料.pdf', reason: '正文校验和不匹配（文件可能被改动）' }],
+          failedCount: 7,
+          failedTruncated: 6,
+          checksumMismatch: 2,
+        },
+      },
+    })
+
+    const w = await mountPage()
+    const input = w.find('input[type="file"][accept*="json"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [{ text: async () => JSON.stringify({ format: 'topic-pack', version: 1, pack: { title: '导入方向' }, materials: [] }) }],
+      configurable: true,
+    })
+    await input.trigger('change')
+    for (let i = 0; i < 5; i += 1) await flushPromises()
+
+    expect(w.text()).toContain('坏资料.pdf：正文校验和不匹配（文件可能被改动）')
+    const syncText = w.find('.tp-sync-msg').text()
+    expect(syncText).toContain('失败 7')
+    expect(syncText).toContain('校验和不匹配 2 份')
+    expect(syncText).toContain('另有 6 条原因未列出')
+    expect(mocks.toastError).toHaveBeenCalledWith('已导入 1 份，7 份未入库（失败原因已列在资料面板；另有 6 条原因未列出；其中 2 份校验和不匹配）')
     w.unmount()
   })
 

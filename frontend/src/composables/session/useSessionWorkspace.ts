@@ -27,10 +27,7 @@ import { useWorkspacePath } from './workspace/useWorkspacePath'
 import { useWorkspaceLessons } from './workspace/useWorkspaceLessons'
 import { useWorkspaceLifecycle } from './workspace/useWorkspaceLifecycle'
 
-export {
-  CLASSROOM_EMPTY_TEXT, PATH_NOT_READY_TITLE, BLACKBOX_CONTROL_BLOCK,
-  TERMINAL_STEP_BLOCK, FRICTION_LABEL
-} from './workspace/constants'
+export { FRICTION_LABEL } from './workspace/constants'
 
 export function useSessionWorkspace() {
   const sessionId = computed(() => subPage.value?.id || '')

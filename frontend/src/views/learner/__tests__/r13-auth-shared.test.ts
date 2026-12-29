@@ -1,7 +1,8 @@
 /**
  * R13：登录 / 注册 / 找回密码三页共用回归。
  *  - V2AuthLayout 提供三页一致的主题切换（useIsDark + theme SSOT）、顶 Logo 与底部 Logo 同落点；
- *  - V2Footer compact 携带条款/隐私说明（无对应路由，纯说明不造死链）与演示数据定期清理提示；
+ *  - V2Footer compact 携带条款/隐私说明（无对应路由，纯说明不造死链）；
+ *    演示数据定期清理提示由 VITE_DEMO_NOTICE 控制，默认关闭；
  *  - 三个 switch 入口均为 router-link 真链接；各页 h1 唯一；
  *  - 注册页「立即登录」保留 redirect 与 replace。
  */
@@ -147,7 +148,11 @@ describe('V2AuthLayout 主题切换（三页共用）', () => {
   });
 });
 
-describe('V2Footer compact：条款/隐私说明 + 演示数据清理提示（不造死链）', () => {
+describe('V2Footer compact：条款/隐私说明（不造死链）+ 演示提示由环境变量开关控制', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   function mountFooter(props: { compact?: boolean; brandTo?: string }) {
     return mount(V2Footer, {
       props,
@@ -155,19 +160,34 @@ describe('V2Footer compact：条款/隐私说明 + 演示数据清理提示（�
     });
   }
 
-  it('认证页页脚显示使用条款/隐私说明与「数据会定期清理」，且无 href 死链', () => {
+  it('默认不显示演示环境/数据清理提示，仍保留使用条款/隐私说明且无 href 死链', () => {
     const w = mountFooter({ compact: true, brandTo: '/' });
     const legal = w.find('.v2footer__legal');
     expect(legal.exists()).toBe(true);
     expect(legal.attributes('aria-label')).toBe('使用条款与隐私说明');
     expect(legal.text()).toContain('使用条款与隐私说明');
-    expect(legal.text()).toContain('演示环境');
-    expect(legal.text()).toContain('数据会定期清理');
-    expect(legal.text()).toContain('请勿填写真实');
+    expect(legal.text()).toContain('账号信息仅用于登录与学习记录');
+    expect(legal.text()).toContain('继续使用即表示你了解并同意上述说明');
+    expect(legal.text()).not.toContain('演示环境');
+    expect(legal.text()).not.toContain('数据会定期清理');
+    expect(legal.text()).not.toContain('请勿填写真实');
     expect(legal.findAll('a')).toHaveLength(0);
     // 不编造 /terms /privacy 等不存在的路由（router/index.ts 未定义）
     expect(footerSrc).not.toMatch(/to="\/(terms|privacy|agreement)"/);
+    expect(footerSrc).toContain("import.meta.env.VITE_DEMO_NOTICE === 'true'");
     expect(legal.attributes('href')).toBeUndefined();
+  });
+
+  it('VITE_DEMO_NOTICE=true 时显示演示环境与数据清理提示', () => {
+    vi.stubEnv('VITE_DEMO_NOTICE', 'true');
+    const w = mountFooter({ compact: true, brandTo: '/' });
+    const legal = w.find('.v2footer__legal');
+    expect(legal.exists()).toBe(true);
+    expect(legal.text()).toContain('演示环境');
+    expect(legal.text()).toContain('数据会定期清理');
+    expect(legal.text()).toContain('请勿填写真实姓名、证件号等敏感信息');
+    expect(legal.text()).toContain('继续使用即表示你了解并同意上述说明');
+    expect(legal.findAll('a')).toHaveLength(0);
   });
 
   it('compact 品牌标指向 /（未显式传 brand-to 亦兜底），普通页脚仍指 /dashboard 且不带说明', () => {

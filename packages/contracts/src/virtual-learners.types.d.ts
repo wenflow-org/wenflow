@@ -143,23 +143,10 @@ export interface StartVirtualSessionRequest {
   autopilot?: StartVirtualSessionAutopilot;
 }
 
-export interface VirtualSessionAutoRequest {
-  maxRounds?: number;
-}
-
 export interface VirtualSessionDayTimelineQuery {
   from?: number;
   to?: number;
   baseDate?: string;
-}
-
-export interface StartVirtualLearningRequest {
-  taskId?: string;
-}
-
-export interface VirtualSessionAutoLearningRequest {
-  maxMilestones?: number;
-  maxTurns?: number;
 }
 
 export interface AutopilotStartRequest {

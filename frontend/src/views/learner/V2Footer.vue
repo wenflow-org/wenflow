@@ -22,13 +22,15 @@
       </div>
     </div>
     <!-- 认证页（compact）：路由表没有 /terms /privacy /agreement 等页面，不造死链，
-         把使用条款与隐私说明以可读纯文本放在共用页脚；数据清理提示属于演示环境告知，
-         移动端也不随页脚一起收起。 -->
+         把使用条款与隐私说明以可读纯文本放在共用页脚；演示环境提示属于部署方告知，
+         仅 VITE_DEMO_NOTICE=true 时显示（默认关闭），移动端也不随页脚一起收起。 -->
     <div v-if="compact" class="v2footer__legal" role="note" aria-label="使用条款与隐私说明">
       <strong class="v2footer__legal-title">使用条款与隐私说明</strong>
       <p class="v2footer__legal-text">
-        本平台为演示环境，账号与学习数据会定期清理，请勿填写真实姓名、证件号等敏感信息；
-        账号信息仅用于登录与学习记录。继续使用即表示你了解并同意上述说明。
+        账号信息仅用于登录与学习记录，请妥善保管账号与密码；继续使用即表示你了解并同意上述说明。
+        <template v-if="showDemoNotice">
+          本平台为演示环境，账号与学习数据会定期清理，请勿填写真实姓名、证件号等敏感信息。
+        </template>
       </p>
     </div>
   </footer>
@@ -44,6 +46,8 @@ const props = withDefaults(defineProps<{ compact?: boolean; brandTo?: string }>(
 const isDark = useIsDark();
 const year = computed(() => new Date().getFullYear());
 const version = appVersion;
+/* 演示环境提示由部署方显式开启：默认关闭，避免自托管/正式站点被误标成演示环境。 */
+const showDemoNotice = import.meta.env.VITE_DEMO_NOTICE === 'true';
 /* 认证页顶部 Logo 与底部 Logo 必须同一落点：由 V2AuthLayout 显式传 brand-to="/"；
    其他页保持既有 /dashboard。compact 也兜底回营销首页，避免以后新增认证页忘记传参。 */
 const brandTarget = computed(() => props.brandTo || (props.compact ? '/' : '/dashboard'));
@@ -142,7 +146,7 @@ const brandTarget = computed(() => props.brandTo || (props.compact ? '/' : '/das
    唯一入口就是本页脚，该段保留。AI 生成声明是合规项、不在页脚内，不受影响。 */
 @media (max-width: 900px) {
   .v2footer { display: none; }
-  /* 认证页是未登录访客唯一入口：演示数据清理/隐私告知必须可读，移动端保留 compact 页脚。 */
+  /* 认证页是未登录访客唯一入口：条款/隐私告知必须可读，移动端保留 compact 页脚。 */
   .v2footer--compact { display: block; }
   .v2footer--compact .v2footer__inner { padding: 10px 14px 8px; gap: 6px 14px; }
   .v2footer--compact .v2footer__legal { padding: 0 14px 12px; display: grid; gap: 2px; }

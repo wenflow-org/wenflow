@@ -45,8 +45,9 @@
 | 入口 | 开场如何进 Goal |
 |------|-----------------|
 | Blackbox | `demand.text` 原样 → `startGoal` → `description` |
-| Assisted | **`description` 以 `storyDemand.text` 为固定前缀**，场景启用预算时追加确定性预算行 `budgetLine`（`simulation.execution.step.ts`）；模拟者开场只记旁路，不改写 description |
 | Path 生成 | `rawGoal` 必须来自 `conversation.description`；缺失时恢复 Goal，禁止回退读取故事 |
+
+> 当前为 blackbox-api 单轨：新建会话一律走 Blackbox；历史辅助模式（assisted）会话仅支持只读回看，不再产生新链路。
 
 ### 3.3 硬约束
 
@@ -58,7 +59,7 @@
 
 1. 新建虚拟人：称呼 + 人物背景（人设优先；学习目标非必填）
 2. 画像页生成故事（学习需求）
-3. 选故事启动（辅助 / 黑盒）
+3. 选故事启动（黑盒）
 4. 会话推进：Goal → Path → Learn
 5. 前台投影验收
 
