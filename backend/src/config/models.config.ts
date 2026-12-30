@@ -11,7 +11,7 @@
  *    解析失败的文件保留上一次好目录并在 status 里带 error）。
  *
  * 模型引用两种写法：
- * - 裸 id（例如 `deepseek-chat`）：全局唯一，历史 DB 配置全部是这种，天然兼容；
+ * - 裸 id（例如 `deepseek-flash`）：全局唯一，历史 DB 配置全部是这种，天然兼容；
  * - 限定式 `providerId/modelId`：需要精确指到某通道时使用（仅当 providerId 命中已注册
  *   供应商且 modelId 在其目录内才按限定式解析，否则整体按裸 id / 字面量处理——
  *   聚合网关的模型 id 自带 `/`（如 openrouter 风格）不会被误伤）。
@@ -240,8 +240,8 @@ export const MODEL_MAP = new Map<string, ModelDefinition>();
  * 运行时生效值走 `getModelDefaults()`（跟随配置文件）；此处仅为兼容保留的初始快照。
  */
 export const DEFAULT_MODELS = {
-  chat: 'deepseek-chat',
-  reasoning: 'deepseek-reasoner'
+  chat: 'deepseek-flash',
+  reasoning: 'deepseek-flash'
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -270,23 +270,25 @@ let lastMtimeMs: number | null = null;
 let lastReloadError: string | null = null;
 
 function buildEmbeddedFallback(): RegistrySnapshot {
-  /* 与 config/llm-providers.json 的平台通道保持一致：公开默认目录使用官方通用模型；
+  /* 与 config/llm-providers.json 的平台通道保持一致：公开默认目录使用 DeepSeek 官方现行模型
+     （deepseek-flash 默认、deepseek-v4-pro 可选）；
      内部中转/私有模型由部署方通过 LLM_PROVIDERS_CONFIG 或卷内配置覆盖，不写进公开兜底。 */
   const models: ModelDefinition[] = [
     {
-      id: 'deepseek-chat', label: 'DeepSeek Chat', tier: 'chat', provider: 'deepseek', providerId: 'platform',
-      supportsThinking: false,
-      maxOutputTokens: 8192, defaultMaxTokens: 8192,
-      pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
-      description: 'DeepSeek 官方对话模型（默认）'
-    },
-    {
-      id: 'deepseek-reasoner', label: 'DeepSeek Reasoner', tier: 'reasoning', provider: 'deepseek', providerId: 'platform',
-      supportsThinking: true, canDisableThinking: false,
-      maxOutputTokens: 65536, defaultMaxTokens: 32768,
+      id: 'deepseek-flash', label: 'DeepSeek Flash', tier: 'chat', provider: 'deepseek', providerId: 'platform',
+      supportsThinking: true, reasoningEfforts: ['low', 'high', 'max'], vision: true,
+      maxOutputTokens: 393216, defaultMaxTokens: 32768,
       reasoningReserveTokens: 8192,
       pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
-      description: 'DeepSeek 官方推理模型'
+      description: 'DeepSeek V4.1 Flash（官方模型 ID deepseek-flash，当前由 DeepSeek-V4.1-Flash-1214 提供服务）'
+    },
+    {
+      id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro', tier: 'reasoning', provider: 'deepseek', providerId: 'platform',
+      supportsThinking: true, reasoningEfforts: ['low', 'high', 'max'], vision: false,
+      maxOutputTokens: 393216, defaultMaxTokens: 32768,
+      reasoningReserveTokens: 8192,
+      pricing: { inputPer1M: 1.32, cachedInputPer1M: 0.044, outputPer1M: 3.96 },
+      description: 'DeepSeek V4 Pro（可选，非默认）'
     }
   ];
   const platform: ProviderDefinition = {
@@ -297,11 +299,11 @@ function buildEmbeddedFallback(): RegistrySnapshot {
     models,
     providers: [platform],
     aliases: {
-      chat: ['deepseek-chat'],
-      reasoning: ['deepseek-reasoner'],
-      light: ['deepseek-chat']
+      chat: ['deepseek-flash'],
+      reasoning: ['deepseek-flash'],
+      light: ['deepseek-flash']
     },
-    defaults: { chat: 'deepseek-chat', reasoning: 'deepseek-reasoner' },
+    defaults: { chat: 'deepseek-flash', reasoning: 'deepseek-flash' },
     source: 'embedded-fallback'
   };
 }
@@ -719,8 +721,11 @@ export function supportsVision(modelId: string): boolean {
   return model?.vision === true;
 }
 
-/** 已下线模型 id（2026-10-18 上游下线）：兜底目录、回显与写入校验都不得让它们复活。 */
-const RETIRED_MODEL_IDS = new Set(['deepseek-v4-flash', 'deepseek-v4-pro']);
+/** 已下线/已停用模型 id：兜底目录、回显与写入校验都不得让它们复活。
+ *  deepseek-v4-flash：2026-10 上游下线（官方仍可能路由到 V4.1 Flash，但不再作为目录项）；
+ *  deepseek-chat / deepseek-reasoner：2026-07-24 官方停用；
+ *  deepseek-v4-pro 现作为「可选」模型登记，不再列入停用名单。 */
+const RETIRED_MODEL_IDS = new Set(['deepseek-v4-flash', 'deepseek-chat', 'deepseek-reasoner']);
 
 /** 是否已下线模型 id（大小写不敏感）。 */
 export function isRetiredModelId(modelId: string): boolean {

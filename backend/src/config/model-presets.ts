@@ -71,21 +71,26 @@ const PRESETS: readonly PresetEntry[] = [
     pricing: { inputPer1M: 0.03, outputPer1M: 0.15 },
   },
   {
-    // 公开默认目录的 DeepSeek 官方模型（保守上限；实际以官方文档/探针为准）
-    match: /^deepseek-chat$/i,
-    supportsThinking: false,
-    maxOutputTokens: 8192,
-    defaultMaxTokens: 8192,
-    pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
-  },
-  {
-    match: /^deepseek-reasoner$/i,
+    // 公开默认目录的 DeepSeek 官方现行模型（2026-12 官方文档；价格取峰时价）
+    match: /^deepseek-flash$/i,
     supportsThinking: true,
-    canDisableThinking: false,
-    maxOutputTokens: 65536,
+    reasoningEfforts: ['low', 'high', 'max'],
+    vision: true,
+    maxOutputTokens: 393216,
     defaultMaxTokens: 32768,
     reasoningReserveTokens: 8192,
     pricing: { inputPer1M: 0.3, cachedInputPer1M: 0.006, outputPer1M: 1.2 },
+  },
+  {
+    // 可选模型，非默认；官方公告称 2026-09-14 后逐步路由至 V4.1 Flash
+    match: /^deepseek-v4-pro$/i,
+    supportsThinking: true,
+    reasoningEfforts: ['low', 'high', 'max'],
+    vision: false,
+    maxOutputTokens: 393216,
+    defaultMaxTokens: 32768,
+    reasoningReserveTokens: 8192,
+    pricing: { inputPer1M: 1.32, cachedInputPer1M: 0.044, outputPer1M: 3.96 },
   },
   {
     // GPT-4o 系列不吃 reasoning_effort，但能读图；输出上限按 OpenAI 文档的 16K

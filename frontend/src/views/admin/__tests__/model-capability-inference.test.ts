@@ -30,6 +30,16 @@ describe('modelCapabilityInference', () => {
 
     const step = inferModelCapabilities('step-fun/step-1v')
     expect(step.vision).toBe(true)
+
+    // 2026-12 官方现行模型：deepseek-flash 支持思考与视觉；deepseek-v4-pro 支持思考但无视觉
+    const flash = inferModelCapabilities('deepseek-flash')
+    expect(flash.supportsThinking).toBe(true)
+    expect(flash.vision).toBe(true)
+    const pro = inferModelCapabilities('deepseek-v4-pro')
+    expect(pro.supportsThinking).toBe(true)
+    expect(pro.vision).toBe(false)
+    const internal = inferModelCapabilities('deepseek-v4.1-flash')
+    expect(internal.supportsThinking).toBe(true)
   })
 
   it('派生展示名只做可读化，不替代真实 id', () => {

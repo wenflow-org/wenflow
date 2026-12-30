@@ -15,7 +15,7 @@
  * 用法：
  *   npm --prefix backend run test:live:plan
  *   npm --prefix backend run test:live
- *   npm --prefix backend run test:live -- --model=deepseek-chat --max-tokens=32
+ *   npm --prefix backend run test:live -- --model=deepseek-flash --max-tokens=32
  *
  * 退出码：0 全过（软用例 unsupported 不算失败）；1 有硬用例失败；2 环境不满足。
  */
@@ -81,7 +81,7 @@ function parseArgs(argv: string[]): ParsedArgs {
 /** 默认挑最便宜的 chat 模型；没有价目时回落到 deepseek。 */
 function pickDefaultModel(): string {
   const chat = Array.from(MODEL_MAP.values()).filter((m) => m.tier === 'chat');
-  if (chat.length === 0) return 'deepseek-chat';
+  if (chat.length === 0) return 'deepseek-flash';
   const priced = chat
     .filter((m) => typeof m.pricing?.inputPer1M === 'number')
     .sort((a, b) => (a.pricing!.inputPer1M! + (a.pricing!.outputPer1M ?? 0) * 4)

@@ -212,18 +212,18 @@ describe('startTopicPackValidation 编排', () => {
       if (args?.where?.sessionId?.in) {
         // 四路中的前三路：模拟器自身（sess-1）、goal 对话（gc-1）、两节课堂（t-1 / t-old）
         return [
-          { model: 'deepseek-chat', promptTokens: 10, completionTokens: 1 },
-          { model: 'deepseek-chat', promptTokens: 20, completionTokens: 2 },
-          { model: 'deepseek-chat', promptTokens: 30, completionTokens: 3 },
-          { model: 'deepseek-chat', promptTokens: 40, completionTokens: 4 },
+          { model: 'deepseek-flash', promptTokens: 10, completionTokens: 1 },
+          { model: 'deepseek-flash', promptTokens: 20, completionTokens: 2 },
+          { model: 'deepseek-flash', promptTokens: 30, completionTokens: 3 },
+          { model: 'deepseek-flash', promptTokens: 40, completionTokens: 4 },
         ];
       }
       if (args?.where?.metadata?.contains) {
         // 第四路：path 归属只认 metadata.pathId 精确匹配
         return [
-          { model: 'deepseek-chat', promptTokens: 50, completionTokens: 5, metadata: JSON.stringify({ pathId: 'path-1' }) },
-          { model: 'deepseek-chat', promptTokens: 999, completionTokens: 99, metadata: JSON.stringify({ pathId: 'path-other' }) },
-          { model: 'deepseek-chat', promptTokens: 999, completionTokens: 99, metadata: 'not-json' },
+          { model: 'deepseek-flash', promptTokens: 50, completionTokens: 5, metadata: JSON.stringify({ pathId: 'path-1' }) },
+          { model: 'deepseek-flash', promptTokens: 999, completionTokens: 99, metadata: JSON.stringify({ pathId: 'path-other' }) },
+          { model: 'deepseek-flash', promptTokens: 999, completionTokens: 99, metadata: 'not-json' },
         ];
       }
       return [];
@@ -244,7 +244,7 @@ describe('startTopicPackValidation 编排', () => {
     // 直接归属 10+20+30+40=100；path 归属只认 path-1 的 50；合计 150 / 15
     expect(results[0].promptTokens).toBe(150);
     expect(results[0].completionTokens).toBe(15);
-    // deepseek-chat 已定价：input 0.3 / output 1.2 USD per 1M tokens
+    // deepseek-flash 已定价：input 0.3 / output 1.2 USD per 1M tokens
     expect(results[0].usd).toBeCloseTo(150 * 0.3 / 1e6 + 15 * 1.2 / 1e6, 12);
     expect(summary.totalPromptTokens).toBe(150);
     expect(summary.totalCompletionTokens).toBe(15);

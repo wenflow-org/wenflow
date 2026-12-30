@@ -52,43 +52,43 @@ describe('model-registry.service（只读总览）', () => {
     const overview = await getModelRegistryOverview()
     const chat = overview.aliases.find((item) => item.alias === 'chat')!
     expect(chat.source).toBe('code')
-    expect(chat.members).toEqual(['deepseek-chat'])
-    expect(chat.selected).toBe('deepseek-chat')
-    expect(chat.selectedWhenRequiringThinking).toBe('deepseek-chat')
-    expect(chat.degradedWhenRequiringThinking).toBe(true)
+    expect(chat.members).toEqual(['deepseek-flash'])
+    expect(chat.selected).toBe('deepseek-flash')
+    expect(chat.selectedWhenRequiringThinking).toBe('deepseek-flash')
+    expect(chat.degradedWhenRequiringThinking).toBe(false)
   })
 
-  it('light 别名在 requireThinking 下标记降级（默认成员 deepseek-chat 不支持思考）', async () => {
+  it('light 别名在 requireThinking 下不降级（默认成员 deepseek-flash 支持思考）', async () => {
     const overview = await getModelRegistryOverview()
     const light = overview.aliases.find((item) => item.alias === 'light')!
-    expect(light.selectedWhenRequiringThinking).toBe('deepseek-chat')
-    expect(light.degradedWhenRequiringThinking).toBe(true)
+    expect(light.selectedWhenRequiringThinking).toBe('deepseek-flash')
+    expect(light.degradedWhenRequiringThinking).toBe(false)
   })
 
   it('DB 覆盖优先，并暴露 dbMembers', async () => {
-    platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM, chatModels: JSON.stringify(['deepseek-reasoner']) })
+    platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM, chatModels: JSON.stringify(['deepseek-v4-pro']) })
     const overview = await getModelRegistryOverview()
     const chat = overview.aliases.find((item) => item.alias === 'chat')!
     expect(chat.source).toBe('db-override')
-    expect(chat.dbMembers).toEqual(['deepseek-reasoner'])
-    expect(chat.selected).toBe('deepseek-reasoner')
+    expect(chat.dbMembers).toEqual(['deepseek-v4-pro'])
+    expect(chat.selected).toBe('deepseek-v4-pro')
   })
 
   it('DB 覆盖含未注册模型时给出告警且被忽略', async () => {
     platformFindFirst.mockResolvedValue({
       ...BASE_PLATFORM,
-      chatModels: JSON.stringify(['not-registered', 'deepseek-chat'])
+      chatModels: JSON.stringify(['not-registered', 'deepseek-flash'])
     })
     const overview = await getModelRegistryOverview()
     expect(overview.warnings.some((w) => w.includes('未注册模型'))).toBe(true)
-    expect(overview.aliases.find((item) => item.alias === 'chat')!.selected).toBe('deepseek-chat')
+    expect(overview.aliases.find((item) => item.alias === 'chat')!.selected).toBe('deepseek-flash')
   })
 
   it('平台默认模型为别名时给出解析结果与来源', async () => {
     const overview = await getModelRegistryOverview()
     expect(overview.defaults).toMatchObject({
       defaultModelConfigured: 'chat',
-      defaultModelResolved: 'deepseek-chat',
+      defaultModelResolved: 'deepseek-flash',
       defaultModelSource: 'alias'
     })
     // 2026-11-04：平台不再有「默认推理模型」，总览也不再出这一档读数
@@ -96,27 +96,27 @@ describe('model-registry.service（只读总览）', () => {
   })
 
   it('具体模型 id 的来源标记为 concrete', async () => {
-    platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM, defaultModel: 'deepseek-chat' })
+    platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM, defaultModel: 'deepseek-v4-pro' })
     const overview = await getModelRegistryOverview()
     expect(overview.defaults.defaultModelSource).toBe('concrete')
-    expect(overview.defaults.defaultModelResolved).toBe('deepseek-chat')
+    expect(overview.defaults.defaultModelResolved).toBe('deepseek-v4-pro')
   })
 
   /* 2026-10-24：平台没配默认时运行时落到 env，界面必须说清来源，不能只显示「未配置」。
      2026-11-04：只剩一个默认模型（默认推理模型已撤，AI_MODEL_REASONING 不再被读）。 */
   it('runtimeDefaults 区分界面配置 / env 兜底 / 未配置', async () => {
     const ui = await getModelRegistryOverview()
-    expect(ui.runtimeDefaults).toMatchObject({ source: 'ui', model: 'deepseek-chat' })
+    expect(ui.runtimeDefaults).toMatchObject({ source: 'ui', model: 'deepseek-flash' })
 
     const prevModel = process.env.AI_MODEL
     const prevReasoning = process.env.AI_MODEL_REASONING
     platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM, defaultModel: null, defaultReasoningModel: null })
-    process.env.AI_MODEL = 'deepseek-reasoner'
+    process.env.AI_MODEL = 'deepseek-v4-pro'
     // 历史环境变量留着也不算数——它已不是任何一档的来源
-    process.env.AI_MODEL_REASONING = 'deepseek-chat'
+    process.env.AI_MODEL_REASONING = 'deepseek-flash'
     try {
       const fromEnv = await getModelRegistryOverview()
-      expect(fromEnv.runtimeDefaults).toEqual({ model: 'deepseek-reasoner', source: 'env' })
+      expect(fromEnv.runtimeDefaults).toEqual({ model: 'deepseek-v4-pro', source: 'env' })
       delete process.env.AI_MODEL
       delete process.env.AI_MODEL_REASONING
       const none = await getModelRegistryOverview()
@@ -131,15 +131,15 @@ describe('model-registry.service（只读总览）', () => {
 
   it('模型清单含能力与限额（不再有降级链字段）', async () => {
     const overview = await getModelRegistryOverview()
-    const main = overview.models.find((model) => model.id === 'deepseek-chat')!
-    expect(main.capabilities).toEqual({ supportsThinking: false, reasoningEfforts: [] })
-    expect(main.limits.maxOutputTokens).toBe(8192)
-    expect(main.limits.defaultMaxTokens).toBe(8192)
-    const reasoning = overview.models.find((model) => model.id === 'deepseek-reasoner')!
-    expect(reasoning.tier).toBe('reasoning')
-    expect(reasoning.capabilities.supportsThinking).toBe(true)
-    expect(reasoning.limits.maxOutputTokens).toBe(65536)
-    expect(reasoning.limits.defaultMaxTokens).toBe(32768)
+    const main = overview.models.find((model) => model.id === 'deepseek-flash')!
+    expect(main.capabilities).toEqual({ supportsThinking: true, reasoningEfforts: ['low', 'high', 'max'] })
+    expect(main.limits.maxOutputTokens).toBe(393216)
+    expect(main.limits.defaultMaxTokens).toBe(32768)
+    const pro = overview.models.find((model) => model.id === 'deepseek-v4-pro')!
+    expect(pro.tier).toBe('reasoning')
+    expect(pro.capabilities).toEqual({ supportsThinking: true, reasoningEfforts: ['low', 'high', 'max'] })
+    expect(pro.limits.maxOutputTokens).toBe(393216)
+    expect(pro.limits.defaultMaxTokens).toBe(32768)
     // 降级功能整个下线（2026-11-04）：总览里不再有模型级 / 运行时级兜底链字段
     expect(main).not.toHaveProperty('fallbacks')
     expect(overview).not.toHaveProperty('fallbackChains')

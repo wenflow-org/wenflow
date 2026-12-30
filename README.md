@@ -79,7 +79,7 @@ AI 已经把“获取知识”和“拿到答案”的成本压得很低，但�
 
 ## 快速开始
 
-只需一个兼容 OpenAI 协议的 API Key 即可启动。系统默认按 [DeepSeek](https://platform.deepseek.com/) 配置（默认模型 `deepseek-chat`），管理员可在后台切换至任意兼容供应商并配置默认模型。
+只需一个兼容 OpenAI 协议的 API Key 即可启动。系统默认按 [DeepSeek](https://platform.deepseek.com/) 配置（默认模型 `deepseek-flash`，另登记可选模型 `deepseek-v4-pro`），管理员可在后台切换至任意兼容供应商并配置默认模型。
 
 ### Docker 部署（Linux / macOS）
 

@@ -713,7 +713,7 @@ describe('GET /overview/stats 脉搏全量聚合（路由级，无 50 条截断�
       // 无 userId 过滤的是全量副口径（虚拟学习者产生了成本）
       return [
         {
-          model: 'deepseek-chat',
+          model: 'deepseek-flash',
           _sum: { promptTokens: 1_000_000, completionTokens: 500_000 },
           _count: { _all: 3 },
         },

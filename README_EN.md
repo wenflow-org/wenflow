@@ -79,7 +79,7 @@ Taking *"I want to understand why users make choices that look irrational, start
 
 ## Quick start
 
-All you need is an OpenAI-compatible API key. The default configuration targets [DeepSeek](https://platform.deepseek.com/) (default model `deepseek-chat`); administrators can switch providers and set the default model in `/admin`.
+All you need is an OpenAI-compatible API key. The default configuration targets [DeepSeek](https://platform.deepseek.com/) (default model `deepseek-flash`; optional `deepseek-v4-pro` is also registered); administrators can switch providers and set the default model in `/admin`.
 
 ### Docker (Linux / macOS)
 

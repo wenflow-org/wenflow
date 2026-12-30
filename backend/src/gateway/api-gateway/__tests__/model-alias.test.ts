@@ -6,33 +6,33 @@ import { reloadLlmProvidersIfChanged } from '../../../config/models.config'
 
 describe('selectModelForAlias（逻辑名 → 部署）', () => {
   it('非别名（具体模型 id / 未知值）返回 null，由调用方原样使用', () => {
-    expect(selectModelForAlias('deepseek-chat')).toBeNull()
+    expect(selectModelForAlias('deepseek-flash')).toBeNull()
     expect(selectModelForAlias('unknown-model')).toBeNull()
     expect(selectModelForAlias('')).toBeNull()
   })
 
   it('chat 别名按声明顺序取第一位', () => {
     const selection = selectModelForAlias('chat', {
-      overrides: { chat: ['deepseek-reasoner', 'deepseek-chat'] }
+      overrides: { chat: ['deepseek-v4-pro', 'deepseek-flash'] }
     })
     expect(selection).toEqual({
       alias: 'chat',
-      model: 'deepseek-reasoner',
-      members: ['deepseek-reasoner', 'deepseek-chat'],
+      model: 'deepseek-v4-pro',
+      members: ['deepseek-v4-pro', 'deepseek-flash'],
       degraded: false
     })
   })
 
   it('大小写与空白不敏感', () => {
-    expect(selectModelForAlias('  CHAT ')?.model).toBe('deepseek-chat')
+    expect(selectModelForAlias('  CHAT ')?.model).toBe('deepseek-flash')
   })
 
-  it('requireThinking 按能力过滤：跳过不支持思考的成员，选中第一位支持思考的模型', () => {
+  it('requireThinking 下默认目录成员均支持思考，取第一位', () => {
     const selection = selectModelForAlias('chat', {
-      overrides: { chat: ['deepseek-chat', 'deepseek-reasoner'] },
+      overrides: { chat: ['deepseek-flash', 'deepseek-v4-pro'] },
       requireThinking: true
     })
-    expect(selection?.model).toBe('deepseek-reasoner')
+    expect(selection?.model).toBe('deepseek-flash')
     expect(selection?.degraded).toBe(false)
   })
 
@@ -70,21 +70,21 @@ describe('selectModelForAlias（逻辑名 → 部署）', () => {
     }
   })
 
-  it('reasoning 别名在能力过滤下选支持思考的 deepseek-reasoner', () => {
-    expect(selectModelForAlias('reasoning', { requireThinking: true })?.model).toBe('deepseek-reasoner')
-    expect(selectModelForAlias('reasoning')?.model).toBe('deepseek-reasoner')
+  it('reasoning 别名在能力过滤下选支持思考的 deepseek-flash', () => {
+    expect(selectModelForAlias('reasoning', { requireThinking: true })?.model).toBe('deepseek-flash')
+    expect(selectModelForAlias('reasoning')?.model).toBe('deepseek-flash')
   })
 
   it('DB 覆盖优先于代码注册表', () => {
-    const overrides = { chat: ['deepseek-reasoner'] }
-    expect(selectModelForAlias('chat', { overrides })?.model).toBe('deepseek-reasoner')
+    const overrides = { chat: ['deepseek-v4-pro'] }
+    expect(selectModelForAlias('chat', { overrides })?.model).toBe('deepseek-v4-pro')
     // 覆盖为空数组时回退代码注册表
-    expect(selectModelForAlias('chat', { overrides: { chat: [] } })?.model).toBe('deepseek-chat')
+    expect(selectModelForAlias('chat', { overrides: { chat: [] } })?.model).toBe('deepseek-flash')
   })
 
   it('覆盖里含未注册模型时被过滤；过滤后为空则视为无法解析', () => {
-    const filtered = selectModelForAlias('chat', { overrides: { chat: ['not-registered', 'deepseek-reasoner'] } })
-    expect(filtered?.model).toBe('deepseek-reasoner')
+    const filtered = selectModelForAlias('chat', { overrides: { chat: ['not-registered', 'deepseek-v4-pro'] } })
+    expect(filtered?.model).toBe('deepseek-v4-pro')
     expect(selectModelForAlias('chat', { overrides: { chat: ['not-registered'] } })).toBeNull()
   })
 })
@@ -97,7 +97,7 @@ describe('isPlatformModelAlias（平台逻辑别名识别）', () => {
   })
 
   it('具体模型 id 与空值不是别名', () => {
-    expect(isPlatformModelAlias('deepseek-chat')).toBe(false)
+    expect(isPlatformModelAlias('deepseek-flash')).toBe(false)
     expect(isPlatformModelAlias('unknown-model')).toBe(false)
     expect(isPlatformModelAlias('')).toBe(false)
   })

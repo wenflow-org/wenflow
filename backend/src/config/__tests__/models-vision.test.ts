@@ -52,6 +52,7 @@ describe('supportsVision（注册表声明是唯一事实源）', () => {
   it('未声明 / 未知 / 空值一律 false（保守拒绝，不猜能力）', () => {
     expect(supportsVision('deepseek-v4-pro')).toBe(false);
     expect(supportsVision('deepseek-v4-flash')).toBe(false);
+    expect(supportsVision('deepseek-chat')).toBe(false);
     expect(supportsVision('gpt-4o')).toBe(false);
     expect(supportsVision('')).toBe(false);
     expect(supportsVision('   ')).toBe(false);
@@ -90,8 +91,10 @@ describe('parseLlmProvidersConfig × vision', () => {
   it('真实配置里 MODEL_MAP 与 supportsVision 同源（读的是同一份注册表）', () => {
     const declared = Array.from(MODEL_MAP.values()).filter((model) => model.vision === true).map((model) => model.id);
     for (const id of declared) expect(supportsVision(id)).toBe(true);
-    // 公开默认目录的官方 chat 模型不虚报视觉能力（未声明 = false）
-    expect(declared).not.toContain('deepseek-chat');
-    expect(supportsVision('deepseek-chat')).toBe(false);
+    // 公开默认目录的官方现行模型：deepseek-flash 声明视觉；deepseek-v4-pro 不声明视觉（保守 false）
+    expect(declared).toContain('deepseek-flash');
+    expect(supportsVision('deepseek-flash')).toBe(true);
+    expect(declared).not.toContain('deepseek-v4-pro');
+    expect(supportsVision('deepseek-v4-pro')).toBe(false);
   });
 });

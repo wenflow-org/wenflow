@@ -137,11 +137,11 @@ export interface ModelDefinition {
 - 挡位词只校验形态（`/^[a-z0-9][a-z0-9._+-]{0,31}$/i`），落盘前 trim + 小写；**不按平台词表卡**——`COMMON_REASONING_EFFORTS` 只用于界面提示与旧数据折算。
 - 数值字段（`maxOutputTokens` 等）与 `pricing` 费率出现即必须是正有限数；`pricing` 缺省 = 金额未知。
 - 至少有一个 `enabled` 的 provider 提供模型。
-- 已下线模型 id（`deepseek-v4-flash`、`deepseek-v4-pro`）不得回到兜底目录、回显与写入校验（`isRetiredModelId`）。
+- 已下线模型 id（`deepseek-v4-flash`、`deepseek-chat`、`deepseek-reasoner`）不得回到兜底目录、回显与写入校验（`isRetiredModelId`）；`deepseek-v4-pro` 仍作为可选模型登记。
 
 **模型引用**
 
-- **裸 id**（例如 `deepseek-chat`）：DB 配置默认采用裸 id。**多通道重名合法**（同一模型经平台聚合网关与用户自建供应商各服务一份）：裸 id 取声明在前的启用通道（first-wins），总览发歧义告警。
+- **裸 id**（例如 `deepseek-flash`）：DB 配置默认采用裸 id。**多通道重名合法**（同一模型经平台聚合网关与用户自建供应商各服务一份）：裸 id 取声明在前的启用通道（first-wins），总览发歧义告警。
 - **限定式** `providerId/modelId`：仅当命中已注册供应商 + 目录内模型才按限定式解析，否则整体按字面量处理（聚合网关自带 `/` 的模型 id 不误伤）。请求空间只认裸 id——限定式在路由层还原为上游字面 id。
 - **未命中注册表 = 字面量透传**：未知 id 原样发给上游，等价于「无能力声明」。
 

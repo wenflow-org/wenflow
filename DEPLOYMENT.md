@@ -117,6 +117,8 @@ Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app
 
 Compose 的 `migrate` 服务在全新数据卷上会把镜像内 `/app/config` 下的 `llm-providers.json`、`mcp.json` 种子化到 `/app/data/config`（已有文件不覆盖，管理台后续修改在容器重建后保留）；`backend` 服务通过 `LLM_PROVIDERS_CONFIG=/app/data/config/llm-providers.json` 与 `MCP_CONFIG_PATH=/app/data/config/mcp.json` 读取这两份可写配置。因此模型供应商/默认模型与平台 MCP 配置的持久化位置是数据卷的 `/app/data/config`，不是镜像内只读的 `/app/config`。
 
+> **自建 / 中转上游（如 newapi）**：公开默认目录只登记 DeepSeek 官方现行模型（`deepseek-flash` 默认，`deepseek-v4-pro` 可选）。若上游使用不同模型 id（例如本部署当前为 `deepseek-v4.1-flash`，该上游不识别 `deepseek-flash`），请把 `AI_API_URL` 指向该上游，`AI_MODEL` 填该上游实际提供的模型 id，并在管理台「模型与接入」或数据卷 `/app/data/config/llm-providers.json`（或用 `LLM_PROVIDERS_CONFIG` 指定的私有注册表）登记该模型的端点、能力与价格；不要把内部别名写进公开默认目录。
+
 路径质量评审在后台独立泳道运行，不影响正常路径交付（事件类型与消费者见 `backend/src/bootstrap/schedulers.ts`）。原隔离实验开关已退役，当前没有单独的比较/返工开关。
 
 ### 局域网调试（Windows）
@@ -238,7 +240,7 @@ node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))
 | `SECRET_ENCRYPTION_KEYS` | `keyId:32字节Base64` Keyring，生产必填 | `v1:base64-key` |
 | `AI_API_URL` | AI 服务地址 | `https://api.deepseek.com` |
 | `AI_API_KEY` | AI API 密钥（对话/推理/评测 LLM 网关共用的主密钥） | `sk-xxx` |
-| `AI_MODEL` | 平台唯一默认模型（不再有独立 `AI_MODEL_REASONING`；某 Skill 是否长思考由思考模式/推理强度决定） | `deepseek-v4.1-flash` |
+| `AI_MODEL` | 平台唯一默认模型（不再有独立 `AI_MODEL_REASONING`；某 Skill 是否长思考由思考模式/推理强度决定）。公开默认目录为 DeepSeek 官方现行模型；自建上游请填上游实际模型 id | `deepseek-flash` |
 | `EMBEDDING_API_URL` / `EMBEDDING_MODEL` | 基础设施模型：向量化（资料语义层；不配则 fail-open 回退关键词） | `https://…/v1`、`BAAI/bge-m3` |
 | `RERANK_API_URL` / `RERANK_MODEL` | 基础设施模型：重排（密钥留空沿用 `EMBEDDING_API_KEY`） | `BAAI/bge-reranker-v2-m3` |
 | `DECISION_PROVIDER` | 决策模型 provider（当前已实现 `startlux` / `custom`；旧 `alibaba` 等已下线） | `startlux` |
@@ -272,7 +274,7 @@ SHUTDOWN_DEADLINE_MS=25000
 
 AI_API_URL=https://api.deepseek.com
 AI_API_KEY=sk-your-api-key
-AI_MODEL=deepseek-v4.1-flash
+AI_MODEL=deepseek-flash
 
 INIT_ADMIN_NAME=admin
 # 必须 ≥12 位且含大小写字母和数字；下面这行是**会被启动校验拒绝**的反例，请自行生成强口令

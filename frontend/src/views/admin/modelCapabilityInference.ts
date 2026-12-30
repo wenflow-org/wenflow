@@ -33,10 +33,10 @@ const IMAGE_RE =
    新增用途前先想清楚：这份词表该不该由前端维护，别再把模型名当配置项。 */
 
 const THINKING_RE =
-  /(^|[/_.-])(r1|reasoner|reasoning|thinking?|qwq|o1|o3|o4)([/_.-]|$)|deepseek-r1|deepseek-reasoner|qwen[\d.]*[-_]?qwq|gpt-5|magistral/i
+  /(^|[/_.-])(r1|reasoner|reasoning|thinking?|qwq|o1|o3|o4)([/_.-]|$)|deepseek-r1|deepseek-reasoner|deepseek-(?:flash|v4(?:[.-]\d+)?(?:-pro)?)|qwen[\d.]*[-_]?qwq|gpt-5|magistral/i
 
 const VISION_RE =
-  /(^|[/_.-])(vl|vision|omni)([/_.-]|$)|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|pixtral|llava|internvl|glm-4v|qwen[\d.]*[-_]?vl|step-[\d.]+v|deepseek-vl/i
+  /(^|[/_.-])(vl|vision|omni)([/_.-]|$)|gpt-4o|gpt-4\.1|gpt-5|claude|gemini|pixtral|llava|internvl|glm-4v|qwen[\d.]*[-_]?vl|step-[\d.]+v|deepseek-vl|deepseek-flash/i
 
 const CODE_RE = /code|coder|codestral|starcoder|devstral/i
 const TOOL_RE =

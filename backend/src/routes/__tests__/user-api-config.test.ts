@@ -213,13 +213,13 @@ describe('用户 API 配置连接测试', () => {
     expect(create).not.toHaveBeenCalled()
   })
 
-  it('已下线模型（v4-flash/v4-pro）回显归一为现行默认（#86 收尾）', async () => {
+  it('已下线模型（v4-flash / chat / reasoner）回显归一为现行默认（#86 收尾）', async () => {
     findUnique.mockResolvedValue({
       userId: 'user-1',
       endpoint: null,
       apiKey: null,
       chatModel: 'deepseek-v4-flash',
-      reasoningModel: 'deepseek-v4-pro',
+      reasoningModel: 'deepseek-reasoner',
       enabled: false
     })
     const req = { user: { userId: 'user-1' } }
@@ -228,8 +228,8 @@ describe('用户 API 配置连接测试', () => {
     await routes['GET /'](req, res, jest.fn())
 
     expect(res.statusCode).toBe(200)
-    expect(res.body.data.chatModel).toBe('deepseek-chat')
-    expect(res.body.data.reasoningModel).toBe('deepseek-reasoner')
+    expect(res.body.data.chatModel).toBe('deepseek-flash')
+    expect(res.body.data.reasoningModel).toBe('deepseek-flash')
   })
 
   it('已下线模型禁止写回：PUT 提交 v4-flash 直接 400', async () => {
