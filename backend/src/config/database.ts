@@ -31,7 +31,11 @@ if (process.env.NODE_ENV !== 'production') {
 // - busy_timeout：锁冲突时等待而非立即报 database is locked
 // PostgreSQL 等其余 provider 无此 PRAGMA，忽略即可。
 // 注意：PRAGMA 会返回结果行，必须走 queryRaw（旧实现用 executeRaw + allSettled，静默失效）。
-if (isSqliteDatabaseUrl(process.env.DATABASE_URL)) {
+// WENFLOW_DB_READONLY=1（由 check:quality:readonly 等严格只读入口设置）时跳过连接级
+// PRAGMA 初始化：`journal_mode=WAL` 等会改写 SQLite 文件头，即使只执行 SELECT 也会让
+// 只读检查产生文件级写副作用；未设置该开关时行为与原先完全一致。
+const skipPragmaInit = /^(1|true|yes|on)$/i.test((process.env.WENFLOW_DB_READONLY || '').trim());
+if (!skipPragmaInit && isSqliteDatabaseUrl(process.env.DATABASE_URL)) {
   void initializeSqlitePragmas(prisma, { label: 'database' });
 }
 

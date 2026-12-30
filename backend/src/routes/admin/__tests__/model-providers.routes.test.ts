@@ -222,7 +222,6 @@ describe('错误映射', () => {
       apiKey: 'platform-key',
       defaultModel: 'cm-1',
       defaultReasoningModel: 'cm-1',
-      defaultEvaluationModel: 'cm-1',
       chatModels: [],
       reasoningModels: [],
       lightModels: []
@@ -260,7 +259,6 @@ describe('错误映射', () => {
       apiKey: 'platform-key',
       defaultModel: 'cm-1',
       defaultReasoningModel: 'm-chat',
-      defaultEvaluationModel: 'm-chat',
       chatModels: [],
       reasoningModels: [],
       lightModels: []
@@ -294,7 +292,6 @@ describe('错误映射', () => {
       apiKey: 'platform-key',
       defaultModel: 'cm-1',
       defaultReasoningModel: 'm-chat',
-      defaultEvaluationModel: 'm-chat',
       chatModels: [],
       reasoningModels: [],
       lightModels: []

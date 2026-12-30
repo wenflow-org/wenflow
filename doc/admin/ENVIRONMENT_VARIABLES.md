@@ -71,10 +71,13 @@
 | `SAFE_HTTP_DNS_CACHE` | backend/src/utils/safe-http.ts |
 | `SKILLS_FILE` | backend/src/services/skill-registry/skills-file.ts |
 | `SKILLS_FILE_DISABLED` | backend/src/bootstrap/gateway.ts<br>backend/src/routes/admin/skills.catalog.routes.ts<br>backend/src/core/agent-manifest.ts |
-| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/scripts/deploy-telemetry-schema.js<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/platform/log-retention.service.ts<br>backend/src/operations/database-vacuum.cli.ts<br>backend/src/operations/database-backup.cli.ts |
+| `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/src/utils/runtime-paths.ts（`resolveTelemetrySqlitePath`）<br>backend/scripts/deploy-telemetry-schema.js<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/platform/log-retention.service.ts<br>backend/src/operations/database-vacuum.ts / database-backup.ts / *.cli.ts<br>（可选；不设置则复用主库。Docker 内置 `WENFLOW_DATA_DIR=/app/data` 时 `file:./telemetry.db` 落 `/app/data/telemetry.db` 卷内） |
 | `TTL_CLEANUP_INTERVAL_HOURS` / `TTL_CLEANUP_DRY_RUN` / `TTL_RETENTION_DAYS_<KEY>` | backend/src/services/platform/ttl-cleanup.service.ts<br>（过期凭证 / 幂等账本 / 进程登记 / 系统审计的统一 TTL 清理） |
 | `WENFLOW_RUNTIME_DIR` | backend/src/utils/instance-lock.ts |
 | `WENFLOW_SERVICE_ACCOUNT` | backend/src/services/security/sensitive-storage-permissions.service.ts |
+| `WENFLOW_DATA_DIR` | Docker 镜像 ENV `/app/data`；backend/src/utils/runtime-paths.ts（相对遥测库路径锚点）、backend/scripts/deploy-telemetry-schema.js、backend/src/operations/backup-assets.ts（文件资产默认根）；不改变独立遥测库是否启用 |
+| `WENFLOW_BACKUP_DIR` | backend/src/operations/database-backup.ts / database-backup.cli.ts（正式备份输出根；必须为 Git 工作区外绝对路径） |
+| `WENFLOW_BACKUP_ASSET_ROOTS` | backend/src/operations/backup-assets.ts（`name=path` 逗号分隔；完全覆盖默认文件资产根 materials/config/prompts） |
 
 ## 4. 教学回合 / 提示词
 

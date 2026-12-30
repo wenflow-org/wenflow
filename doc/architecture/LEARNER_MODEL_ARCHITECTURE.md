@@ -133,6 +133,7 @@ type LearnerSnapshot = {
   }
 
   profile: LearnerModelProfile
+  profileSources?: ProfileFieldSources
   dynamicState: LearnerDynamicState
   learningControlState: LearnerLearningControlState
   replanSignal: LearnerReplanSignal
@@ -152,13 +153,14 @@ type LearnerSnapshot = {
 - `cognitive`（CognitiveProfile）
 - `preferences`（LearningPreferences）
 - `emotional`（EmotionalProfile）
-- `behavioral`（BehavioralBaseline）
+- `behavioral`（`BehavioralBaseline | null`：EMA 基线数据源已退役，无观测时为 null）
 - `learning`（LearningState）
 - `history`（InteractionHistory）
 - `narrativeInsights`（LearnerNarrativeInsights）
 - `curriculumControls`（LearnerCurriculumControls）
 - `narratives`（LearnerGoalNarratives，可选：仅在有目标对话数据时存在）
 - `narrativeSource`（画像叙述出处，可选，可为 null）
+- `personaCapturedAt`（人设字段采集时点，可选，可为 null）
 - `derivedInsights`（learningVelocity / optimalSessionLength / recommendedDifficulty / suggestedApproach / riskFactors / strengths）
 
 ### 6.2 LearnerDynamicState
@@ -172,6 +174,7 @@ type LearnerSnapshot = {
 主要内容：
 
 - `lss / ktl / lf / lsb`
+- `lessonScopePathId` / `lessonMetrics`（课内判断所用的路径级指标；缺省时 `lessonMetrics` 等于全局 `metrics`）
 - `recentTrend`
 - `fatigueRisk`
 - `confidenceTrend`
@@ -210,6 +213,8 @@ type PathKnowledgeMemory = {
   learningPathId: string
   pathTitle: string
   pathSummary?: string | null
+  deadline?: string | null
+  startedAt?: string | null
 
   progress: {
     totalMilestones: number
@@ -252,6 +257,7 @@ type PathKnowledgeMemory = {
 
   conceptStates: Array<{
     conceptKey: string
+    conceptId?: string
     label: string
     sourceType: 'task-label' | 'session-knowledge' | 'derived' | 'memory-trace'
     masteryScore: number
@@ -278,8 +284,17 @@ type PathKnowledgeMemory = {
     score?: number
     happenedAt: string
   }>
+
+  // 路径自己的教学基础 / 反复困惑（按证据行 pathId 收窄，避免多路径串台）
+  scopedBackground?: {
+    reusableFoundations: string[]
+    blockedFoundations: string[]
+    recurringConfusions: LearnerRecurringConfusion[]
+  }
 }
 ```
+
+> 字段定义以 `backend/src/agents/profile-learner-model-agent/types.ts` 的 `LearnerPathKnowledgeMemory` 为准；`deadline` / `startedAt` 缺失时不启用落后判据，`scopedBackground` 为旧快照兼容字段（前端缺失时回落 `globalBackground`）。
 
 ### 6.4 LearnerTeachingHints
 
@@ -295,16 +310,15 @@ type PathKnowledgeMemory = {
 
 `TeachingContextBuilder` 不应把完整 learner snapshot 直接传给 `teaching-turn`。
 
-需要将 snapshot 裁剪为教学专用投影：
+需要将 snapshot 裁剪为教学专用投影。字段白名单的唯一事实源是 `backend/src/agents/profile-learner-model-agent/types.ts` 的 `TeachingLearnerProjection`，裁剪逻辑在 `backend/src/services/learner/LearnerProjectionService.ts` 的 `toTeachingProjection(snapshot, options)`；本节与其保持逐字段一致：
 
 ```ts
 type TeachingLearnerProjection = {
   stableProfile: {
-    thinkingStyle: string
-    preferredStyle: string
     theoryVsPractice: string
     sessionLength: string
     confidenceLevel: string
+    selfAssessmentAccuracy?: 'overconfident' | 'accurate' | 'underconfident'
   }
 
   liveState: {
@@ -314,7 +328,10 @@ type TeachingLearnerProjection = {
     lsb: number
     recentTrend: string
     recommendedPacing: string
+    fatigueRisk: 'low' | 'medium' | 'high'
   }
+
+  replanSignal: LearnerReplanSignal
 
   pathContext: {
     pathTitle: string
@@ -332,14 +349,46 @@ type TeachingLearnerProjection = {
     struggling: string[]
   }
 
+  backgroundKnowledge: {
+    blockedFoundations: string[]
+    recentConceptLedger: LearnerBackgroundConceptLedgerItem[]
+    recurringConfusions: LearnerRecurringConfusion[]
+    transferSignals: LearnerTransferSignal[]
+  }
+
+  learningControlState: LearnerLearningControlState
+
+  taskDifficulty?: {
+    baseline: number
+    adjusted: number
+    direction: 'decrease' | 'keep' | 'increase'
+    delta: number
+    cap: number
+    capSource: 'low' | 'medium' | 'high'
+    reasons: string[]
+    evidence: Record<string, unknown>
+  }
+
   teachingHints: {
     promptEnhancement: string
     recommendedApproach: string
     emphasize: string[]
     avoid: string[]
+    riskFactors: string[]
   }
 }
 ```
+
+投影语义要点：
+
+- **stableProfile**：只取 `preferences.theoryVsPractice` / `preferences.sessionLength`、`emotional.confidenceLevel` 与可选的 `cognitive.selfAssessmentAccuracy`。`thinkingStyle` / `preferredStyle` 不在 `TeachingLearnerProjection` 契约中（也不在 `LearnerModelProfile` 中），不应再写入本文档或消费方。
+- **liveState**：`lss/ktl/lf/lsb` 取自 `dynamicState.metrics`（全局聚合）；同时携带 `fatigueRisk`（#183），课堂「该减速」规则依赖它才能生效。
+- **replanSignal**：与 `toReplanProjection().signal` 同源（`LearnerReplanSignal`：#183），使「该重排」结论随课堂载荷送达下一课，而非只进 dashboard 文案与路径重排。
+- **backgroundKnowledge**：用户级跨路径聚合（`globalBackground`），投影按 `recentConceptLedger ≤ 12`、`recurringConfusions ≤ 8`、`transferSignals ≤ 8` 截断后透传（台账行 1:1 透传，不做名字再归并）。`reusableFoundations` 已于 2026-12-09 从课堂投影摘除（仅画像展示/profile-agent 消费），课堂侧不读；`knowledgeStateSummary` 也不进课堂投影。
+- **learningControlState**：整体透传（`paceMode` / `conceptLoad` / `reviewPriority` / `challengeLevelCap` / `checkpointNeed` / `controlFlags` / `shouldAvoidNewConcepts` / `shouldPreferConsolidation`）。`shouldOfferBreak` 已退役，不再是投影字段。
+- **taskDifficulty**：可选字段，仅当调用方传入 `TaskDifficultyAdjustment` 时出现；未传时整个键缺省。
+- **teachingHints**：含 `riskFactors`（#183，画像判定的风险因子）。
+- **不进入投影**：完整 `profile`（`cognitive` / `behavioral` / `history` / `narratives` / `derivedInsights` 等）、`dynamicState` 的 `confidenceTrend` / `recentSessionQuality` / `recommendedInteraction` / `lessonMetrics`、`knowledgeMemory.currentPath` 的 `taskMastery` / `milestoneProgress` / `conceptStates` / `prerequisiteGaps` / `recentEvidence`、`globalSignals.severeStrugglingConcepts` 与 `scope` / `freshness` 外壳。
 
 ## 8. 信号作用域与多路径边界
 
@@ -373,7 +422,7 @@ type TeachingLearnerProjection = {
 #### 教学现场级（短暂，不跨课）
 
 - `teachingHints`（`promptEnhancement` / `emphasize` / `avoid` / `riskFactors`）
-- `checkpointNeed`、`shouldOfferBreak`
+- `learningControlState` 中的 `checkpointNeed`（`shouldOfferBreak` 已退役）
 - `recommendedInteraction`（`hintTiming` / `encouragement` / `challenge`）
 
 ### 8.2 跨路径并集消费机制
@@ -600,6 +649,7 @@ query：
 
 - `toTeachingProjection(snapshot)`
 - `toReplanProjection(snapshot)`
+- `toPlanningProjection(snapshot)`（新建路径时的难度校准证据）
 
 ### 13.4 `LearnerSnapshotRefreshService`
 

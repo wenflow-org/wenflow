@@ -139,7 +139,6 @@ function readyCfg() {
     apiKeyConfigured: true,
     availableModels: ['deepseek-v4.1-flash', 'agnes-3.0-flash'],
     defaultModel: 'deepseek-v4.1-flash',
-    defaultEvaluationModel: 'deepseek-v4.1-flash',
     connectionStatus: 'connected',
     lastCheckedAt: '2026-12-06T03:00:00.000Z',
   }
@@ -151,7 +150,6 @@ function emptyCfg() {
     apiKeyConfigured: false,
     availableModels: [],
     defaultModel: '',
-    defaultEvaluationModel: '',
     connectionStatus: 'unknown',
     lastCheckedAt: '',
   }

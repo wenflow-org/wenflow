@@ -117,6 +117,22 @@ Compose 首次启动会把镜像附带的提示词初始化到持久卷的 `/app
 
 Compose 的 `migrate` 服务在全新数据卷上会把镜像内 `/app/config` 下的 `llm-providers.json`、`mcp.json` 种子化到 `/app/data/config`（已有文件不覆盖，管理台后续修改在容器重建后保留）；`backend` 服务通过 `LLM_PROVIDERS_CONFIG=/app/data/config/llm-providers.json` 与 `MCP_CONFIG_PATH=/app/data/config/mcp.json` 读取这两份可写配置。因此模型供应商/默认模型与平台 MCP 配置的持久化位置是数据卷的 `/app/data/config`，不是镜像内只读的 `/app/config`。
 
+镜像内置 `WENFLOW_DATA_DIR=/app/data`，`wenflow_data` 卷是唯一持久化数据根：主库 `/app/data/dev.db`、System DB `/app/data/system.db`、提示词 `/app/data/prompts`、可写配置 `/app/data/config`、资料上传 `/app/data/uploads/materials`（可用 `MATERIAL_UPLOAD_DIR` 覆盖，默认 `cwd/data/uploads/materials`）。**独立遥测库保持 opt-in**：compose 不注入 `TELEMETRY_DATABASE_URL`，只有你在 `backend/.env` 显式设置时才会启用第三库；既有两库部署不会因此被切成三库。一旦启用，`TELEMETRY_DATABASE_URL=file:./telemetry.db` 在 Docker 内统一解析为 `/app/data/telemetry.db`（卷内），运行时遥测客户端、`prisma:migrate:deploy:all` / `deploy-telemetry-schema.js`、备份/还原与 vacuum 共用同一口径（`WENFLOW_DATA_DIR` 下的相对路径不允许用 `..` 逃出数据卷）。
+
+> **从旧版升级（已启用独立遥测库）**：旧版 Docker 把相对遥测库路径锚在镜像层 `/app/prisma/telemetry.db`（不在 `wenflow_data` 卷内），重建容器会丢失。升级前先在旧栈仍运行时把该文件导出，再在新版本首次 migrate 建好 `/app/data/telemetry.db` 后、启动 backend 前放回数据卷并修正属主：
+>
+> ```bash
+> # 旧栈仍在运行时导出到宿主机
+> docker compose cp backend:/app/prisma/telemetry.db ./telemetry-db.legacy
+> # 升级并完成一次 migrate（会创建 /app/data/telemetry.db），然后停后端导入旧库
+> docker compose stop backend
+> docker run --rm -v wenflow_wenflow_data:/data -v "$PWD":/host node:22.23.4-slim \
+>   sh -c 'cp /host/telemetry-db.legacy /data/telemetry.db && chown 10001:10001 /data/telemetry.db'
+> docker compose start backend
+> ```
+>
+> 若旧遥测库已不可恢复，可保持 `TELEMETRY_DATABASE_URL` 不设置（回退主库）后按上方流程重新启用；自定义 `COMPOSE_PROJECT_NAME` 时请替换卷名。
+
 > **自建 / 中转上游（如 newapi）**：公开默认目录只登记 DeepSeek 官方现行模型（`deepseek-flash` 默认，`deepseek-v4-pro` 可选）。若上游使用不同模型 id（例如本部署当前为 `deepseek-v4.1-flash`，该上游不识别 `deepseek-flash`），请把 `AI_API_URL` 指向该上游，`AI_MODEL` 填该上游实际提供的模型 id，并在管理台「模型与接入」或数据卷 `/app/data/config/llm-providers.json`（或用 `LLM_PROVIDERS_CONFIG` 指定的私有注册表）登记该模型的端点、能力与价格；不要把内部别名写进公开默认目录。
 
 路径质量评审在后台独立泳道运行，不影响正常路径交付（事件类型与消费者见 `backend/src/bootstrap/schedulers.ts`）。原隔离实验开关已退役，当前没有单独的比较/返工开关。
@@ -247,6 +263,8 @@ node -e "console.log('v1:'+require('crypto').randomBytes(32).toString('base64'))
 | `HOST` | 后端监听地址；开发/裸机默认 `127.0.0.1`，容器内显式 `0.0.0.0`（`-Lan` 临时覆盖为 `0.0.0.0`） | `127.0.0.1` |
 | `SEARCH_API_KEY` / `FETCH_API_KEY` | 联网搜索与抓取外挂密钥（TinyFish 免费） | `tfk-…` |
 | `DATABASE_URL` | 本地 SQLite 数据库路径 | `file:./dev.db` |
+| `TELEMETRY_DATABASE_URL` | 可选独立遥测库；不设置则复用主库（不会启用第三库）。Docker 下相对路径落 `/app/data` 卷内 | `file:./telemetry.db` |
+| `WENFLOW_DATA_DIR` | 数据卷根；Docker 镜像内置 `/app/data`，用于锚定相对遥测库路径与备份文件资产默认根 | `/app/data` |
 | `CORS_ORIGIN` | 允许来源（逗号分隔） | `https://demo.example.com` |
 | `FRONTEND_URL` | 前端主地址 | `https://demo.example.com` |
 | `TRUST_PROXY` | 直接连接后端的受信代理 IP/CIDR（或逗号分隔列表 / 非负跳数）；生产禁止 `true`（启动拒绝），非法值启动失败；`ADMIN_ACCESS_MODE` 非 `any` 时 `true`/跳数会被判为可伪造管理端白名单 | `127.0.0.1` |
@@ -290,6 +308,24 @@ INIT_ADMIN_PASSWORD=CHANGE_ME_before_deploy
 5. 再次运行 `npm run secrets:audit`，确认 `pending=0` 且 `failed=0`。
 6. 完成备份恢复验证后再部署或重启服务；旧 Key 只能在确认所有历史密文和备份都不再需要后删除。
 
+以上迁移逻辑已放在可编译进 `dist/` 的 operations CLI（`dist/operations/secrets-migration.cli.js`，service 位于 `backend/src/services/security/secret-migration.service.ts`），runtime 镜像不依赖 ts-node 或 `src/` 即可执行；本地 `npm run secrets:audit` / `npm run secrets:migrate` 仍走原 `src/scripts/migrate-database-secrets.ts`（ts-node 薄封装），行为与参数不变。Docker 部署把上面第 3~5 步替换为（`--no-deps` 只启动一次性容器，不触发 migrate/backend 依赖）：
+
+```bash
+# 先备份（见「数据库备份与恢复」）；编辑 backend/.env 保留旧 Key + 新 Key，并把 CURRENT_KEY_ID 指向新 Key
+docker compose stop backend
+# 审计（默认 --mode=db，只统计不写库）
+docker compose run --rm --no-deps --entrypoint node backend dist/operations/secrets-migration.cli.js
+# 执行迁移（幂等；写主库/System 库）
+docker compose run --rm --no-deps --entrypoint node backend dist/operations/secrets-migration.cli.js --apply
+# 再次审计，确认 pending=0 且 failed=0
+docker compose run --rm --no-deps --entrypoint node backend dist/operations/secrets-migration.cli.js
+# 可选：迁移 /app/data/config/mcp.json 里的明文或旧 Key 密文（可先去掉 --apply 做 audit）
+docker compose run --rm --no-deps --entrypoint node backend dist/operations/secrets-migration.cli.js --mode=mcp --file=/app/data/config/mcp.json --apply
+docker compose start backend
+```
+
+`run --rm` 使用 backend 服务的同一镜像、`backend/.env`、数据卷与命令环境（`WENFLOW_DATA_DIR=/app/data`），因此读写的就是线上库与 `/app/data/config/mcp.json`；`--mode=db` 与 `--mode=mcp` 是两次独立调用（与本地脚本一致）。`--help` 可查看全部参数。未确认旧 Key 的所有密文和备份都已迁完前，不要把旧 Key 从 `SECRET_ENCRYPTION_KEYS` 删除。
+
 启动期 Keyring 连续性校验（T9-03）：后端会在运行目录（本地默认 `backend/.runtime/keyring-fingerprint.json`，容器为 `WENFLOW_RUNTIME_DIR` 下的同类标记）记录**曾经用过的 Key 指纹**（只有 `sha256:` 指纹，不含密钥原文）。之后重启时若 `SECRET_ENCRYPTION_KEYS` 缺少任一历史 Key（或同 keyId 的值变了），进程会拒绝启动并打印缺失的 keyId、标记文件路径与修复命令，而不是带着解不开的密文继续运行、让 `/readyz` 误报「AI 未配置」。
 
 - 轮换时按上面步骤**保留旧 Key** 即可正常启动，并与 T9-02 的备份校验兼容。
@@ -313,7 +349,14 @@ chmod 700 /var/backups/wenflow
 chmod 600 /var/backups/wenflow/*
 ```
 
-备份至少包含主库、System DB、当前及仍需解密历史数据的旧 Keyring。恢复演练必须在隔离副本上进行，不能直接覆盖运行中的数据库。
+备份至少包含主库、System DB（启用独立遥测库时含遥测库）、当前及仍需解密历史数据的旧 Keyring，以及数据卷中的**文件资产**：资料上传、可写配置、提示词快照。恢复演练必须在隔离副本上进行，不能直接覆盖运行中的数据库。
+
+文件资产范围（默认根可用 `WENFLOW_BACKUP_ASSET_ROOTS="name=path,..."` 完全替换）：
+
+- `materials`：`MATERIAL_UPLOAD_DIR`，未设置时 `<backend>/data/uploads/materials`（Docker 为 `/app/data/uploads/materials`）；含用户资料正文、记录 JSON、向量索引等伴生文件。
+- `config`：`LLM_PROVIDERS_CONFIG` 与 `MCP_CONFIG_PATH` 所在目录（裸机默认 `backend/config`；Docker 为 `/app/data/config`，含 `llm-providers.json`、`mcp.json`、`agent-catalog.json` 等）。
+- `prompts`：`PROMPTS_DIR`，否则 `CORE_FILES_DIR` 的父目录，否则仓库 `prompts/`（Docker 为 `/app/data/prompts`），含 core / orchestration / manifests / `skills.yaml` / `agent-snapshots.md` 等提示词快照。
+- 自动排除：数据库文件（`*.db` / `*.sqlite*` 及 `-wal`/`-shm`/`-journal`）、日志（`logs/`、`*.log`）、临时与备份目录（隐藏文件/目录含 `.partial-*`、`backups/`、`tmp/`、`temp/`、`cache/`、`node_modules/`、`*.tmp`、`*.swp`、`*~`）。`prompts/backups/`（提示词编辑回滚快照）属于备份目录，不在备份集内。符号链接/Junction 一律不跟随、不备份。
 
 不要复制运行中的 `.db` 文件；已提交数据可能仍在 WAL 中。正式备份流程：
 
@@ -322,13 +365,13 @@ chmod 600 /var/backups/wenflow/*
 $env:WENFLOW_BACKUP_DIR = 'D:\WenFlowBackups'
 npm run database:backup:create -- --confirm-quiesced
 
-# 2. 在不连接运行库的隔离临时目录中验证 SHA-256、完整性、外键、表归属、migration 和 Keyring 指纹。
+# 2. 在不连接运行库的隔离临时目录中验证数据库与文件资产的 SHA-256、大小、完整性、外键、表归属、migration 和 Keyring 指纹。
 npm run database:backup:verify -- 'D:\WenFlowBackups\<backup-id>'
 ```
 
-也可通过 `--output <绝对目录>` 覆盖 `WENFLOW_BACKUP_DIR`。命令拒绝仓库内目录、源数据库目录、符号链接/Junction、不安全权限和旧式 SQLite URL。备份先写入 `.partial-*` staging，双库验证通过后才原子发布正式目录。
+也可通过 `--output <绝对目录>` 覆盖 `WENFLOW_BACKUP_DIR`。命令拒绝仓库内目录、源数据库目录、文件资产目录、符号链接/Junction、不安全权限和旧式 SQLite URL。备份先写入 `.partial-*` staging（数据库与 `files/<root>/<相对路径>` 文件资产都在 staging 内完成校验），全部通过后才原子发布正式目录。
 
-`manifest.json` 不保存源路径、数据库 URL 或 Keyring 原文，只保存数据库 SHA-256、migration 信息和 Keyring 指纹。Keyring 必须单独保存在加密的 Secret Manager 或运维备份中。
+当前 manifest 为 `schemaVersion: wenflow-sqlite-backup/v2`：除数据库 SHA-256、migration 信息与 Keyring 指纹外，`files[]` 记录每个资产的来源（`root` 逻辑根名 + 相对路径 `path`）、备份内位置 `file`、`sha256`、`bytes` 与 `modifiedAt`，`assetRoots[]` 记录各根的文件数与总字节数。manifest 不保存宿主机绝对路径、数据库 URL 或 Keyring 原文；`verify` 会校验 manifest 结构、计数自洽以及每个文件的大小与 SHA-256。**旧版 v1（仅数据库）manifest 仍可 `verify` / `restore`**：restore 只还原数据库，不触碰文件资产。Keyring 必须单独保存在加密的 Secret Manager 或运维备份中。
 
 SQLite Online Backup 保证每个数据库各自一致，但两个独立数据库不构成跨库原子快照，因此 manifest 固定记录 `pairAtomic: false`。只有在写流量停止后才能确认 `--confirm-quiesced`。
 
@@ -343,13 +386,19 @@ docker compose -f docker-compose.operations.yml run --rm backup
 docker compose start backend
 ```
 
-独立的 `docker-compose.operations.yml` 不影响常规 `docker compose up`。两个 compose 文件的默认项目名都已固定为 `wenflow`，主数据卷默认名因此是 `wenflow_wenflow_data`，与 operations 外部卷默认值一致；若自定义 `COMPOSE_PROJECT_NAME`，备份/还原命令必须使用同一个值。若此前是从非 `wenflow` 目录启动的旧部署，请继续用当时的目录名作为 `COMPOSE_PROJECT_NAME`（否则会指向新卷），或先确认数据已迁移再切换。`backup` service 在 `stop backend` 后以读写方式短时挂载现有主数据卷（SQLite 主库/系统库固定为 WAL 模式，需要可写目录创建 `-shm`；备份程序只用只读连接读库），并将备份写入独立宿主目录。不要把 `/app/backups` 映射回 `wenflow_data`。
+独立的 `docker-compose.operations.yml` 不影响常规 `docker compose up`。两个 compose 文件的默认项目名都已固定为 `wenflow`，主数据卷默认名因此是 `wenflow_wenflow_data`，与 operations 外部卷默认值一致；若自定义 `COMPOSE_PROJECT_NAME`，备份/还原命令必须使用同一个值。若此前是从非 `wenflow` 目录启动的旧部署，请继续用当时的目录名作为 `COMPOSE_PROJECT_NAME`（否则会指向新卷），或先确认数据已迁移再切换。`backup` service 在 `stop backend` 后以读写方式短时挂载现有主数据卷（SQLite 主库/系统库固定为 WAL 模式，需要可写目录创建 `-shm`；备份程序只用只读连接读库），`WENFLOW_DATA_DIR=/app/data` 保证它按与 backend/migrate 相同的口径读取 `/app/data/prompts`、`/app/data/config`、`/app/data/uploads/materials`（或 `backend/.env` 覆盖的资产路径）与相对遥测库路径，并把数据库和 `files/` 文件资产一并写入独立宿主目录。不要把 `/app/backups` 映射回 `wenflow_data`。
 
 不要在数据卷仍保留时删除/重建 `backend/.env`：`docker-start.sh` 会为新 `.env` 生成新的 `SECRET_ENCRYPTION_KEYS`（`v1`），旧库里的加密密钥将无法解密；此时启动会被上文的 Keyring 连续性校验拦截并列出缺失 keyId。请先用备份中的旧 `SECRET_ENCRYPTION_KEYS`（或旧 `.env`）恢复；若确认旧密文与备份都不再需要，才按上文删除标记文件或使用一次性放行开关。
 
 #### 从备份还原（停写窗口）
 
-还原会覆盖当前 SQLite 库文件，**必须先停止后端**；工具先执行与 `verify` 相同的完整校验（SHA-256、完整性、外键、表归属、migration、Keyring），随后逐库写入临时文件、清掉旧库遗留的 `-wal`/`-shm`/`-journal` 并原子替换。备份包含的库（2 或 3 个）必须与当前 `DATABASE_URL` / `SYSTEM_DATABASE_URL` / `TELEMETRY_DATABASE_URL` 配置一致，否则拒绝（避免三库部署只还原两库）；当前 `SECRET_ENCRYPTION_KEYS` 必须仍包含备份 manifest 所需的历史密钥。
+还原会覆盖当前 SQLite 库文件与备份中的文件资产，**必须先停止后端**；工具先执行与 `verify` 相同的完整校验（数据库与资产 SHA-256/大小、完整性、外键、表归属、migration、Keyring），全部通过后才动手：
+
+- v2 备份：先把文件资产逐个写入目标同目录临时文件、fsync 后原子 rename，再按原语义逐库写入临时文件、清掉旧库遗留的 `-wal`/`-shm`/`-journal` 并原子替换。资产目标路径在写盘前预检（禁止路径逃逸、符号链接/Junction 与非常规文件）；资产还原失败时数据库尚未被替换。资产还原是**覆盖式**的：恢复备份中存在的文件，不会删除备份之后新增的文件（如需完全回滚到备份时点，请先移走/清空对应资产目录，或在全新数据卷上还原）；资产根逻辑名必须与当前配置一致（`materials` / `config` / `prompts`，或 `WENFLOW_BACKUP_ASSET_ROOTS` 自定义的同名根），否则拒绝并提示对齐 env。
+- v1 旧备份（仅数据库）：只还原数据库，不读取也不改动任何文件资产；`restoredFiles` 为空。
+- 数据库角色仍须一致：备份包含的库（2 或 3 个）必须与当前 `DATABASE_URL` / `SYSTEM_DATABASE_URL` / `TELEMETRY_DATABASE_URL` 配置一致，否则拒绝（避免三库部署只还原两库）；当前 `SECRET_ENCRYPTION_KEYS` 必须仍包含备份 manifest 所需的历史密钥。
+
+数据库逐库原子替换、文件逐文件原子替换，但「数据库 + 文件资产」整体不构成跨资源原子事务；恢复演练应在隔离副本上验证后再操作生产。
 
 ```bash
 # 本地（需先构建 dist；会覆盖 backend/prisma 下当前配置的库）
@@ -362,7 +411,7 @@ docker compose start backend
 curl -fsS http://127.0.0.1:${NGINX_PORT:-80}/readyz
 ```
 
-还原后 Observability/遥测库以 manifest 中记录的同一组库为准；若备份 manifest 没有 telemetry 条目而当前已配置 `TELEMETRY_DATABASE_URL`，需先移除该变量（或改用含三库的备份）。还原前建议先对当前库再做一次备份。
+还原后 Observability/遥测库以 manifest 中记录的同一组库为准；若备份 manifest 没有 telemetry 条目而当前已配置 `TELEMETRY_DATABASE_URL`，需先移除该变量（或改用含三库的备份）。Docker 下 `TELEMETRY_DATABASE_URL=file:./telemetry.db` 与 `WENFLOW_DATA_DIR=/app/data` 使备份/还原都指向 `/app/data/telemetry.db`，与运行时和迁移一致。还原前建议先对当前库与文件资产再做一次备份。
 
 应用提供只读权限审计和显式修复命令：
 

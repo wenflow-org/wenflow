@@ -12,9 +12,9 @@ export interface LiveApiConfig {
   apiKeyConfigured: boolean
   availableModels: string[]
   /** 平台默认模型：没单独指定模型的 Skill 都走它（平台只有这一个默认——推理与否由
-      该 Skill 的思考模式 / 推理强度决定，不是换一个模型）。2026-11-04 起不再有「默认推理模型」。 */
+      该 Skill 的思考模式 / 推理强度决定，不是换一个模型）。2026-11-04 起不再有「默认推理模型」；
+      2026-12-30（D-06）起评估类 Skill 同样继承它，不再有独立评估默认模型。 */
   defaultModel: string
-  defaultEvaluationModel: string
   defaultThinkingMode: 'default' | 'enabled' | 'disabled'
   defaultReasoningEffort: 'default' | 'low' | 'high' | 'max'
   /** 输出格式默认（2026-10-22 走查：模型详情页按模型下沉；平台级保留缺省 none） */
@@ -41,7 +41,6 @@ async function fetchLiveApiConfig(): Promise<void> {
     apiKeyConfigured: !!d.apiKeyConfigured,
     availableModels: d.availableModels || [],
     defaultModel: d.defaultModel || '',
-    defaultEvaluationModel: d.defaultEvaluationModel || '',
     defaultThinkingMode: d.defaultThinkingMode || 'default',
     defaultReasoningEffort: d.defaultReasoningEffort || 'default',
     defaultResponseFormat: d.defaultResponseFormat === 'json_object' ? 'json_object' : 'none',
@@ -80,7 +79,6 @@ export async function liveSaveApiConfig(data: {
   apiKey: string
   availableModels: string[]
   defaultModel: string
-  defaultEvaluationModel: string
   defaultThinkingMode?: 'default' | 'enabled' | 'disabled'
   defaultReasoningEffort?: 'default' | 'low' | 'high' | 'max'
   defaultResponseFormat?: 'none' | 'json_object'
@@ -113,7 +111,6 @@ export async function liveSetDefaultModel(patch: {
     apiKey: '',
     availableModels: c.availableModels,
     defaultModel: patch.defaultModel ?? c.defaultModel,
-    defaultEvaluationModel: c.defaultEvaluationModel
   })
   await fetchLiveApiConfig()
 }

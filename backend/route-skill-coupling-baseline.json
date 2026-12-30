@@ -1,9 +1,9 @@
 {
-  "generatedAt": "2026-12-28",
+  "generatedAt": "2026-12-30",
   "note": "路由层 → skills 直接 import 计数冻结表（按文件区分 runtime / typeOnly）；只许下降，新增文件/引用或计数上涨失败。--update 仅允许收缩。",
   "rule": "src/routes/**（不含测试）直接 import src/skills/**（相对路径或 @/skills）按文件计数；import type / export type 计入 typeOnly，其余静态/副作用/动态 import/require 计入 runtime。",
   "totals": {
-    "runtime": 11,
+    "runtime": 10,
     "typeOnly": 0
   },
   "files": {
@@ -12,7 +12,7 @@
       "typeOnly": 0
     },
     "src/routes/admin/skills.helpers.ts": {
-      "runtime": 9,
+      "runtime": 8,
       "typeOnly": 0
     },
     "src/routes/goal-conversation.ts": {

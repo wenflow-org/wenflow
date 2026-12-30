@@ -56,7 +56,6 @@ export interface YamlSnapshot {
   retryBaseDelayMs: number | null
   platformRpmLimit: number | null
   defaultModel: string
-  defaultEvaluationModel: string
   platformModels: ProviderModelView[]
   infra: { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView }
 }
@@ -70,7 +69,6 @@ export interface ParsedYamlDoc {
     platformRpmLimit?: number
   }
   defaultModel?: string
-  defaultEvaluationModel?: string
   models?: YamlModel[]
   embedding?: Record<string, unknown>
   rerank?: Record<string, unknown>
@@ -140,7 +138,7 @@ export function yamlDecisionFromView(e: InfraEntryView | undefined): Record<stri
 export function serializeConfigText(
   platform: ProviderView | undefined,
   infra: { embedding?: InfraEntryView; rerank?: InfraEntryView; decision?: InfraEntryView },
-  current: { apiUrl?: string; defaultModel?: string; defaultEvaluationModel?: string } | null | undefined,
+  current: { apiUrl?: string; defaultModel?: string } | null | undefined,
   formApiUrl: string,
   rel: YamlReliabilitySnapshot | null,
 ): string {
@@ -155,9 +153,6 @@ export function serializeConfigText(
   const doc: Record<string, unknown> = {
     connection: connDoc,
     defaultModel: current?.defaultModel ?? '',
-    ...(current?.defaultEvaluationModel && current.defaultEvaluationModel !== current.defaultModel
-      ? { defaultEvaluationModel: current.defaultEvaluationModel }
-      : {}),
     models: (platform?.models ?? []).map(yamlModelFromView),
     embedding: yamlInfraFromView(infra.embedding),
     rerank: yamlInfraFromView(infra.rerank),

@@ -17,11 +17,10 @@
   },
   "oversize": {
     "src/composers/prompt-composer.ts": 756,
-    "src/gateway/api-gateway/router.ts": 613,
+    "src/gateway/api-gateway/router.ts": 601,
     "src/utils/safe-http.ts": 825
   },
   "directionExempt": [
-    "src/services/jobs/handlers/learner-followup.jobs.ts -> ../../../modules/virtual-lab/services/story-chapter.service",
     "src/services/topic-pack/topic-pack-validation.service.ts -> ../../modules/virtual-lab/blackbox-runner",
     "src/services/topic-pack/topic-pack-validation.service.ts -> ../../modules/virtual-lab/session-factory"
   ]

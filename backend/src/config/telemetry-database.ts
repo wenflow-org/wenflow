@@ -2,7 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { resolve } from 'path';
 import prisma from './database';
 import { logger } from '../utils/logger';
-import { resolveSqlitePath, sqliteUrlQuerySuffix } from '../utils/runtime-paths';
+import { resolveTelemetrySqlitePath, sqliteUrlQuerySuffix } from '../utils/runtime-paths';
 import { initializeSqlitePragmas, isSqliteDatabaseUrl, withSqliteConnectionParams } from './sqlite-pragmas';
 
 const globalForTelemetryPrisma = globalThis as unknown as {
@@ -14,13 +14,16 @@ const telemetryDatabaseUrl = (process.env.TELEMETRY_DATABASE_URL || '').trim();
 const isSplit = telemetryDatabaseUrl.length > 0;
 
 /**
- * 遥测库复用主库 PrismaClient（schema 位于 backend/prisma），相对 SQLite 路径的锚点是
- * `backend/prisma` 而不是 `prisma/telemetry`。迁移/备份脚本必须用同一锚点，
- * 否则 `file:./telemetry.db` 会被部署脚本写到 `prisma/telemetry/telemetry.db`，
- * 与运行时实际读写的 `prisma/telemetry.db` 分裂成两个文件。
+ * 遥测库复用主库 PrismaClient（schema 位于 backend/prisma）。相对 SQLite 路径解析统一走
+ * resolveTelemetrySqlitePath：裸机/开发锚在 `backend/prisma`（不是 `prisma/telemetry`）；
+ * Docker 镜像设置 `WENFLOW_DATA_DIR=/app/data` 后锚在数据卷根，`file:./telemetry.db` 落到
+ * `/app/data/telemetry.db`，不再写进镜像层 `/app/prisma`。迁移/备份/还原/vacuum 必须同口径。
  */
 const telemetrySchemaDir = resolve(__dirname, '..', '..', 'prisma');
-const telemetryDbFile = resolveSqlitePath(telemetryDatabaseUrl, telemetrySchemaDir);
+const telemetryDbFile = resolveTelemetrySqlitePath(telemetryDatabaseUrl, {
+  schemaDirectory: telemetrySchemaDir,
+  dataDirectory: process.env.WENFLOW_DATA_DIR
+});
 const telemetryDatasourceUrl = telemetryDbFile
   ? `file:${telemetryDbFile}${sqliteUrlQuerySuffix(telemetryDatabaseUrl)}`
   : telemetryDatabaseUrl;
@@ -36,7 +39,12 @@ function createTelemetryClient(url: string): PrismaClient {
     globalForTelemetryPrisma.__wenflowTelemetryPrisma = client;
   }
 
-  if (isSqliteDatabaseUrl(url) && !globalForTelemetryPrisma.__wenflowTelemetryPragmasInitialized) {
+  // WENFLOW_DB_READONLY=1（由 check:quality:readonly 等严格只读入口设置）时跳过连接级
+  // PRAGMA 初始化：split 遥测库在 import 时即创建客户端，`journal_mode=WAL` / auto_vacuum
+  // 等会建库或改写 SQLite 文件头，即使只执行 SELECT 也会让只读检查产生文件级写副作用；
+  // 未设置该开关时行为与原先完全一致。
+  const skipPragmaInit = /^(1|true|yes|on)$/i.test((process.env.WENFLOW_DB_READONLY || '').trim());
+  if (!skipPragmaInit && isSqliteDatabaseUrl(url) && !globalForTelemetryPrisma.__wenflowTelemetryPragmasInitialized) {
     globalForTelemetryPrisma.__wenflowTelemetryPragmasInitialized = true;
     // 遥测库沿用历史 auto_vacuum=INCREMENTAL；统一走 queryRaw（PRAGMA 有结果行）
     void initializeSqlitePragmas(client, { label: 'telemetry-db', autoVacuum: true }).catch((error) => {

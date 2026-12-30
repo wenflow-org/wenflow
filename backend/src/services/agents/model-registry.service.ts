@@ -79,10 +79,6 @@ export interface ModelRegistryOverview {
     defaultModelConfigured: string | null;
     defaultModelResolved: string | null;
     defaultModelSource: 'alias' | 'concrete' | 'unset';
-    /** 评估默认路由（platform_api_configs.defaultEvaluationModel，经 api-config 页配置） */
-    defaultEvaluationModelConfigured: string | null;
-    defaultEvaluationModelResolved: string | null;
-    defaultEvaluationModelSource: 'alias' | 'concrete' | 'unset';
   };
   /** 运行时实际默认（2026-10-24）：平台没配时可能落 env，界面需要说清来源 */
   runtimeDefaults: {
@@ -197,24 +193,17 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
   });
 
   const defaultModel = platform?.defaultModel ?? null;
-  // 评估默认是真实存在的独立路由（api-config 页可配置，schema defaultEvaluationModel）；
-  // 运行时经 apiConfig.service 读取。总览只展示 platform 行上的已配置值，不做 env 兜底/伪造。
-  // （2026-11-04：平台不再有「默认推理模型」——推理与否由 Skill 的思考模式 / 推理强度决定。）
-  const evaluationModel = platform?.defaultEvaluationModel ?? null;
+  // 总览只展示 platform 行上的已配置值，不做 env 兜底/伪造。
+  // 2026-11-04：平台不再有「默认推理模型」——推理与否由 Skill 的思考模式 / 推理强度决定。
+  // 2026-12-30（D-06）：也不再有不参与运行时的 defaultEvaluationModel 读数/告警；DB 列仅作遗留保留。
   const chatSelection = defaultModel ? selectModelForAlias(defaultModel, { overrides: dbLists }) : null;
-  const evaluationSelection = evaluationModel ? selectModelForAlias(evaluationModel, { overrides: dbLists }) : null;
 
   // 平台默认必须落在已注册目录内（含别名展开）。指向目录外的模型（如历史遗留的评测专用 id）
   // 在运行时无可用渠道、请求直接 transport 失败，且未单独配模型的 skill 会静默继承它。
   // 这里把它变成可见的配置漂移告警——与别名告警同一面（管理端「模型注册表」页渲染）。
-  for (const [label, configured, selection] of [
-    ['默认模型', defaultModel, chatSelection],
-    ['评估默认模型', evaluationModel, evaluationSelection],
-  ] as const) {
-    const resolved = selection?.model ?? configured;
-    if (!resolvesToRegisteredModel(resolved, dbLists)) {
-      warnings.push(`平台${label}「${configured}」不在已注册模型目录中（llm-providers.json）：运行时会因无可用渠道失败；未单独配置模型的 skill 会继承它。请改到目录内模型或用已注册别名。`);
-    }
+  const resolvedDefaultModel = chatSelection?.model ?? defaultModel;
+  if (!resolvesToRegisteredModel(resolvedDefaultModel, dbLists)) {
+    warnings.push(`平台默认模型「${defaultModel}」不在已注册模型目录中（llm-providers.json）：运行时会因无可用渠道失败；未单独配置模型的 skill 会继承它。请改到目录内模型或用已注册别名。`);
   }
 
   const models = await Promise.all(AVAILABLE_MODELS.map(async (model) => ({
@@ -308,10 +297,7 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     defaults: {
       defaultModelConfigured: defaultModel,
       defaultModelResolved: chatSelection?.model ?? defaultModel,
-      defaultModelSource: defaultModel ? (chatSelection ? 'alias' : 'concrete') : 'unset',
-      defaultEvaluationModelConfigured: evaluationModel,
-      defaultEvaluationModelResolved: evaluationSelection?.model ?? evaluationModel,
-      defaultEvaluationModelSource: evaluationModel ? (evaluationSelection ? 'alias' : 'concrete') : 'unset'
+      defaultModelSource: defaultModel ? (chatSelection ? 'alias' : 'concrete') : 'unset'
     },
     /* 运行时真正用的默认（2026-10-24）：台面上的 defaults 只报「平台配了什么」（unset 就是没配），
        但运行时还会落 env AI_MODEL。来源必须能被界面说清，否则「没配默认为什么还有模型」只能靠猜。 */

@@ -10,7 +10,20 @@ COPY backend/package.json backend/package-lock.json ./
 # 共享契约包以 file:../packages/contracts 被引用：WORKDIR=/app → 解析到 /packages/contracts
 COPY packages/contracts/ /packages/contracts/
 # 链接依赖不会自动安装契约包自身依赖；schemas 子入口运行时 require('zod')，必须单独 npm ci
-RUN npm --prefix /packages/contracts ci && npm ci
+# sqlite3@6 的 napi 预编译二进制要求 GLIBC_2.38，而 builder/runtime 同为 node:22.23.4-slim
+# （Debian bookworm / glibc 2.36），直接下载预编译包会让 runtime 加载失败：
+# `ERR_DLOPEN_FAILED: libm.so.6: version GLIBC_2.38 not found`（备份/还原/vacuum CLI 依赖 sqlite3）。
+# 处理：在 builder 强制从源码重编 sqlite3，链接与 runtime 相同的 glibc。node-gyp@12 自行下载解包
+# headers 在当前环境报 `extract needs input or file`，故先用 node fetch + 系统 tar 预取同版本 headers，
+# 再显式 `npm rebuild sqlite3 --build-from-source --nodedir=...`（builder 已装 python3/make/g++；
+# 仅靠 npm_config_build_from_source 环境变量在 npm ci 下不生效，实测仍留下预编译二进制）。
+RUN node -e "fetch('https://nodejs.org/download/release/v22.23.4/node-v22.23.4-headers.tar.gz').then(r => { if (!r.ok) throw new Error('headers HTTP ' + r.status); return r.arrayBuffer(); }).then(b => require('fs').writeFileSync('/tmp/node-headers.tar.gz', Buffer.from(b)))" \
+  && mkdir -p /tmp/node-headers \
+  && tar -xzf /tmp/node-headers.tar.gz -C /tmp/node-headers --strip-components=1 \
+  && npm --prefix /packages/contracts ci \
+  && npm ci \
+  && npm rebuild sqlite3 --build-from-source --nodedir=/tmp/node-headers --foreground-scripts \
+  && rm -rf /tmp/node-headers /tmp/node-headers.tar.gz
 
 COPY backend/prisma/ ./prisma/
 RUN npx prisma generate
@@ -42,7 +55,16 @@ COPY packages/contracts/ /packages/contracts/
 # 同上：契约包运行期依赖必须装在 /packages/contracts/node_modules，不能只装 backend
 RUN npm --prefix /packages/contracts ci --omit=dev && npm ci --omit=dev && npm cache clean --force
 
+# runtime 阶段自己的 `npm ci --omit=dev` 会再次下载 sqlite3 的 napi 预编译二进制（要求 GLIBC_2.38，
+# 在 bookworm 上无法加载）；用 builder 中按同版 glibc 源码编译的产物覆盖，保证备份/还原/vacuum CLI
+# 在 runtime 镜像中可加载 sqlite3。
+COPY --from=builder /app/node_modules/sqlite3/build/Release/node_sqlite3.node /app/node_modules/sqlite3/build/Release/node_sqlite3.node
+
 COPY --from=builder /app/dist/ ./dist/
+# 运维 CLI 必须随 dist 进入 runtime 镜像：密钥审计/轮换（无 ts-node/src 也可执行）与备份/还原/vacuum。
+RUN test -f dist/operations/secrets-migration.cli.js \
+  && test -f dist/operations/database-backup.cli.js \
+  && test -f dist/operations/database-vacuum.cli.js
 COPY --from=builder /app/prisma/ ./prisma/
 # #140：npm ci --omit=dev 时 /app 下还没有 prisma/，@prisma/client 的 postinstall 找不到 schema
 # 会跳过生成 → 启动即崩 "@prisma/client did not initialize yet"。prisma CLI 在 dependencies 里，
@@ -67,6 +89,11 @@ RUN groupadd --system --gid 10001 wenflow \
 # 指到非 root 可写的数据卷子目录（/app/data 已挂 wenflow_data 卷并 chown）。
 # 本地开发不设该变量，行为完全不变（backend/.runtime）。
 ENV WENFLOW_RUNTIME_DIR=/app/data/.runtime
+
+# 数据卷根（task-41）：独立遥测库相对路径 `file:./telemetry.db` 与文件资产默认根（prompts / config /
+# uploads/materials）都以它为锚，保证 Docker 下遥测库与资料/配置/提示词全部落在 wenflow_data 卷内。
+# 不改变「是否启用独立遥测库」：TELEMETRY_DATABASE_URL 仍只在 backend/.env 显式配置时生效。
+ENV WENFLOW_DATA_DIR=/app/data
 
 # 零 Key 配置可写（task-36）：管理台写入的 llm-providers.json / mcp.json 默认落在数据卷
 # /app/data/config。镜像内 /app/config 由 root 拥有，uid 10001 运行时不可写，故把可写配置

@@ -299,8 +299,6 @@ export function buildSnippets(input: ScaffoldRequest): Array<{ title: string; co
         ...(input.stage ? [`  monitoringGroup: '${input.stage.charAt(0).toUpperCase()}${input.stage.slice(1)}',`] : []),
         ...(input.aliases && input.aliases.length > 0 ? [`  aliases: ['${input.aliases.join("', '")}'],`] : []),
         `  ioContractVersion: 'agent-output-v1',`,
-        `  // 与 core.yaml params / handler codeDefaults 对齐（仅展示/兜底，权威在 ACTIVE prompt）`,
-        `  defaultModelConfig: { temperature: 0.5, maxTokens: 4000 },`,
         `},`,
         '',
       ].join('\n'),
@@ -325,4 +323,3 @@ export function buildSnippets(input: ScaffoldRequest): Array<{ title: string; co
 /* ------------------------------------------------------------------ */
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
-

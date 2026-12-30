@@ -1,4 +1,5 @@
 import { getCanonicalAgentId, getAgentManifest } from '../agents/agent-manifest.service'
+import { loadCoreFile } from '../prompt-lab/core-file-loader'
 
 describe('goal-conversation alias (Phase 3)', () => {
   it('resolves bare goal-conversation to skill, not goal-agent', () => {
@@ -12,10 +13,11 @@ describe('goal-conversation alias (Phase 3)', () => {
     expect(getCanonicalAgentId('goal-agent')).toBe('goal-agent')
   })
 
-  it('aligns skill defaultModelConfig maxTokens with File-as-Truth prompt', () => {
+  it('manifest 不保存生成参数副本；参数权威源 = core.yaml params', () => {
     const skill = getAgentManifest('skill:goal-conversation')
     expect(skill?.kind).toBe('skill')
-    expect(skill?.defaultModelConfig?.maxTokens).toBe(64000)
-    expect(skill?.defaultModelConfig?.temperature).toBe(0.7)
+    expect(skill).not.toHaveProperty('defaultModelConfig')
+    const loaded = loadCoreFile('goal-conversation')
+    expect(loaded?.core?.params).toMatchObject({ temperature: 0.35, maxTokens: 64000 })
   })
 })

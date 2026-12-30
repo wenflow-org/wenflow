@@ -348,19 +348,52 @@ type SkillResult = {
 ### 6.1 版本模型
 
 - 全部核心文件（含 semantic-freeze-judge；以 `prompts/core/` 实际文件数为准）登记为基准 v1（baseVersion=1）。
-- 每次编译发布产生新版本（agent_prompts 同 agentId 多行，version 递增，单 ACTIVE）。
-- DB ACTIVE 行携带 `coreHash` 与 `coreVersion`；`coreVersion` 同时回写 `core.yaml`（文件自描述，发布流水号不参与哈希）。
-- **回滚 = 目标历史版本置 ACTIVE、其余置 ARCHIVED**，并恢复对应 core.yaml 快照（含 coreVersion）。
+- 每次编译发布产生新版本（`agent_prompts` 同 agentId 多行，version 递增；基线与实验臂共用 version 号池）。
+  **ACTIVE 行集合 = 唯一基线（`variant IS NULL`）+ 若干实验臂（`variant` 非空）**，不是「单 ACTIVE」。
+- **唯一基线（variant=NULL）**：每个 agent 至多一条 ACTIVE 基线，即「线上生效版本」。管理端展示的
+  生效版本读数（runtime-definitions `activePrompt`、workbench-meta `activePromptId`、版本列表的
+  「线上生效版本」等）取 ACTIVE 基线（`pickActivePromptPerAgent` / `pickActivePromptRow` 不传
+  selectionKey 时；只有实验臂没有基线的异常数据，运行时回退最高版本行，workbench-meta 则标记为无基线/null）。
+  基线内容必须与 `core.yaml`（File-as-Truth）一致。
+- **实验臂（variant 非空）**：与基线**同时**为 ACTIVE，各自独立行/独立 version、独立
+  `trafficWeight`（1–99 整数百分比）；同一 agent 变体键唯一、最多 4 个实验臂。实验臂**不写回文件**：
+  内容要么克隆自既有版本行，要么由 `publish-core` 的 `asVariant` 直接以本次 core 编译结果落库
+  （不替换基线、不改 `core.yaml`）。
+- **运行时分流**：`agentConfigService.pickActivePromptRow` 按 `selectionKey` 稳定分桶——
+  `bucket = sha1(agentId + "\n" + selectionKey)` 前 8 hex % 100，实验臂按 variant 键字典序累加
+  `trafficWeight`，`bucket < 累计权重` 命中该臂，否则落基线；`selectionKey` 缺省/无实验臂时恒取基线
+  （异常数据无基线时回退最高版本行，服务不裸奔）。`variantOverride`（评测/试跑）钉住指定变体，
+  找不到时诚实回退基线。每次调用的归因落
+  `prompt_call_logs.systemPromptVariant` + `systemPromptVersion`。
+- DB ACTIVE **基线**行携带 `coreHash` 与 `coreVersion`；`coreVersion` 同时回写 `core.yaml`
+  （文件自描述，发布流水号不参与哈希）。实验臂行的 `coreHash`/`coreVersion` 只作晋级与快照校验锚点。
+- **回滚 = 目标历史版本置 ACTIVE 且以基线身份生效（清空 variant/trafficWeight）、其余基线置 ARCHIVED**，
+  并恢复对应 core.yaml 快照（含 coreVersion）；回滚不触碰其他实验臂（其余实验臂继续服役，由 prompt-lab
+  单独停止；若回滚目标本身是实验臂行，则该行按晋级语义转基线，旧基线被归档）。
+- **发布 = 新版本成为唯一 ACTIVE 基线、旧基线置 ARCHIVED**；`publish-core` 的基线归档条件恒带
+  `variant: null`，实验臂行不受发布影响；`asVariant` 发布则不归档任何基线。
+- **coreHash 对账只比基线**：`check-core-hash-parity`、`core-list` 发布状态、seed/sync 等只取
+  `status='ACTIVE' AND variant IS NULL` 的行与 `prompts/core/*.yaml` 比对；实验臂内容按设计可与文件不同，
+  不参与哈希对账（否则带臂 skill 会长期假 red）。
+- **prompt-lab 管理实验臂**（`/api/prompt-lab/variants/*`，见 `routes/prompt-lab-variants.ts`）：
+  `GET /variants/:skillId` 列基线+实验臂与生效后/同 KPI 窗口指标；`POST /variants/:skillId`
+  克隆源版本（默认当前基线）建臂（需已有 ACTIVE 基线）；`PATCH /variants/:id` 调权重（仅 ACTIVE 臂）；
+  `POST /variants/:id/stop` 停止实验臂（ARCHIVED 留档）；`POST /variants/:id/promote` 晋级为基线
+  （校验 coreSnapshot/coreHash/正文可确定性重建 → 写回 `core.yaml` → 变体转基线并清空
+  variant/trafficWeight → 旧基线归档 → 其余实验臂继续服役）。`publish-core` 的 `asVariant` 也可直接
+  把新 core 内容发为实验臂。
 
 ### 6.2 漂移检测（分级执法）
 
 - **发布/同步时**：coreHash 不匹配 → 严格阻断，要求回补核心文件后重新编译。
+- 上述 coreHash 判定只针对 ACTIVE **基线**行（`variant IS NULL`）；A/B 实验臂不参与文件哈希对账，
+  其内容合法性由 coreSnapshot 决定（晋级/回滚时校验，见 §6.1）。
 - **服务启动时**：coreHash 不匹配 → warn 并记录漂移清单，不阻断启动。
 - **运行时**：不逐请求校验（保留紧急 hotfix 通道；hotfix 后必须回补核心文件并重新同步，否则下次发布被阻断）。
 
 ### 6.3 落点约定
 
-coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判定侧 = seed 同步的 metadata 结构化比较 + parity 脚本独立 coreHash 维度；lint 只做存在性/格式校验，不做漂移判定。
+coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判定侧 = seed 同步的 metadata 结构化比较 + parity 脚本独立 coreHash 维度（均只取 ACTIVE 基线行 variant=NULL）；lint 只做存在性/格式校验，不做漂移判定。
 
 ## 7. 编辑分级与血缘
 
@@ -389,6 +422,9 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 | 守门三查 | 结构合法 + 字段冻结 + 含义冻结 |
 | Delta 写 | 缺席=不变、null=清空、输出=覆盖 的增量输出模式（试验） |
 | 基准 v1 | 现行 prompt 在版本体系中的登记身份 |
+| 基线（baseline） | ACTIVE 行中 `variant` 为空（NULL）的唯一一行，即「线上生效版本」，必须与 core.yaml 保持一致 |
+| 实验臂（variant） | ACTIVE 行中 `variant` 非空的 A/B 实验版本，带 `trafficWeight`，与基线并存、不写回文件、不参与 coreHash 对账 |
+| 分流桶（bucket） | `sha1(agentId + "\n" + selectionKey)` 前 8 hex % 100；按权重区间命中实验臂，否则落基线 |
 
 ## 附录 A：受约束 skill 清单与退役登记
 

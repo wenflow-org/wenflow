@@ -21,6 +21,7 @@ import {
   ensureCoreAgentPrompts,
   mapPromptFileToCoreAgentPromptSeed,
   normalizeDeclaredPromptRuntimeContract,
+  type CoreAgentPromptEnsureResult,
   type DeclaredPromptRuntimeContractIdentity,
 } from './seed-core-agent-prompts';
 
@@ -706,31 +707,113 @@ export async function checkPromptRuntimeContractMetadataParity(
   });
 }
 
-export function assertCheckOnlyPromptRuntimeContractParityArgs(argv: string[]): void {
+export interface PromptRuntimeContractParityCliArgs {
+  readonly: boolean;
+}
+
+/** 解析 CLI 参数：`--readonly` 严格只读（不 seed）；`--apply` 始终不支持。 */
+export function parsePromptRuntimeContractParityArgs(
+  argv: string[]
+): PromptRuntimeContractParityCliArgs {
   if (argv.includes('--apply')) {
     throw new Error('This runtime-contract parity checker is read-only; --apply is not supported.');
   }
-  if (argv.length > 0) {
-    throw new Error(`This runtime-contract parity checker accepts no flags: ${argv.join(' ')}`);
+  const unknown = argv.filter((arg) => arg !== '--readonly');
+  if (unknown.length > 0) {
+    throw new Error(`This runtime-contract parity checker only supports --readonly: ${unknown.join(' ')}`);
   }
+  return { readonly: argv.includes('--readonly') };
 }
 
-export async function main(): Promise<void> {
-  assertCheckOnlyPromptRuntimeContractParityArgs(process.argv.slice(2));
-  // 检查前同步核心 prompt 到 DB（消除 CI 种子步骤脱节风险）
-  const seedResult = await ensureCoreAgentPrompts(systemPrisma, 'sync');
-  console.error('[runtime-contract-check] seed result:', JSON.stringify(seedResult));
+export function assertCheckOnlyPromptRuntimeContractParityArgs(argv: string[]): void {
+  parsePromptRuntimeContractParityArgs(argv);
+}
 
-  // 兜底：如果 ensureCoreAgentPrompts 未创建任何记录（例如 coreHash 漂移导致种子被过滤），
-  // 直接用 loadAllPromptFiles 无条件创建 ACTIVE 记录，确保 CI 检查不会因 DB 为空而误报
-  if (seedResult.created.length === 0 && seedResult.updated.length === 0) {
-    console.error('[runtime-contract-check] seed created 0 records, falling back to direct seed');
-    await directSeedFromPromptFiles(systemPrisma);
+export type PromptRuntimeContractParityEnsureSeeds = (
+  prisma: typeof systemPrisma,
+  mode: 'sync'
+) => Promise<Pick<CoreAgentPromptEnsureResult, 'created' | 'updated'>>;
+
+export interface PromptRuntimeContractParityMainOptions {
+  argv?: string[];
+  prisma?: PromptRuntimeContractMetadataParityQueryAdapter;
+  scan?: PromptFileScanResult;
+  ensureSeeds?: PromptRuntimeContractParityEnsureSeeds;
+  directSeed?: (prisma: typeof systemPrisma) => Promise<void>;
+  log?: (message: string) => void;
+  errorLog?: (message: string) => void;
+  setExitCode?: (code: number) => void;
+}
+
+const READONLY_DB_REMEDIATION =
+  '本模式不会自动迁移或 seed；请先执行 `npm --prefix backend run prisma:migrate:deploy:all` 与 `npm --prefix backend run prompts:sync`（或运行完整的 `npm run check:quality`）准备数据库后重试。';
+
+function isAgentPromptsUnavailableError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = (error as { code?: unknown }).code;
+  if (code === 'P2021' || code === 'P2022' || code === 'P1003') return true;
+  const message = error instanceof Error ? error.message : String(error);
+  return /does not exist in the current database|no such table|table .*does not exist|doesn't exist/i.test(message);
+}
+
+function toReadonlyAgentPromptsError(error: unknown): Error {
+  if (!isAgentPromptsUnavailableError(error)) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+  const detail = error instanceof Error ? error.message : String(error);
+  return new Error(
+    `[runtime-contract-check] readonly 模式无法读取 system 库 agent_prompts 表（尚未迁移或 schema 已过期）：${detail}。${READONLY_DB_REMEDIATION}`
+  );
+}
+
+function readonlyNeedsPromptSync(report: PromptRuntimeContractMetadataParityReport): boolean {
+  return report.results.some(
+    (result) => result.status === 'missing-active' || result.status === 'mismatch'
+  );
+}
+
+export async function main(options: PromptRuntimeContractParityMainOptions = {}): Promise<void> {
+  const argv = options.argv ?? process.argv.slice(2);
+  const { readonly } = parsePromptRuntimeContractParityArgs(argv);
+  const prisma = options.prisma ?? systemPrisma;
+  const scan = options.scan ?? scanAuthoritativePromptFiles();
+  const log = options.log ?? console.log;
+  const errorLog = options.errorLog ?? console.error;
+  const setExitCode = options.setExitCode ?? ((code: number) => { process.exitCode = code; });
+
+  if (readonly) {
+    errorLog('[runtime-contract-check] readonly 模式：跳过 seed/写库，仅比较现有 DB 与源文件。');
+  } else {
+    // 检查前同步核心 prompt 到 DB（消除 CI 种子步骤脱节风险）
+    const ensureSeeds = options.ensureSeeds ?? ensureCoreAgentPrompts;
+    const seedResult = await ensureSeeds(prisma as typeof systemPrisma, 'sync');
+    errorLog('[runtime-contract-check] seed result:', JSON.stringify(seedResult));
+
+    // 兜底：如果 ensureCoreAgentPrompts 未创建任何记录（例如 coreHash 漂移导致种子被过滤），
+    // 直接用 loadAllPromptFiles 无条件创建 ACTIVE 记录，确保 CI 检查不会因 DB 为空而误报
+    if (seedResult.created.length === 0 && seedResult.updated.length === 0) {
+      errorLog('[runtime-contract-check] seed created 0 records, falling back to direct seed');
+      const directSeed = options.directSeed ?? directSeedFromPromptFiles;
+      await directSeed(prisma as typeof systemPrisma);
+    }
   }
 
-  const report = await checkPromptRuntimeContractMetadataParity(systemPrisma);
-  console.log(JSON.stringify(report, null, 2));
-  if (report.hasErrors) process.exitCode = 1;
+  let report: PromptRuntimeContractMetadataParityReport;
+  try {
+    report = await checkPromptRuntimeContractMetadataParity(prisma, scan);
+  } catch (error) {
+    if (readonly) throw toReadonlyAgentPromptsError(error);
+    throw error;
+  }
+  log(JSON.stringify(report, null, 2));
+  if (report.hasErrors) {
+    if (readonly && readonlyNeedsPromptSync(report)) {
+      errorLog(
+        `[runtime-contract-check] readonly 模式发现 DB 缺少 ACTIVE prompt 行或契约 metadata 不一致（missing-active/mismatch）。${READONLY_DB_REMEDIATION}`
+      );
+    }
+    setExitCode(1);
+  }
 }
 
 /**

@@ -81,7 +81,6 @@ function seedConfig(overrides: Record<string, unknown> = {}) {
     availableModels: ['model-a'],
     defaultModel: 'model-a',
     defaultReasoningModel: 'model-a',
-    defaultEvaluationModel: 'model-a',
     defaultThinkingMode: 'default',
     defaultReasoningEffort: 'default',
     connectionStatus: 'connected',

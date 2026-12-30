@@ -165,7 +165,6 @@ describe('模型级生成参数优先级', () => {
     platformConfigFindUnique.mockResolvedValue({
       defaultModel: 'm-model',
       defaultReasoningModel: 'm-model',
-      defaultEvaluationModel: 'm-model',
       chatModels: null,
       reasoningModels: null,
       lightModels: null

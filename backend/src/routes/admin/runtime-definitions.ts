@@ -79,8 +79,12 @@ router.get('/agents', async (_req: Request, res: Response) => {
     success: true,
     data: skillEntries.map((entry) => {
       const def = skillDefMap.get(entry.id);
+      const activePrompt = promptMap.get(entry.id) || null;
+      /* 生成参数权威源 = core.yaml 编译落地的 ACTIVE 基线 prompt（variant=NULL，pickActivePromptPerAgent 口径，
+         与运行时 loadRuntimeActivePrompt 不传 selectionKey 时一致）；没有 ACTIVE 基线时回落
+         definition.ts 的 codeDefaults，manifest 不再保留参数副本。 */
       return {
-        activePrompt: promptMap.get(entry.id) || null,
+        activePrompt,
         id: entry.id,
         displayName: def?.displayName || entry.name,
         description: def?.description || entry.description,
@@ -89,8 +93,8 @@ router.get('/agents', async (_req: Request, res: Response) => {
         outputSchema: def?.outputSchema || null,
         variableBindings: def?.variableBindings || null,
         capabilities: def?.capabilities || [],
-        defaultMaxTokens: def?.defaultMaxTokens ?? entry.defaultModelConfig?.maxTokens ?? null,
-        defaultTemperature: def?.defaultTemperature ?? entry.defaultModelConfig?.temperature ?? null,
+        defaultMaxTokens: activePrompt?.maxTokens ?? def?.defaultMaxTokens ?? null,
+        defaultTemperature: activePrompt?.temperature ?? def?.defaultTemperature ?? null,
         schemaVersion: readSchemaVersion(def),
         source: def?.source || 'code',
         managedByCode: def?.managedByCode ?? true,

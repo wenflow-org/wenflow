@@ -1,7 +1,7 @@
 import { lstat, realpath, stat } from 'fs/promises';
 import { join } from 'path';
 import sqlite3 from 'sqlite3';
-import { resolveSqlitePath, validateRuntimeDatabaseUrls } from '../utils/runtime-paths';
+import { resolveSqlitePath, resolveTelemetrySqlitePath, validateRuntimeDatabaseUrls } from '../utils/runtime-paths';
 import { closeDatabase, DatabaseRole, executeSql, openDatabase, queryAll } from './sqlite-database';
 
 export interface DatabaseSpaceReport {
@@ -92,6 +92,8 @@ export interface VacuumOptions {
   systemDatabaseUrl: string | undefined;
   /** 未配置独立遥测库时，scope='both' 只处理主库 + system */
   telemetryDatabaseUrl?: string | undefined;
+  /** 数据卷根（Docker 为 /app/data）；设置后相对遥测库路径锚在数据卷内，与运行时一致 */
+  dataDirectory?: string | undefined;
   confirmQuiesced: boolean;
   scope?: VacuumScope;
 }
@@ -102,11 +104,13 @@ async function resolveDatabasePaths(options: VacuumOptions): Promise<Array<{ rol
     { role: 'main', url: options.databaseUrl, schemaDirectory: join(options.backendRoot, 'prisma') },
     { role: 'system', url: options.systemDatabaseUrl, schemaDirectory: join(options.backendRoot, 'prisma', 'system') }
   ];
-  if ((options.telemetryDatabaseUrl || '').trim()) {
+  const telemetryUrl = (options.telemetryDatabaseUrl || '').trim();
+  const dataDirectory = (options.dataDirectory ?? process.env.WENFLOW_DATA_DIR ?? '').trim();
+  if (telemetryUrl) {
     candidates.push({
       role: 'telemetry',
       url: options.telemetryDatabaseUrl,
-      // 与运行时主库 PrismaClient 的相对路径锚点一致（backend/prisma）。
+      // 与运行时遥测客户端同口径：本地锚 backend/prisma，Docker（WENFLOW_DATA_DIR）锚数据卷根。
       schemaDirectory: join(options.backendRoot, 'prisma')
     });
   }
@@ -117,7 +121,12 @@ async function resolveDatabasePaths(options: VacuumOptions): Promise<Array<{ rol
   const resolved: Array<{ role: DatabaseRole; path: string }> = [];
   for (const candidate of candidates) {
     if (scope !== 'both' && scope !== candidate.role) continue;
-    const path = resolveSqlitePath(candidate.url, candidate.schemaDirectory);
+    const path = candidate.role === 'telemetry'
+      ? resolveTelemetrySqlitePath(candidate.url, {
+          schemaDirectory: candidate.schemaDirectory,
+          dataDirectory: dataDirectory || undefined
+        })
+      : resolveSqlitePath(candidate.url, candidate.schemaDirectory);
     if (!path) throw new Error(`${candidate.role} 库未配置为 SQLite file: 路径`);
     await assertPlainFile(path);
     resolved.push({ role: candidate.role, path: await realpath(path) });

@@ -4,6 +4,7 @@ type RouteHandler = (...args: unknown[]) => unknown
 
 const routes: Record<string, RouteHandler> = {}
 const getConfig = jest.fn()
+const getPlatformDefault = jest.fn()
 const updateConfig = jest.fn()
 const testConnection = jest.fn()
 const safeHttpRequest = jest.fn()
@@ -20,7 +21,7 @@ jest.mock('../../services/platform/api-config.service', () => ({
   __esModule: true,
   default: {
     getConfig,
-    getPlatformDefault: jest.fn(),
+    getPlatformDefault,
     updateConfig,
     testConnection
   }
@@ -84,7 +85,6 @@ const currentConfig = {
   availableModels: ['saved-model'],
   defaultModel: 'saved-model',
   defaultReasoningModel: 'saved-model',
-  defaultEvaluationModel: 'saved-model',
   defaultTemperature: 0.7,
   defaultMaxTokens: 2000,
   reasoningEndpoint: undefined,
@@ -286,14 +286,13 @@ describe('Admin API 配置 Secret 绑定', () => {
     expect(updateConfig).not.toHaveBeenCalled()
   })
 
-  it('目录内模型、已注册别名与清空均可写入平台默认', async () => {
+  it('目录内模型与已注册别名均可写入平台默认', async () => {
     const req = {
       body: {
         apiUrl: currentConfig.apiUrl,
         apiKey: '',
         defaultModel: 'chat',
-        defaultReasoningModel: 'deepseek-v4.1-flash',
-        defaultEvaluationModel: ''
+        defaultReasoningModel: 'deepseek-v4.1-flash'
       }
     }
     const res = createResponse()
@@ -302,5 +301,39 @@ describe('Admin API 配置 Secret 绑定', () => {
 
     expect(res.statusCode).toBe(200)
     expect(updateConfig).toHaveBeenCalled()
+  })
+
+  /* 2026-12-30（D-06）：defaultEvaluationModel 退出生效面——保留 DB 遗留列，但管理端不读不写不校验。 */
+  it('defaultEvaluationModel 已退出生效面：请求携带也不校验、不落盘', async () => {
+    const req = {
+      body: {
+        apiUrl: currentConfig.apiUrl,
+        apiKey: '',
+        defaultModel: 'chat',
+        // 目录外值不再触发写入校验（此前会被当作「评估默认模型」拒绝）
+        defaultEvaluationModel: 'legacy-judge-outside'
+      }
+    }
+    const res = createResponse()
+
+    await routes['PUT /'](req, res, createNext(res))
+
+    expect(res.statusCode).toBe(200)
+    const payload = updateConfig.mock.calls[0][0]
+    expect(payload).not.toHaveProperty('defaultEvaluationModel')
+    expect(payload.defaultModel).toBe('chat')
+  })
+
+  it('GET 配置响应不回显 defaultEvaluationModel（DB 遗留列不暴露）', async () => {
+    getConfig.mockResolvedValue({ ...currentConfig, defaultEvaluationModel: 'legacy-judge-outside' })
+    getPlatformDefault.mockResolvedValue({ connectionStatus: 'connected', lastCheckedAt: null })
+    const res = createResponse()
+
+    await routes['GET /']({}, res, createNext(res))
+
+    expect(res.statusCode).toBe(200)
+    const body = res.body as unknown as { data: Record<string, unknown> }
+    expect(body.data).not.toHaveProperty('defaultEvaluationModel')
+    expect(body.data.defaultModel).toBe('saved-model')
   })
 })

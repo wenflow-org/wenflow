@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'fs/promises';
+import { mkdtemp, realpath, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import sqlite3 from 'sqlite3';
@@ -140,5 +140,31 @@ describe('database-vacuum', () => {
       confirmQuiesced: true,
       scope: 'telemetry'
     })).rejects.toThrow('TELEMETRY_DATABASE_URL');
+  });
+
+  it('独立遥测库相对路径按 dataDirectory（Docker 数据卷）解析，与运行时同口径', async () => {
+    const results = await vacuumDatabases({
+      backendRoot: join(__dirname, '..', '..'),
+      databaseUrl: process.env.DATABASE_URL,
+      systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL,
+      telemetryDatabaseUrl: 'file:./telemetry.db',
+      dataDirectory: tempRoot,
+      confirmQuiesced: true,
+      scope: 'telemetry'
+    });
+    expect(results.map(result => result.role)).toEqual(['telemetry']);
+    expect(results[0].after.file).toBe(await realpath(telemetryPath));
+  });
+
+  it('dataDirectory 下的遥测库相对路径不允许用 .. 逃出数据卷', async () => {
+    await expect(vacuumDatabases({
+      backendRoot: join(__dirname, '..', '..'),
+      databaseUrl: process.env.DATABASE_URL,
+      systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL,
+      telemetryDatabaseUrl: 'file:../telemetry.db',
+      dataDirectory: tempRoot,
+      confirmQuiesced: true,
+      scope: 'telemetry'
+    })).rejects.toThrow(/数据目录/);
   });
 });

@@ -25,7 +25,6 @@ import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrid
 interface PlatformApiConfigSeedRow {
   defaultModel: string | null;
   defaultReasoningModel: string | null;
-  defaultEvaluationModel: string | null;
   chatModels?: string | null;
   reasoningModels?: string | null;
   lightModels?: string | null;
@@ -46,7 +45,6 @@ export interface SkillModelSeedPrisma {
       select: {
         defaultModel?: true;
         defaultReasoningModel?: true;
-        defaultEvaluationModel?: true;
         chatModels?: true;
         reasoningModels?: true;
         lightModels?: true;
@@ -210,11 +208,12 @@ function firstRegisteredModelId(tier: 'chat' | 'reasoning'): string | null {
 }
 
 /**
- * #177：平台三个默认模型字段（chat/reasoning/evaluation）必须能解析到 llm-providers.json 注册目录。
+ * #177：平台默认模型字段（defaultModel / defaultReasoningModel）必须能解析到 llm-providers.json 注册目录。
  * 解析不到（值非空、且不是已注册别名/裸 id/限定式引用）时按 File-as-Truth 归一化回目录声明的
  * 默认（{chat, reasoning}）并告警——这是消除故障本身（否则这些模型会被当作字面 id 发给上游，
  * 无可用渠道 → transport 失败 → skill 静默规则兜底）。空值不算漂移（交给 env/下游兜底）。
  * 只改「确实解析不到目录」的字段，不覆盖合法配置。
+ * 2026-12-30（D-06）：defaultEvaluationModel 已退出生效面，不再读取/归一化/回写；DB 列仅作遗留保留。
  *
  * 仅在启动 seed 时调用；目录热重载后 api-gateway 只刷新注册表，不会重跑本归一化。
  * （#177 下线目录外默认门禁后，DB 默认值原样参与路由；本函数只负责启动期修复。）
@@ -226,7 +225,6 @@ export async function normalizePlatformModelDefaults(systemPrisma: SkillModelSee
       select: {
         defaultModel: true,
         defaultReasoningModel: true,
-        defaultEvaluationModel: true,
         chatModels: true,
         reasoningModels: true,
         lightModels: true,
@@ -259,7 +257,6 @@ export async function normalizePlatformModelDefaults(systemPrisma: SkillModelSee
     const fixes: Record<string, string> = {};
     if (!resolvesToRegisteredModel(platform.defaultModel, overrides)) fixes.defaultModel = chatTarget;
     if (!resolvesToRegisteredModel(platform.defaultReasoningModel, overrides)) fixes.defaultReasoningModel = reasoningTarget;
-    if (!resolvesToRegisteredModel(platform.defaultEvaluationModel, overrides)) fixes.defaultEvaluationModel = chatTarget;
     if (!Object.keys(fixes).length) return 0;
 
     await systemPrisma.platform_api_configs.update({
@@ -270,7 +267,6 @@ export async function normalizePlatformModelDefaults(systemPrisma: SkillModelSee
       before: {
         defaultModel: platform.defaultModel,
         defaultReasoningModel: platform.defaultReasoningModel,
-        defaultEvaluationModel: platform.defaultEvaluationModel,
       },
       after: fixes,
     });

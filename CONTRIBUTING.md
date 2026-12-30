@@ -60,7 +60,7 @@ npm run check
 
 它由五段组成：`check:static`（secret 扫描 / Prisma 校验 / 空库回放 / 后端与测试 typecheck / 前端 typecheck / LLM 契约 / lint）→ `check:quality:prepare`（迁移部署 + prompt 路由 seed，**唯一的写库段**）→ `check:contracts`（prompts 全部契约门禁：prompts:check 聚合 / core 对账 / 运行时契约 / capability / gates 目录）→ `check:arch`（路由/遥测边界、三库 schema 同步、preset 不变量）→ `check:runtime-guards`（route-input / route-error / dev:entrypoints、tools 类型与常量/自述手册、pipeline:map、文档死链等运行时与契约守卫），之后是后端与前端测试、前后端构建。
 
-`.github/workflows/quality-check.yml` 会在 push `main` / `master` / `develop` 与 PR 时执行上述主体检查，并额外运行可达 Git 历史中的密钥扫描（`security:scan:history`）、全新部署健康检查（`fresh-deploy-health`）和真实库集成测试（`test-integration`，`RUN_DB_INTEGRATION_TESTS=1`）；`advisory-audit` 运行 `audit:advisory`（历史棘轮 / 文档格式 / 重型 prompts 审计），全部非阻断。CI 把检查拆成 `quality`（含 `check:quality` 全段）/ `advisory-audit` / `fresh-deploy-health` / `test-backend` 3 分片 / `test-frontend` / `coverage-merge` / `test-integration` / `build` 等 job；本地可用下列子命令复现主要三段（不含上述额外阻断项）：
+`.github/workflows/quality-check.yml` 会在 push `main` / `master` / `develop` 与 PR 时执行上述主体检查，并额外运行可达 Git 历史中的密钥扫描（`security:scan:history`）、全新部署健康检查（`fresh-deploy-health`）和真实库集成测试（`test-integration`，`RUN_DB_INTEGRATION_TESTS=1`）。`quality` job 在 `check:quality` 之后还会执行阻断的 `npm run freeze:check`（= `audit:ratchets && audit:docs`：结构棘轮 + 文档死链/格式/管线图）；`advisory-audit` job 只运行非阻断的 `audit:prompts`（重型 prompts 审计）。CI 把检查拆成 `quality`（含 `check:quality` 全段与 `freeze:check`）/ `advisory-audit`（仅 prompts 审计）/ `fresh-deploy-health` / `test-backend` 3 分片 / `test-frontend` / `coverage-merge` / `test-integration` / `build` 等 job；本地可用下列子命令复现主要三段（不含上述额外阻断项）：
 
 ```bash
 npm run check:quality    # secret / prisma / 类型 / prompts 契约 / 架构 / 运行时守卫 / lint
@@ -74,11 +74,13 @@ npm run check:build      # 前后端构建
 
 ```bash
 npm run check:static             # 静态组：类型 / lint / 安全 / Prisma 校验（只读）
-npm run check:contracts          # 契约组：prompts 契约 / capability / gates 目录（只读，需库已就绪）
+npm run check:contracts          # 契约组：prompts 契约 / capability / gates 目录（只读检查，但两个 prompt 对账默认会先 sync 写库）
+npm run check:contracts:readonly # 契约组只读版：两个 prompt 对账加 --readonly，绝不 seed/写库（前提：DB 已迁移并 seed 过）
 npm run check:arch               # 架构组：路由/遥测边界 / 三库 schema 同步 / preset 不变量（只读）
 npm run check:runtime-guards     # 运行时守卫组：route-input / route-error / dev:entrypoints / tools / pipeline:map / 文档死链（只读）
 npm run check:quality:prepare    # 写库段：迁移部署 + prompt 路由 seed（唯一会写库的门禁段）
-npm run check:quality:readonly   # static + contracts + arch + runtime-guards（不写库，CI 之外自查用）
+npm run check:quality:readonly   # static + contracts:readonly + arch + runtime-guards（真正不写库，CI 之外自查用；前提：DB 已迁移并 seed 过）
+npm run freeze:check             # 结构棘轮（audit:ratchets）+ 文档门禁（audit:docs），CI quality job 阻断执行
 npm run typecheck:backend        # 后端类型检查（业务代码，strictNullChecks）
 npm run typecheck:backend:tests  # 后端测试文件类型检查（strictNullChecks，口径同业务代码）
 npm test                         # 后端测试
@@ -87,7 +89,7 @@ npm run lint                     # 前后端 lint
 npm run security:scan            # 当前工作区 + Git 历史的密钥扫描
 ```
 
-> `check:quality` 里只有 `check:quality:prepare` 会写库（迁移 + seed）；其余四段都是只读检查，CI 与本地口径一致。
+> `check:quality` 里只有 `check:quality:prepare` 会写库（迁移 + seed）；其余四段都不写业务数据，但 `check:contracts` 里的 `prompts:core:check` 与 `prompts:runtime-contract:check` 默认会在对账前 `sync` 一次 `agent_prompts`。需要严格不写库时用 `npm run check:quality:readonly`：它由 `scripts/check-quality-readonly.mjs` 串行执行四组检查（契约段走 `check:contracts:readonly`），并对整条子进程链设置 `WENFLOW_DB_READONLY=1`，让主库/系统库/独立遥测库客户端跳过导入时的连接级 PRAGMA 初始化（否则 `journal_mode=WAL` 等会改写或创建 SQLite 文件，即使只 SELECT 也产生文件级写副作用）。只读链的前提是 DB 已用 `prisma:migrate:deploy:all` + `prompts:sync`（或完整 `check:quality`）准备过；缺表或缺少 ACTIVE prompt 行时只读对账会直接报错并提示修复命令，不会自动 seed。单独运行 `check:contracts:readonly`、`prompts:drift-check` 等命令时，如需文件级严格只读请手动带上 `WENFLOW_DB_READONLY=1`；两个 `prompts:*:check:readonly` 入口会自行设置该开关。
 
 **提交的底线是 `npm run check` 全绿。** 如果某一步在本地无法复现，请在 PR 描述中说明，不要静默绕过。
 
@@ -143,7 +145,9 @@ npm run prompts:sync-core      # core.yaml → 内存编译 → 数据库 ACTIVE
 npm run prompts:backfill-core  # 升级后只补缺失节点，不覆盖已有 ACTIVE 配置
 
 npm run prompts:lint           # 校验
-npm run prompts:core:check     # 对账
+npm run prompts:core:check     # 对账（默认先 sync 再比对）
+npm run prompts:core:check:readonly             # 只读对账：不 seed/不写库，要求 DB 已准备
+npm run prompts:runtime-contract:check:readonly # 同上（运行时契约 metadata）
 ```
 
 编辑 → 编译 → 发布（守门检查）→ 可回滚的完整链路，也可以在管理端「Prompt 设计台」中完成。
@@ -275,7 +279,7 @@ Copyright (c) 2026 wenflow-org
 3. **「不做」声明与实现一致**：实现与某文档的「不做」声明相悖时，**同一提交内**改掉该声明，不留「声明不做、实现已在」的单向断言；待办走 Issue，不写进文档。
 4. **退役写一句结论**：谁退役、由谁承接、业务依据是什么；不写 commit、日期与同步过程。批量退役登记在协议文档的退役表里（如 [`doc/architecture/SKILL_PROTOCOL_V4.md`](doc/architecture/SKILL_PROTOCOL_V4.md) 附录 A）。
 5. **死链与锚点守卫**：`scripts/check-doc-dead-links.mjs` 已挂进阻断的 `check:runtime-guards`（`pipeline:map:check` 同组），校验全部 tracked Markdown 的仓库内相对链接与 `#标题锚点`（标题改名会让指向它的目录 / 跳转变红）；新增死链会红 CI。
-6. **格式守卫**：`npm run docs:format:check`（`scripts/check-doc-format.mjs`）校验状态行、摘要行、章节编号、文末「相关文档」与总索引登记，已挂进非阻断的 `audit:advisory`（CI `advisory-audit` job）；改完文档先跑它，但它不阻断新功能合入。
+6. **格式守卫**：`npm run docs:format:check`（`scripts/check-doc-format.mjs`）校验状态行、摘要行、章节编号、文末「相关文档」与总索引登记；它与死链、`pipeline:map:check` 同属 `audit:docs`，由 CI `quality` job 的阻断门禁 `npm run freeze:check`（= `audit:ratchets && audit:docs`）执行。改完文档先跑它，失败会阻断合入。
 7. **慎用 file:line 锚点**：行号漂移是文档过期的主要形态——优先用「符号 / 类名锚点」或只写文件名。
 
 ## 附录 B：共享工作树纪律
@@ -292,6 +296,7 @@ Copyright (c) 2026 wenflow-org
 | 后端重启 | `node backend/restart.mjs --port=3011` | 类型快检 → 停旧进程 → 启动 → 等 `/readyz`；支持 `--status` / `--stop` |
 | 自诊 | `npm run doctor` | 只读环境诊断；追加 `-- --deep` 同步执行 Prompts 对账 |
 | 门禁 | `npm run check` | 本地主体三段（质量 / 测试 / 构建）；CI 另含历史密钥扫描、全新部署健康检查、真实库集成测试 |
+| 只读门禁 | `npm run check:quality:readonly` / `freeze:check` | 前者为不写库的 static + contracts:readonly + arch + runtime-guards（要求 DB 已准备）；后者为结构棘轮 + 文档门禁（CI 阻断） |
 | 测试 | `npm run test` / `test:coverage` | 后端 Jest 测试（CI 使用 `--runInBand`）与覆盖率；本地默认连进程专用的临时库（带迁移后的表结构、无数据），不碰 `.env` 指向的开发库；`JEST_FAST_TRANSFORM=0` 可退回带类型检查的完整 transform |
 | 安全审计 | `npm run security:scan` / `permissions:audit` / `secrets:audit` | 只读审计；对应的 `*:repair`、`*:migrate` 才执行写库 |
 | CI 排查 | `npm run ci:status` | 查询最近一次 CI 失败的 Job、步骤与错误输出 |

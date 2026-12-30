@@ -8,9 +8,15 @@
  *   - N 个 Skill（kind=skill）：实际持有 prompt、调用 LLM 的执行单元
  *
  * 铁律（由 validateManifest 启动时强制）：
- *   - kind=agent: 不允许有 defaultModelConfig，agentMembers 必须非空
+ *   - kind=agent: agentMembers 必须非空（Agent 是编排器，无 prompt 无 LLM 调用）
  *   - kind=skill: id 必须以 'skill:' 开头
  *   - alias: 仅用于旧 id 向新 id 的兼容映射
+ *
+ * 生成参数（temperature / maxTokens）不在此维护：
+ *   权威源 = prompts/core/<skillId>.yaml 的 params → 编译写入 agent_prompts ACTIVE 基线行
+ *   （variant=NULL），运行时经 resolveLlmGenerationParams 的 active-prompt 层生效；
+ *   无 core 文件的 handler-only skill 由调用方 codeDefaults / definition.ts 提供默认值。
+ *   manifest 只承载身份、归属、别名与可见性元数据。
  *
  * agentMembers 派生：
  *   - 数据源 = prompts/skills.yaml 条目 parentAgent 字段（唯一来源），本模块惰性加载
@@ -58,10 +64,6 @@ export interface AgentManifestEntry {
   monitoringGroup?: MonitoringGroupName;
   aliases?: string[];
   agentMembers?: string[];
-  defaultModelConfig?: {
-    temperature: number;
-    maxTokens: number;
-  };
   ioContractVersion?: 'legacy' | 'agent-output-v1';
   /** kind=skill 时若该 skill 仅是聚合/handler-only、确无 prompt，可设此标志跳过 prompt 文件校验 */
   noPromptFile?: boolean;
@@ -144,8 +146,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     monitoringGroup: 'Goal',
     aliases: ['goal-conversation-agent', 'goal-conversation'],
     ioContractVersion: 'agent-output-v1',
-    // 与 prompts/core/goal-conversation.yaml 及 handler codeDefaults 对齐（仅展示/兜底，权威在 ACTIVE prompt）
-    defaultModelConfig: { temperature: 0.7, maxTokens: 64000 }
   },
 
   // ============ Path 下辖 Skills ============
@@ -160,7 +160,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userListed: true,
     monitoringGroup: 'Path',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 64000 }
   },
   {
     id: 'skill:path-task-design',
@@ -173,7 +172,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Path',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.3, maxTokens: 64000 }
   },
   {
     id: 'skill:path-reviewer',
@@ -185,7 +183,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Path',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.3, maxTokens: 4000 }
   },
   {
     id: 'skill:path-kc-mapping',
@@ -198,7 +195,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Path',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.3, maxTokens: 8000 }
   },
 
   // ============ Learning 下辖 Skills ============
@@ -215,7 +211,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     monitoringGroup: 'Teaching',
     aliases: ['teaching-turn-agent'],
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.7, maxTokens: 4000 }
   },
   {
     id: 'skill:teaching-peer-reinforcement',
@@ -228,7 +223,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     monitoringGroup: 'Teaching',
     aliases: ['peer-agent', 'peer-reinforcement', 'skill:peer-reinforcement'],
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.7, maxTokens: 4000 }
   },
   {
     id: 'skill:teaching-wrapup',
@@ -242,12 +236,9 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     monitoringGroup: 'Teaching',
     aliases: ['teaching-wrapup-agent', 'session-wrapup', 'skill:session-wrapup'],
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.7, maxTokens: 4000 }
   },
   // 2026-10-29 数据审计 M-20：此前漏登记 manifest，/agents/logs 按监测组筛选时该 Skill
   // （教学开场白生成，周窗 604 行/36 错）不归属任何组、教学环节统计系统性漏计。
-  // 教学主链第 2 步（ai-teaching.definition step 2 opening-generation），模型参数对齐
-  // prompts/core/teaching-opening.yaml params。
   {
     id: 'skill:teaching-opening',
     aliases: ['teaching-opening-generator', 'skill:teaching-opening-generator'],
@@ -259,12 +250,11 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Teaching',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.4, maxTokens: 64000 }
   },
   // （课堂板书设计器，v19 白板的执行体：ai-teaching/teaching-board-design.service 以 agentId
   // skill:teaching-board-design 写调用日志）与 teaching-opening 同因登记：不登记则
-  // 不归属任何监控组、教学环节统计漏计。模型参数对齐 service 内 generationOverride
-  // （temperature 0.2/重试 0.45、maxTokens 16000，BOARD_DESIGNER_MODEL 可环境覆盖）。
+  // 不归属任何监控组、教学环节统计漏计。它没有 core yaml，生成参数由 service 内
+  // generationOverride 提供（temperature 0.2/重试 0.45、maxTokens 16000，BOARD_DESIGNER_MODEL 可环境覆盖）。
   {
     id: 'skill:teaching-board-design',
     aliases: ['board-designer', 'skill:board-designer'],
@@ -279,7 +269,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     // 这里原先写 true 与 skills.yaml 的声明一起构成「同一件事的两份互相否定声明」。
     noPromptFile: false,
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 16000 }
   },
 
   // ============ Profile 下辖 Skills ============
@@ -295,7 +284,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     aliases: ['profile-learner-model-agent', 'learner-model', 'skill:learner-model'],
     noPromptFile: true,
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.3, maxTokens: 1000 }
   },
   {
     id: 'skill:profile-lesson-enrich',
@@ -308,7 +296,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Profile',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.4, maxTokens: 4000 }
   },
   // 2026-10-14 用户拍板由 teaching 段迁入：产出是学习者页面文案（dashboard/path 首屏），
   // 消费画像阶段的 learnerSnapshot/learningState，不在授课交付链上（teaching.yaml routings 无它）
@@ -323,7 +310,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Profile',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.7, maxTokens: 800 }
   },
   // ============ 课内/课后平台内部 aux skill ============
   // 走查 N1：这 4 个此前**没登记进 manifest**，于是绕过了「userVisible=false 不进
@@ -340,7 +326,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Profile',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.4, maxTokens: 4000 }
   },
   {
     id: 'skill:profile-concept-consolidate',
@@ -353,7 +338,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Profile',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 4000 }
   },
   {
     id: 'skill:profile-concept-load',
@@ -366,7 +350,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Profile',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 4000 }
   },
   {
     id: 'skill:teaching-replan-attribution',
@@ -379,7 +362,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Teaching',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.3, maxTokens: 4000 }
   },
   {
     id: 'skill:profile-learning-predict',
@@ -392,7 +374,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Profile',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 1200 }
   },
 
   // ============ Simulation 下辖 Skills ============
@@ -407,7 +388,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Simulation',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.8, maxTokens: 64000 }
   },
   {
     id: 'skill:simulation-scenario-designer',
@@ -420,7 +400,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Simulation',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.9, maxTokens: 64000 }
   },
   {
     id: 'skill:simulation-goal-dialogue',
@@ -433,7 +412,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Simulation',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.8, maxTokens: 64000 }
   },
   {
     id: 'skill:simulation-learn-turn',
@@ -446,7 +424,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Simulation',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.8, maxTokens: 64000 }
   },
   {
     id: 'skill:simulation-epistemic-grounding',
@@ -459,7 +436,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Simulation',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.3, maxTokens: 800 }
   },
   {
     id: 'skill:simulation-referee',
@@ -472,7 +448,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Simulation',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 2400 }
   },
   {
     id: 'skill:simulation-memory-curate',
@@ -485,7 +460,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Simulation',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.3, maxTokens: 2400 }
   },
   {
     id: 'skill:simulation-actor-audit',
@@ -498,7 +472,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     userVisible: false,
     monitoringGroup: 'Simulation',
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 2400 }
   },
   // ============ Tool Skills（工具类，无 LLM prompt） ============
   {
@@ -557,7 +530,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     monitoringGroup: 'Tool',
     noPromptFile: false,
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.3, maxTokens: 4000 }
   },
   {
     id: 'skill:path-material-brief',
@@ -571,7 +543,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     monitoringGroup: 'Tool',
     noPromptFile: false,
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 4000 }
   },
   {
     id: 'skill:teaching-classroom-judge',
@@ -585,7 +556,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     monitoringGroup: 'Teaching',
     noPromptFile: false,
     ioContractVersion: 'agent-output-v1',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 4000 }
   },
   {
     id: 'skill:final-alignment-reviewer',
@@ -596,7 +566,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     runtimeEnabled: true,
     userVisible: false,
     monitoringGroup: 'Path',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 4000 },
     noPromptFile: false
   },
   {
@@ -608,8 +577,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     runtimeEnabled: true,
     userVisible: false,
     monitoringGroup: 'Tool',
-    // 与 prompts/core/teaching-observer.yaml 的 params 对齐（仅展示/兜底，权威在 ACTIVE prompt）
-    defaultModelConfig: { temperature: 0, maxTokens: 64000 },
     noPromptFile: false
   },
   // 2026-12-07 归属补齐：这两条一直在 skills.yaml 里注册、也有 core 文件，却漏登记 manifest。
@@ -624,8 +591,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     runtimeEnabled: true,
     userVisible: false,
     monitoringGroup: 'Teaching',
-    // 与 prompts/core/teaching-exit-ticket.yaml 的 params 对齐（仅展示/兜底，权威在 ACTIVE prompt）
-    defaultModelConfig: { temperature: 0.5, maxTokens: 64000 },
     noPromptFile: false
   },
   {
@@ -637,13 +602,10 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     runtimeEnabled: true,
     userVisible: false,
     monitoringGroup: 'Teaching',
-    // 与 prompts/core/teaching-retention-probe.yaml 的 params 对齐（仅展示/兜底，权威在 ACTIVE prompt）
-    defaultModelConfig: { temperature: 0.5, maxTokens: 64000 },
     noPromptFile: false
   },
   // 课堂涌现候选的语义抽取 + 分诊（2026-12-20）：handler-only 直调型（callPrompt；不进 v4-aux 派发表，
   // 因而无 parentAgent / 不属于 teaching-agent 的 agentMembers）。输出经服务层逐条核验后才入候选账本。
-  // 模型参数对齐 prompts/core/emergent-kc-extract.yaml params。
   {
     id: 'skill:emergent-kc-extract',
     name: '课堂涌现知识点语义抽取器 Skill',
@@ -653,11 +615,10 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     runtimeEnabled: true,
     userVisible: false,
     monitoringGroup: 'Teaching',
-    defaultModelConfig: { temperature: 0.2, maxTokens: 64000 },
     noPromptFile: false
   },
   // 课堂涌现候选 feed 级语义 gate（2026-12-20）：handler-only 直调型（utils/emergent-kc-feed-gate.ts 直接 callPrompt；
-  // 不进 v4-aux 派发表、无 parentAgent）。先 shadow，不接主 feed；模型参数对齐 prompts/core/emergent-kc-feed-gate.yaml params。
+  // 不进 v4-aux 派发表、无 parentAgent）。先 shadow，不接主 feed；生成参数见 prompts/core/emergent-kc-feed-gate.yaml。
   {
     id: 'skill:emergent-kc-feed-gate',
     name: '课堂涌现候选 Feed 语义 Gate Skill',
@@ -667,7 +628,6 @@ const AGENT_MANIFEST: AgentManifestEntry[] = [
     runtimeEnabled: true,
     userVisible: false,
     monitoringGroup: 'Teaching',
-    defaultModelConfig: { temperature: 0.1, maxTokens: 64000 },
     noPromptFile: false
   }
 ];
@@ -857,27 +817,17 @@ export function getAgentRelations() {
     }));
 }
 
-export function getDefaultAgentModelConfigs() {
-  return AGENT_MANIFEST
-    .filter(item => item.defaultModelConfig)
-    .map(item => ({
-      agentId: item.id,
-      tier: 'chat',
-      temperature: item.defaultModelConfig!.temperature,
-      maxTokens: item.defaultModelConfig!.maxTokens
-    }));
-}
-
 /**
  * 启动校验：违反则抛错（fatal）
  *
  * 规则：
- *   - kind=agent 不允许有 defaultModelConfig
  *   - kind=agent 必须有非空 agentMembers（派生自 skills.yaml parentAgent）
  *   - kind=skill id 必须以 'skill:' 开头
- *   - kind=skill 必须有 defaultModelConfig（否则无法运行）
  *   - kind=skill 引用的 Agent.agentMembers 必须能在 manifest 中找到
  *   - alias 不能与 canonical id 冲突
+ *
+ * 生成参数（temperature / maxTokens）不在校验范围：权威源是 core YAML 编译出的
+ * ACTIVE prompt 与各 skill 的 handler codeDefaults，manifest 不再保存参数副本。
  */
 export function validateManifest(): { ok: true } | { ok: false; errors: string[] } {
   const errors: string[] = [];
@@ -885,9 +835,6 @@ export function validateManifest(): { ok: true } | { ok: false; errors: string[]
 
   for (const item of AGENT_MANIFEST) {
     if (item.kind === 'agent') {
-      if (item.defaultModelConfig) {
-        errors.push(`[manifest] Agent "${item.id}" 不应有 defaultModelConfig（Agent 是编排器，无 prompt 无 LLM 调用）`);
-      }
       const members = getAgentMembersOfAgent(item.id);
       if (members.length === 0) {
         errors.push(`[manifest] Agent "${item.id}" 必须有非空 agentMembers（派生自 skills.yaml parentAgent）`);
@@ -902,9 +849,6 @@ export function validateManifest(): { ok: true } | { ok: false; errors: string[]
     } else if (item.kind === 'skill') {
       if (!item.id.startsWith('skill:')) {
         errors.push(`[manifest] Skill "${item.id}" 必须以 "skill:" 开头`);
-      }
-      if (!item.defaultModelConfig && !item.noPromptFile) {
-        errors.push(`[manifest] Skill "${item.id}" 必须有 defaultModelConfig（除非 noPromptFile=true）`);
       }
     }
 

@@ -164,7 +164,8 @@ export function registerPlatformOverviewRoutes(router: express.Router): void {
       const effectiveConfigCache = new Map<string, EffectiveSkillRuntimeConfig>();
 
       /* 生效运行配置并行预解析（原在成员循环内串行 await，几十个 Skill 串成秒级；
-         失败的条目留空 → 循环内回落 manifest 默认，与原行为一致） */
+         失败的条目留空 → 循环内重试，仍失败则 modelConfig=null。生成参数权威源 =
+         ACTIVE prompt / definition codeDefaults，manifest 不再保存参数副本） */
       await Promise.all(
         [...new Set(skillIds)].map(async (shortId) => {
           try {
@@ -192,9 +193,7 @@ export function registerPlatformOverviewRoutes(router: express.Router): void {
 
           const shortId = canonical.replace(/^skill:/, '');
 
-          let modelConfig: Record<string, unknown> | null = skill.defaultModelConfig
-            ? { ...skill.defaultModelConfig, source: 'manifest-default' }
-            : null;
+          let modelConfig: Record<string, unknown> | null = null;
           try {
             let effective = effectiveConfigCache.get(shortId);
             if (!effective) {
@@ -209,7 +208,7 @@ export function registerPlatformOverviewRoutes(router: express.Router): void {
               routeSource: effective.route.source,
             };
           } catch {
-            // keep manifest default as last resort
+            // 生效配置不可解析时保持 null（不回落到任何 manifest 参数副本）
           }
 
           nodes.push({

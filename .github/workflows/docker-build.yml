@@ -1,0 +1,124 @@
+name: Docker Build
+
+# 发布运维镜像门禁（task-41）：不修改 quality-check.yml，独立校验：
+#   - backend/Dockerfile 生产镜像可构建，且 dist 内运维 CLI / 数据卷遥测路径 smoke 通过；
+#   - Dockerfile.nginx 可构建，构建产物 nginx -t 通过；
+#   - 用示例 env 校验 docker compose config（含 operations overlay），且独立遥测库保持 opt-in。
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compose-config:
+    name: Compose config (example env)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare example environment
+        # CI checkout 不含 backend/.env（.gitignore/.dockerignore 排除）；compose 的 env_file 需要它存在。
+        run: |
+          cp backend/.env.production.example backend/.env
+          chmod 600 backend/.env
+      - name: Validate docker compose config (base)
+        run: docker compose config --quiet
+      - name: Validate docker compose config (operations overlay)
+        env:
+          WENFLOW_BACKUP_HOST_DIR: /tmp/wenflow-backups
+        run: docker compose -f docker-compose.yml -f docker-compose.operations.yml config --quiet
+      - name: Assert telemetry split stays opt-in and data-volume anchor is wired
+        run: |
+          set -euo pipefail
+          docker compose config > /tmp/wenflow-compose-base.yml
+          if grep -qE '(^|[[:space:]])-?[[:space:]]*TELEMETRY_DATABASE_URL[:=]' /tmp/wenflow-compose-base.yml; then
+            echo '::error::TELEMETRY_DATABASE_URL must stay opt-in (backend/.env only), not injected by compose'
+            exit 1
+          fi
+          grep -q 'WENFLOW_DATA_DIR: /app/data' /tmp/wenflow-compose-base.yml
+          WENFLOW_BACKUP_HOST_DIR=/tmp/wenflow-backups docker compose -f docker-compose.yml -f docker-compose.operations.yml config > /tmp/wenflow-compose-ops.yml
+          if grep -qE '(^|[[:space:]])-?[[:space:]]*TELEMETRY_DATABASE_URL[:=]' /tmp/wenflow-compose-ops.yml; then
+            echo '::error::operations overlay must not force TELEMETRY_DATABASE_URL'
+            exit 1
+          fi
+          grep -q 'WENFLOW_DATA_DIR: /app/data' /tmp/wenflow-compose-ops.yml
+
+  backend-image:
+    name: Build backend image & smoke operations CLIs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build backend runtime image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: backend/Dockerfile
+          push: false
+          load: true
+          tags: wenflow-backend:ci
+          cache-from: type=gha,scope=wenflow-backend
+          cache-to: type=gha,mode=max,scope=wenflow-backend
+      - name: Assert runtime image contains operations CLIs and /app/data telemetry anchor
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint node wenflow-backend:ci -e "
+            const fs = require('fs');
+            const required = [
+              'dist/operations/secrets-migration.cli.js',
+              'dist/operations/database-backup.cli.js',
+              'dist/operations/database-vacuum.cli.js',
+              'dist/utils/runtime-paths.js'
+            ];
+            for (const file of required) {
+              if (!fs.existsSync(file)) { console.error('missing ' + file); process.exit(1); }
+            }
+            if (process.env.WENFLOW_DATA_DIR !== '/app/data') {
+              console.error('WENFLOW_DATA_DIR must default to /app/data, got: ' + process.env.WENFLOW_DATA_DIR);
+              process.exit(1);
+            }
+            const { resolveTelemetrySqlitePath } = require('./dist/utils/runtime-paths.js');
+            const resolved = resolveTelemetrySqlitePath('file:./telemetry.db', {
+              schemaDirectory: '/app/prisma',
+              dataDirectory: process.env.WENFLOW_DATA_DIR
+            });
+            if (resolved !== '/app/data/telemetry.db') {
+              console.error('unexpected telemetry path: ' + resolved);
+              process.exit(1);
+            }
+            console.log('runtime image ok: telemetry -> ' + resolved);
+          "
+      - name: Smoke secrets migration CLI --help in runtime image
+        run: docker run --rm --entrypoint node wenflow-backend:ci dist/operations/secrets-migration.cli.js --help
+
+  nginx-image:
+    name: Build nginx image & nginx -t
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Build nginx image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.nginx
+          push: false
+          load: true
+          tags: wenflow-nginx:ci
+          cache-from: type=gha,scope=wenflow-nginx
+          cache-to: type=gha,mode=max,scope=wenflow-nginx
+      - name: Validate nginx config in built image
+        # nginx -t 会解析 upstream 主机名；容器内无 compose 网络，给 backend 一个可解析的 hosts 映射。
+        run: docker run --rm --add-host backend:127.0.0.1 --entrypoint nginx wenflow-nginx:ci -t

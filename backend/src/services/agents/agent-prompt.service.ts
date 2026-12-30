@@ -98,6 +98,8 @@ export function listAgentPromptVersions(agentId: string) {
       name: true,
       description: true,
       status: true,
+      variant: true,
+      trafficWeight: true,
       temperature: true,
       maxTokens: true,
       model: true,

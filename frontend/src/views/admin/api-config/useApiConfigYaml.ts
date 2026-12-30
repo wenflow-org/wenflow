@@ -22,7 +22,7 @@ import {
 const CONFIG_TEXT_EMPTY = ''
 
 export interface UseApiConfigYamlOptions {
-  cfg: Ref<{ apiUrl?: string; defaultModel?: string; defaultEvaluationModel?: string } | null | undefined>
+  cfg: Ref<{ apiUrl?: string; defaultModel?: string } | null | undefined>
   formApiUrl: () => string
   reliability: Ref<AdminReliabilitySettingsUpdateRequest | null>
   saving: Ref<boolean>
@@ -95,7 +95,6 @@ export function useApiConfigYaml(
       retryBaseDelayMs: reliability.value?.retryBaseDelayMs ?? null,
       platformRpmLimit: reliability.value?.platformRpmLimit ?? null,
       defaultModel: cfg.value?.defaultModel ?? '',
-      defaultEvaluationModel: cfg.value?.defaultEvaluationModel ?? '',
       platformModels: [...(platform.models ?? [])],
       infra,
     }
@@ -174,17 +173,13 @@ export function useApiConfigYaml(
       const nextUrl = typeof conn.baseUrl === 'string' ? conn.baseUrl.trim() : snap.apiUrl
       const nextKey = typeof conn.apiKey === 'string' ? conn.apiKey.trim() : ''
       const nextDefault = typeof doc.defaultModel === 'string' && doc.defaultModel.trim() ? doc.defaultModel.trim() : snap.defaultModel
-      const nextEval = typeof doc.defaultEvaluationModel === 'string' && doc.defaultEvaluationModel.trim()
-        ? doc.defaultEvaluationModel.trim()
-        : nextDefault
       const connChanged = nextUrl !== snap.apiUrl || Boolean(nextKey)
-      const defaultChanged = nextDefault !== snap.defaultModel || nextEval !== snap.defaultEvaluationModel
+      const defaultChanged = nextDefault !== snap.defaultModel
       if (connChanged) {
         await liveSaveApiConfig({
           apiUrl: nextUrl,
           apiKey: nextKey,
           defaultModel: nextDefault,
-          defaultEvaluationModel: nextEval,
         } as Parameters<typeof liveSaveApiConfig>[0])
         applied.push('主通道连接')
       } else if (defaultChanged) {

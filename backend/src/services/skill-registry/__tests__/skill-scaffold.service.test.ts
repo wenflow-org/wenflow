@@ -193,7 +193,8 @@ describe('skill-scaffold：mainline 全量创建', () => {
       expect(manifestSnippet!.content).toContain(`id: 'skill:test-scaffold-demo'`);
       expect(manifestSnippet!.content).toContain(`category: 'goal'`);
       expect(manifestSnippet!.content).toContain(`monitoringGroup: 'Goal'`);
-      expect(manifestSnippet!.content).toContain(`defaultModelConfig: { temperature: 0.5, maxTokens: 4000 }`);
+      // 生成参数权威源 = core.yaml params（骨架 params = 0.5/4000），manifest 模板不再生成参数副本
+      expect(manifestSnippet!.content).not.toContain('defaultModelConfig');
       expect(manifestSnippet!.content).toContain(`name: '${mainlineReq.displayName} Skill'`);
       expect(manifestSnippet!.content).toContain(`description: '${mainlineReq.description}'`);
       expect(result.note).toContain('F12');

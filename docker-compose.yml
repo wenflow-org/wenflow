@@ -16,6 +16,10 @@ services:
     environment:
       - DATABASE_URL=file:/app/data/dev.db
       - SYSTEM_DATABASE_URL=file:/app/data/system.db
+      # 数据卷根：TELEMETRY_DATABASE_URL 保持 opt-in（不在此处定义，仅在 backend/.env 显式配置时启用）；
+      # 一旦启用，file:./telemetry.db 由 WENFLOW_DATA_DIR 锚定到 /app/data/telemetry.db（卷内），
+      # 与运行时/迁移/备份/vacuum 同口径。未启用时仍为两库部署，不会被切成三库。
+      - WENFLOW_DATA_DIR=/app/data
       - NODE_ENV=production
       - LOG_DIR=/app/data/logs
       - PROMPTS_DIR=/app/data/prompts
@@ -46,6 +50,8 @@ services:
     environment:
       - DATABASE_URL=file:/app/data/dev.db
       - SYSTEM_DATABASE_URL=file:/app/data/system.db
+      # 数据卷根：独立遥测库（若在 backend/.env 启用）相对路径落到 /app/data 卷内。
+      - WENFLOW_DATA_DIR=/app/data
       - NODE_ENV=production
       # 容器内必须监听所有地址供 Nginx 容器访问；宿主机暴露仍由 ports 仅绑定 127.0.0.1 控制。
       - HOST=0.0.0.0

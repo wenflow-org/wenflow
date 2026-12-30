@@ -115,7 +115,6 @@ export interface ApiConfigUpdateRequest {
   apiKey: string;
   availableModels: string | string[];
   defaultModel: string;
-  defaultEvaluationModel: string;
   defaultThinkingMode?: string;
   defaultReasoningEffort?: string;
 }

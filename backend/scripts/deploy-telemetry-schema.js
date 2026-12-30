@@ -6,13 +6,16 @@
  * `src/`；此前脚本是 `ts-node src/scripts/deploy-telemetry-schema.ts`，会让
  * `prisma:migrate:deploy:all` 在 Docker 启动阶段直接失败。
  *
- * 相对 SQLite 路径按 `backend/prisma` 解析——运行时遥测客户端复用主库
- * PrismaClient（schema 在 backend/prisma），此处必须同一锚点，否则迁移写的是
- * `prisma/telemetry/telemetry.db`，运行时读的却是 `prisma/telemetry.db`。
+ * 相对 SQLite 路径的解析必须与运行时遥测客户端（src/config/telemetry-database.ts）同口径：
+ * - 裸机/开发（未设置 WENFLOW_DATA_DIR）：锚在 `backend/prisma`；
+ * - Docker 镜像（ENV `WENFLOW_DATA_DIR=/app/data`）：锚在数据卷根，`file:./telemetry.db`
+ *   落到 `/app/data/telemetry.db`，不会写进镜像层 `/app/prisma`。
+ * 本脚本保持单文件纯 JS（runtime 镜像不含 ts-node/src），算法与
+ * src/utils/runtime-paths.ts#resolveTelemetrySqlitePath 保持一致；契约测试锁定两边一致。
  */
 const { execFileSync } = require('node:child_process');
 const { existsSync } = require('node:fs');
-const { isAbsolute, join, resolve } = require('node:path');
+const { isAbsolute, join, relative, resolve, sep } = require('node:path');
 
 require('dotenv/config');
 
@@ -21,8 +24,11 @@ const prismaCli = join(workspace, 'node_modules', 'prisma', 'build', 'index.js')
 const schemaPath = 'prisma/telemetry/schema.prisma';
 const PLACEHOLDER_URL = 'file:./.telemetry-validate-only.db';
 
-/** `file:relative.db?params` → `file:/abs/backend/prisma/relative.db?params`。 */
-function absoluteTelemetryUrl(value) {
+/**
+ * `file:relative.db?params` → `file:/abs/.../relative.db?params`。
+ * 传 env 便于测试；默认读取 process.env。
+ */
+function absoluteTelemetryUrl(value, env = process.env) {
   const trimmed = String(value || '').trim();
   if (!trimmed.startsWith('file:')) return trimmed;
   const queryIndex = trimmed.indexOf('?');
@@ -31,10 +37,22 @@ function absoluteTelemetryUrl(value) {
   let filePath = withoutQuery.slice(5).split('#', 1)[0];
   if (!filePath || filePath === ':memory:') return trimmed;
   filePath = decodeURIComponent(filePath);
-  if (!isAbsolute(filePath) && !/^[A-Za-z]:[\\/]/.test(filePath)) {
-    filePath = resolve(join(workspace, 'prisma'), filePath);
+  const isAbsolutePath = isAbsolute(filePath) || /^[A-Za-z]:[\\/]/.test(filePath);
+  if (isAbsolutePath) return `file:${resolve(filePath)}${query}`;
+  const dataDirectory = String((env && env.WENFLOW_DATA_DIR) || '').trim();
+  if (dataDirectory) {
+    const dataRoot = resolve(dataDirectory);
+    const resolvedPath = resolve(dataRoot, filePath);
+    const normalize = (candidate) => process.platform === 'win32' ? candidate.toLowerCase() : candidate;
+    const relativePath = relative(normalize(dataRoot), normalize(resolvedPath));
+    if (relativePath === '..' || relativePath.startsWith(`..${sep}`) || isAbsolute(relativePath)) {
+      throw new Error(
+        'TELEMETRY_DATABASE_URL 相对路径不能离开数据目录；Docker 数据卷内请使用 file:./telemetry.db 或 file:/app/data/telemetry.db'
+      );
+    }
+    return `file:${resolvedPath}${query}`;
   }
-  return `file:${filePath}${query}`;
+  return `file:${resolve(join(workspace, 'prisma'), filePath)}${query}`;
 }
 
 function runPrisma(args, url) {
@@ -61,8 +79,13 @@ function main() {
   if (!existsSync(prismaCli)) {
     throw new Error(`找不到 prisma CLI：${prismaCli}（先在仓库根执行 npm ci）`);
   }
+  const target = absoluteTelemetryUrl(configured, process.env);
   runPrisma(['migrate', 'deploy', '--schema', schemaPath], configured);
-  console.log('[telemetry-migrate] 遥测库迁移已应用。');
+  console.log(`[telemetry-migrate] 遥测库迁移已应用（${target.split('?')[0]}）。`);
 }
 
-main();
+module.exports = { absoluteTelemetryUrl, runPrisma, main };
+
+if (require.main === module) {
+  main();
+}

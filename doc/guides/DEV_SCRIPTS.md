@@ -68,21 +68,23 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.1 硬门禁与非阻塞审计
 
-质量门禁拆分为两层（2026-12-28 修订：阻断层只守运行时安全、类型构建、核心契约与安全边界；历史体积/耦合棘轮、文档格式与重型 prompts 审计退为 advisory）：
+质量门禁拆分为两层（2026-12-30 封板修订：阻断层 = 运行时安全、类型构建、核心契约、安全边界 + 结构冻结门禁；advisory 仅保留重型 prompts 审计等非阻断观测）：
 
 - **硬门禁（CI 阻断）**：
   - `npm run check:static`：密钥扫描、Prisma 校验与干净迁移重放、前后端 typecheck、`llm:calls:check`、ESLint、`storage:access:check`。
   - `npm run check:contracts`：精简版 `prompts:check:all`（7 项运行时安全校验）、`prompts:core:check`、`prompts:runtime-contract:check`、`capability:check`、`gates:catalog:check`。
+  - `npm run check:contracts:readonly`：契约组只读版，两个 prompt 对账改用 `prompts:core:check:readonly` / `prompts:runtime-contract:check:readonly`（`--readonly`，绝不 seed/写库）。前提是 DB 已迁移并 seed 过（先跑 `check:quality:prepare` 或完整 `check:quality`）；缺表 / 缺 ACTIVE prompt 行时直接报错并给出修复指引，不自动 seed。若需连 PRAGMA 初始化也不触发的文件级只读，带 `WENFLOW_DB_READONLY=1` 运行（`check:quality:readonly` 已自动设置）。
   - `npm run check:arch`：`boundaries:check`、`telemetry:boundary:check`、`schema:sync:check`、`preset:invariants`。
   - `npm run check:runtime-guards`（旧名 `check:guards` 保留为同义别名）：`route-input:check`、`route-error:check`、`dev:entrypoints:check`、`audit:tools`、`pipeline:map:check`、`check-doc-dead-links.mjs`。
+  - `npm run check:quality:readonly`：`scripts/check-quality-readonly.mjs` 串行执行 `check:static` → `check:contracts:readonly` → `check:arch` → `check:runtime-guards`，并在整条子进程链上设置 `WENFLOW_DB_READONLY=1`：主库 / 系统库 / 独立遥测库客户端跳过 `initializeSqlitePragmas`（`journal_mode=WAL` 等会改写或创建 SQLite 文件），drift-check / preset:invariants / gates:catalog:check / constants:check 等同样不产生 PRAGMA 建库或写副作用；任一步失败即停并透传退出码。前提同样是 DB 已迁移并 seed。
+  - `npm run freeze:check`：`audit:ratchets`（分层、域耦合、Skill 耦合、路由-Skill 耦合、前端文件体积棘轮）+ `audit:docs`（文档死链、`docs:format:check`、`pipeline:map:check`）；CI `quality` job 在 `check:quality` 之后阻断执行。
 - **运行时守卫细项（阻断；仍可单项运行）**：
   - `npm run audit:tools`：`typecheck:backend:tools`、`constants:check`、`prompts:self-intro:check`。
-  - `npm run audit:docs`：文档死链、`docs:format:check` 与 `pipeline:map:check` 的本地汇总入口；其中死链与管线图属阻断，格式检查退为 advisory。
-- **非阻塞审计（CI advisory job `continue-on-error`）**：
-  - `npm run audit:ratchets`：分层、域耦合、Skill 耦合、路由-Skill 耦合、前端文件体积棘轮。
-  - `npm run docs:format:check`：文档骨架/索引格式。
+  - `npm run audit:docs`：文档死链、`docs:format:check` 与 `pipeline:map:check` 的本地汇总入口；死链、格式与管线图均属阻断（经 `freeze:check` 执行）。
+- **非阻塞审计（CI advisory job `continue-on-error`，仅重型 prompts 审计）**：
   - `npm run audit:prompts`：重型基线与快照审计（`check-handoff:strict`、`snapshots:check`、`data-source:check`、`reachability:check`、`threshold-coupling:check`、`strict-activation:check`、`core-schema:check`、`lineage:check`）。
-  - `npm run audit:advisory`：一键执行上述三组非阻塞审计（`audit:ratchets`、`docs:format:check`、`audit:prompts`）。
+  - `npm run audit:advisory`：一键执行 `audit:ratchets`、`docs:format:check`、`audit:prompts` 的本地汇总入口；结构棘轮与文档格式已由 `freeze:check` 纳入阻断，CI `advisory-audit` job 只跑 `audit:prompts`，不再运行整组。
+  - `npm run audit:ratchets`（分层、域耦合、Skill 耦合、路由-Skill 耦合、前端文件体积棘轮）与 `npm run docs:format:check`（文档骨架/索引格式）已归入阻断的 `freeze:check` / `audit:docs`，不再作为 advisory 运行。
 
 ### 3.2 运维与数据维护（`backend/tools/ops/` & 数据库）
 
@@ -106,6 +108,7 @@ node scripts/<名字>.mjs [参数]
 | 脚本 | 说明 |
 |---|---|
 | `ensure-core-agent-prompts.ts` | `--sync` / `--bootstrap` / `--backfill`（= `prompts:sync` 等）；读 `core.yaml` 内存编译后写 DB |
+| `check-core-hash-parity.ts` / `check-prompt-runtime-contract-metadata-parity.ts` | coreHash / 运行时契约 metadata 对账；默认先 `sync` 再比对（保留原行为），`--readonly` 供 `prompts:core:check:readonly` / `prompts:runtime-contract:check:readonly` 使用：只读现有 DB、绝不 seed/写库（CLI 入口在加载 DB 客户端前设置 `WENFLOW_DB_READONLY=1`，跳过 PRAGMA 初始化），要求 DB 已迁移并 seed；缺表 / 缺行时报错并提示先迁移 + `prompts:sync`（或完整 `check:quality`） |
 | `sync-one-prompt.ts` | 单点同步一个 agent 的提示词（默认 dry-run，`--write` 才写 DB；位于 `backend/scripts/`） |
 | `refresh-call-site-anchors.ts` | 重算 `check-data-source.ts` 的行号锚点；`--verify` 只报漂移（无 npm 入口） |
 | `seed-field-routings.ts` | 字段路由三表 seed（CI / 手动） |
@@ -157,15 +160,19 @@ node scripts/<名字>.mjs [参数]
 | `npm run health:fresh [-- --keep]` | 全新部署健康自检（空库三库迁移 → 冷启动 → 健康中心全绿） |
 | `npm run security:scan:current` / `:history` | 密钥扫描 |
 | `npm run check:static` / `check:contracts` / `check:arch` / `check:runtime-guards` | 四组 CI 硬门禁（`check:guards` 为运行时守卫旧别名） |
-| `npm run audit:advisory`（含 `audit:ratchets` / `docs:format:check` / `audit:prompts`） | 非阻塞审计汇总（历史棘轮、文档格式、重型 prompts） |
-| `npm run check:quality` / `check:test` / `check:build` / `check` | 本地三段检查（quality / test / build）；CI 另含 `advisory-audit`（历史棘轮 / 文档格式 / 重型 prompts，非阻断）、`fresh-deploy-health`、`test-integration`、backend 3 分片、`test-frontend`、`coverage-merge` 等 job，`npm run check` 不等于全部 CI |
+| `npm run check:contracts:readonly` | 契约组只读版（两个 prompt 对账走 `--readonly`，绝不 seed/写库；前提 DB 已迁移并 seed） |
+| `npm run check:quality:readonly` | 经 `scripts/check-quality-readonly.mjs` 设置 `WENFLOW_DB_READONLY=1` 后执行 static + `check:contracts:readonly` + arch + runtime-guards；不 seed、不触发 PRAGMA，CI 之外自查用（前提同上） |
+| `npm run freeze:check` | 结构棘轮（`audit:ratchets`）+ 文档门禁（`audit:docs`）；CI `quality` job 阻断执行 |
+| `npm run audit:advisory`（含 `audit:ratchets` / `docs:format:check` / `audit:prompts`） | 本地汇总入口；CI `advisory-audit` job 现仅跑非阻断的 `audit:prompts`（结构棘轮 / 文档格式已由 `freeze:check` 阻断） |
+| `npm run check:quality` / `check:test` / `check:build` / `check` | 本地三段检查（quality / test / build）；CI `quality` job 另在 `check:quality` 后阻断执行 `freeze:check`，并含 `advisory-audit`（仅重型 prompts，非阻断）、`fresh-deploy-health`、`test-integration`、backend 3 分片、`test-frontend`、`coverage-merge` 等 job，`npm run check` 不等于全部 CI |
 | `npm --prefix backend run test:coverage:sharded` | 本地后端覆盖率（默认 3 分片） |
 | `npm --prefix backend run test:integration` / `test:llm` | 门控测试：真实 DB / 真实模型 |
 | `npm --prefix backend run test:live` / `test:live:plan` | 真实上游 LLM 契约烟测 |
 | `npm --prefix backend run test:e2e:live` / `test:e2e:long` | 真实 HTTP 幂等 / 长课收束 E2E（需先启动后端） |
 | `npm run prompts:check` | 提示词运行时安全门禁（根脚本 → backend 的 `prompts:check:all`，7 项） |
 | `npm --prefix backend run prompts:audit:advisory` | 重型基线与快照审计（8 项） |
-| `npm run prompts:core:check` / `prompts:runtime-contract:check` | core hash / 运行时契约 |
+| `npm run prompts:core:check` / `prompts:runtime-contract:check` | core hash / 运行时契约（默认对账前会 sync 写库） |
+| `npm --prefix backend run prompts:core:check:readonly` / `prompts:runtime-contract:check:readonly` | 上述两项的只读对账：绝不 seed/写库，要求 DB 已迁移并 seed；缺表/缺行报错并提示修复 |
 | `npm --prefix backend run prompts:sync` / `prompts:bootstrap` / `prompts:backfill-core` | 提示词入库（core.yaml → 内存编译 → DB） |
 | `npm --prefix backend run prompts:snapshots` / `prompts:self-intro` | 重生成快照 / 自述手册 |
 | `npm --prefix backend run pipeline:map` / `pipeline:map:check` | 全管线索引 + 提示词汇编：生成 / 漂移校验 |

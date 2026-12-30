@@ -23,11 +23,13 @@ env:
 
 # 三个阶段可以在本地用 `npm run check:quality` / `check:test` / `check:build`
 # 逐条复现；CI 只是把它们拆到并行 job，避免单个 20 分钟 job 同时背所有检查。
+# 结构冻结门禁（2026-12-30 封板修订）：结构棘轮与文档门禁已从 advisory-audit 收回阻断层，
+# 在 quality job 内以 `npm run freeze:check` 执行；advisory-audit 只保留重型 prompts 审计。
 jobs:
   quality:
     name: Quality (secrets / types / prompts / lint)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,11 +58,18 @@ jobs:
         run: npm run security:scan:history
       - name: Run quality checks
         run: npm run check:quality
+      # 结构冻结门禁（阻断）：结构棘轮（layering / domain-coupling / skills-coupling /
+      # route-skill-coupling / 前端 filesize）+ 文档门禁（死链 / 格式 / pipeline map）。
+      # `freeze:check` = `audit:ratchets && audit:docs`（定义在根 package.json）；
+      # 任一项失败即 quality job 失败，不允许用 continue-on-error 降级。
+      - name: Structure freeze gate (ratchets + docs)
+        run: npm run freeze:check
 
-  # 非阻断审计（2026-12-28 门禁分层修订）：
-  # 阻断层只保留运行时安全 / 类型构建 / 核心契约 / 安全边界；
-  # 历史文件体积、耦合棘轮、文档格式与重型 prompts 审计统一留在本 job 观测，
-  # 不再因存量债务阻塞新功能迭代。
+  # 非阻断审计（2026-12-30 封板门禁修订）：
+  # 阻断层 = quality job 的 check:quality（运行时安全 / 类型构建 / 核心契约 / 安全边界）
+  #          + freeze:check（结构棘轮 / 文档格式与死链，见 quality job）；
+  # 本 job 只保留重型 prompts 审计（prompts:audit:advisory 的 8 项）作非阻断观测。
+  # 结构棘轮、文件体积与文档门禁已不在本 job 运行，不再被视为 advisory。
   advisory-audit:
     name: Advisory audit (non-blocking)
     runs-on: ubuntu-latest
@@ -89,11 +98,11 @@ jobs:
         run: npm run prisma:generate
         working-directory: backend
       # prompts:check-handoff:strict 会先同步字段路由表到系统库；空库直接跑会因缺表失败。
-      # 这里补齐与 Quality job 相同的迁移准备（仅 advisory 审计，不影响阻断层）。
+      # 这里补齐与 Quality job 相同的迁移准备（仅 prompts 审计用，不影响阻断层）。
       - name: Prepare databases for prompts audits
         run: npm --prefix backend run prisma:migrate:deploy:all
-      - name: Run advisory audits
-        run: npm run audit:advisory
+      - name: Run prompts audits (advisory only)
+        run: npm run audit:prompts
 
   # 全新部署门禁（2026-12-13）：本地健康中心绿可能只是历史库攒出来的。
   # 这里从空库迁移 + 冷启动，断言健康中心 0 异常、四向对账 0 缺口、有技能达到 live。

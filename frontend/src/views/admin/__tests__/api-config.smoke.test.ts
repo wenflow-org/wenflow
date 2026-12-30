@@ -27,7 +27,6 @@ type YamlModel = {
 type YamlDoc = {
   models: YamlModel[]
   defaultModel?: string
-  defaultEvaluationModel?: string
   embedding: { batchSize?: number } & Record<string, unknown>
   rerank: Record<string, unknown>
   connection?: unknown
@@ -300,7 +299,6 @@ describe('ApiConfig P1 修复批', () => {
       apiKeyConfigured: true,
       availableModels: ['model-a', 'model-b'],
       defaultModel: 'model-a',
-      defaultEvaluationModel: 'model-b',
       defaultThinkingMode: 'default' as const,
       defaultReasoningEffort: 'default' as const,
       connectionStatus: 'connected',
@@ -314,7 +312,6 @@ describe('ApiConfig P1 修复批', () => {
           apiKeyConfigured: true,
           availableModels: ['model-a', 'model-b'],
           defaultModel: 'model-a',
-              defaultEvaluationModel: 'model-b',
           connectionStatus: 'connected',
           lastCheckedAt: '2026-08-13T09:00:00.000Z',
           networkPolicy: { adminAccessMode: 'private', adminAllowedIps: [], allowPrivateNetwork: true, privateNetworkHosts: [] }
@@ -361,7 +358,6 @@ describe('ApiConfig P1 修复批', () => {
       apiKeyConfigured: true,
       availableModels: ['model-a'],
       defaultModel: 'model-a',
-      defaultEvaluationModel: 'model-a',
       defaultThinkingMode: 'default' as const,
       defaultReasoningEffort: 'default' as const,
       connectionStatus: 'connected',
@@ -448,7 +444,6 @@ describe('ApiConfig P1 修复批', () => {
       apiKeyConfigured: true,
       availableModels: ['model-a', 'model-b'],
       defaultModel: 'model-a',
-      defaultEvaluationModel: 'model-b',
       defaultThinkingMode: 'default',
       defaultReasoningEffort: 'default',
       connectionStatus: 'connected',
@@ -648,7 +643,6 @@ describe('ApiConfig P1 修复批', () => {
       apiKeyConfigured: true,
       availableModels: ['model-a', 'model-b'],
       defaultModel: 'model-a',
-      defaultEvaluationModel: 'model-b',
       defaultThinkingMode: 'default' as const,
       defaultReasoningEffort: 'default' as const,
       connectionStatus: 'connected',
@@ -717,7 +711,6 @@ describe('ApiConfig P1 修复批', () => {
       apiKeyConfigured: true,
       availableModels: ['model-a'],
       defaultModel: 'model-a',
-      defaultEvaluationModel: 'model-a',
       defaultThinkingMode: 'default' as const,
       defaultReasoningEffort: 'default' as const,
       connectionStatus: 'connected',
@@ -770,7 +763,6 @@ describe('ApiConfig P1 修复批', () => {
       apiKeyConfigured: true,
       availableModels: [] as string[],
       defaultModel: '',
-      defaultEvaluationModel: '',
       defaultThinkingMode: 'default' as const,
       defaultReasoningEffort: 'default' as const,
       connectionStatus: 'connected' as const,
@@ -803,7 +795,6 @@ describe('ApiConfig P1 修复批', () => {
       apiKeyConfigured: true,
       availableModels: ['model-a'],
       defaultModel: 'model-a',
-      defaultEvaluationModel: 'model-a',
       defaultThinkingMode: 'default' as const,
       defaultReasoningEffort: 'default' as const,
       connectionStatus: 'connected',
@@ -1059,7 +1050,6 @@ describe('ApiConfig P1 修复批', () => {
         apiKeyConfigured: true,
         availableModels: ['deepseek-v4-flash', 'agnes-3.0-flash'],
         defaultModel: 'model-a',
-        defaultEvaluationModel: 'model-b',
         defaultThinkingMode: 'default' as const,
         defaultReasoningEffort: 'default' as const,
         connectionStatus: 'connected',
@@ -1149,7 +1139,6 @@ describe('YAML 快速配置（可编辑 + 校验 + 应用）', () => {
       apiKeyConfigured: true,
       availableModels: ['deepseek-v4-flash', 'agnes-3.0-flash'],
       defaultModel: 'deepseek-v4-flash',
-      defaultEvaluationModel: 'deepseek-v4-flash',
       defaultThinkingMode: 'default' as const,
       defaultReasoningEffort: 'default' as const,
       connectionStatus: 'connected',
@@ -1196,6 +1185,9 @@ describe('YAML 快速配置（可编辑 + 校验 + 应用）', () => {
     const parsed = loadYaml(text) as YamlDoc
     expect(parsed.connection).toMatchObject({ baseUrl: 'https://api.example.com/v1' })
     expect(parsed.defaultModel).toBe('deepseek-v4-flash')
+    // 2026-12-30（D-06）：评估默认模型退出生效面，YAML 回显不再输出该键（请求体带它也会被后端忽略）
+    expect(parsed).not.toHaveProperty('defaultEvaluationModel')
+    expect(text).not.toContain('defaultEvaluationModel')
     expect(parsed.models.map((m) => m.id)).toEqual(['deepseek-v4-flash', 'agnes-3.0-flash'])
     expect(parsed.embedding).toMatchObject({ mode: 'own', model: 'BAAI/bge-m3' })
     expect(parsed.rerank).toMatchObject({ mode: 'inherit', model: 'BAAI/bge-reranker-v2-m3' })

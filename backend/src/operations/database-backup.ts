@@ -19,6 +19,25 @@ import { auditSensitivePaths } from '../services/security/sensitive-storage-perm
 import { getSecretKeyringFingerprint, SecretKeyringFingerprint } from '../utils/secret-crypto';
 import { validateSecretEncryptionConfig } from '../utils/secret-crypto';
 import { resolveSqlitePath, validateRuntimeDatabaseUrls } from '../utils/runtime-paths';
+import { resolveTelemetrySqlitePath } from '../utils/runtime-paths';
+import {
+  backupAssetFiles,
+  BackupAssetRoot,
+  BackupAssetRootManifest,
+  BackupFileManifest,
+  resolveBackupAssetRoots,
+  restoreAssetFiles,
+  RestoredAssetFile,
+  validateBackupAssetManifest,
+  verifyAssetFiles
+} from './backup-assets';
+
+export type {
+  BackupAssetRoot,
+  BackupAssetRootManifest,
+  BackupFileManifest,
+  RestoredAssetFile
+} from './backup-assets';
 import {
   closeDatabase,
   DatabaseRole,
@@ -51,8 +70,7 @@ export interface BackupDatabaseManifest {
   migrations: Array<{ name: string; checksum: string }>;
 }
 
-export interface DatabaseBackupManifest {
-  schemaVersion: 'wenflow-sqlite-backup/v1';
+interface DatabaseBackupManifestBase {
   backupId: string;
   createdAt: string;
   completedAt: string;
@@ -63,6 +81,20 @@ export interface DatabaseBackupManifest {
   keyring: SecretKeyringFingerprint;
 }
 
+/** 旧版（DB-only）备份 manifest；verify/restore 仍须兼容。 */
+export interface DatabaseBackupManifestV1 extends DatabaseBackupManifestBase {
+  schemaVersion: 'wenflow-sqlite-backup/v1';
+}
+
+/** 新版备份 manifest：数据库 + /app/data 文件资产（资料 / 可写配置 / 提示词）。 */
+export interface DatabaseBackupManifestV2 extends DatabaseBackupManifestBase {
+  schemaVersion: 'wenflow-sqlite-backup/v2';
+  files: BackupFileManifest[];
+  assetRoots: BackupAssetRootManifest[];
+}
+
+export type DatabaseBackupManifest = DatabaseBackupManifestV1 | DatabaseBackupManifestV2;
+
 export interface CreateBackupOptions {
   backendRoot: string;
   projectRoot?: string;
@@ -70,6 +102,10 @@ export interface CreateBackupOptions {
   systemDatabaseUrl: string | undefined;
   /** 配置了独立遥测库（TELEMETRY_DATABASE_URL）时一并备份；未配置则只备份主库 + system */
   telemetryDatabaseUrl?: string | undefined;
+  /** 数据卷根（Docker 为 /app/data）；设置后相对遥测库路径锚在数据卷内，与运行时一致 */
+  dataDirectory?: string | undefined;
+  /** 文件资产根；缺省按部署 env 推导（materials / config / prompts），见 backup-assets.ts */
+  assetRoots?: BackupAssetRoot[];
   outputRoot?: string;
   confirmQuiesced: boolean;
   skipPermissionAudit?: boolean;
@@ -95,7 +131,12 @@ function defaultBackupRoot(): string {
   return join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'wenflow', 'backups');
 }
 
-async function ensureSafeOutputRoot(outputRoot: string, projectRoot: string | undefined, sourcePaths: string[]) {
+async function ensureSafeOutputRoot(
+  outputRoot: string,
+  projectRoot: string | undefined,
+  sourcePaths: string[],
+  assetRootPaths: string[]
+) {
   if (!isAbsolute(outputRoot)) throw new Error('备份目录必须是绝对路径');
   await mkdir(outputRoot, { recursive: true, mode: 0o700 });
   const outputStat = await lstat(outputRoot);
@@ -108,6 +149,15 @@ async function ensureSafeOutputRoot(outputRoot: string, projectRoot: string | un
   for (const sourcePath of sourcePaths) {
     if (sameOrInside(dirname(sourcePath), canonicalOutput)) {
       throw new Error('备份目录不能位于源数据库目录内');
+    }
+  }
+  for (const assetRootPath of assetRootPaths) {
+    const canonicalAssetRoot = await realpath(assetRootPath).catch(() => resolve(assetRootPath));
+    if (sameOrInside(canonicalAssetRoot, canonicalOutput)) {
+      throw new Error('备份目录不能位于文件资产目录内');
+    }
+    if (sameOrInside(canonicalOutput, canonicalAssetRoot)) {
+      throw new Error('文件资产目录不能位于备份目录内');
     }
   }
   return canonicalOutput;
@@ -194,7 +244,7 @@ async function backupOne(
 
 export async function createDatabaseBackup(options: CreateBackupOptions): Promise<{
   backupDirectory: string;
-  manifest: DatabaseBackupManifest;
+  manifest: DatabaseBackupManifestV2;
 }> {
   if (!options.confirmQuiesced) {
     throw new Error('双库备份要求停写窗口；请确认后使用 --confirm-quiesced');
@@ -204,10 +254,14 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
   const mainPath = resolveSqlitePath(options.databaseUrl, join(options.backendRoot, 'prisma'));
   const systemPath = resolveSqlitePath(options.systemDatabaseUrl, join(options.backendRoot, 'prisma', 'system'));
   if (!mainPath || !systemPath) throw new Error('正式备份仅支持 SQLite file: 数据库');
+  const dataDirectory = (options.dataDirectory ?? process.env.WENFLOW_DATA_DIR ?? '').trim() || undefined;
   const telemetryUrl = (options.telemetryDatabaseUrl || '').trim();
   const telemetryPath = telemetryUrl
-    // 运行时遥测客户端复用主库 schema（backend/prisma）解析相对路径；脚本必须同锚点。
-    ? resolveSqlitePath(telemetryUrl, join(options.backendRoot, 'prisma'))
+    // 与运行时遥测客户端同口径：本地锚 backend/prisma，Docker（WENFLOW_DATA_DIR）锚数据卷根。
+    ? resolveTelemetrySqlitePath(telemetryUrl, {
+        schemaDirectory: join(options.backendRoot, 'prisma'),
+        dataDirectory
+      })
     : null;
   if (telemetryUrl && !telemetryPath) throw new Error('TELEMETRY_DATABASE_URL 必须是 SQLite file: 路径');
   const sources: Array<{ role: DatabaseRole; path: string }> = [
@@ -231,10 +285,16 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
     if (!sourceStat.isFile() || sourceStat.isSymbolicLink()) throw new Error('源数据库必须是普通文件');
   }
 
+  const assetRoots = options.assetRoots !== undefined
+    ? options.assetRoots
+    : resolveBackupAssetRoots({ backendRoot: options.backendRoot, dataDirectory, env: process.env });
+  const assetRootPaths = assetRoots.map((root) => resolve(root.path));
+
   const outputRoot = await ensureSafeOutputRoot(
     resolve(options.outputRoot || process.env.WENFLOW_BACKUP_DIR || defaultBackupRoot()),
     options.projectRoot,
-    canonicalSources.map(source => source.path)
+    canonicalSources.map(source => source.path),
+    assetRootPaths
   );
   if (!options.skipPermissionAudit) {
     const findings = await auditSensitivePaths([{ path: outputRoot, kind: 'directory' }]);
@@ -253,8 +313,12 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
     for (const source of canonicalSources) {
       databases.push(await backupOne(source.role, source.path, join(staging, `${source.role}.db`), options.backendRoot));
     }
-    const manifest: DatabaseBackupManifest = {
-      schemaVersion: 'wenflow-sqlite-backup/v1',
+    const { files, assetRoots: assetRootManifest } = await backupAssetFiles({
+      roots: assetRoots,
+      stagingDirectory: staging
+    });
+    const manifest: DatabaseBackupManifestV2 = {
+      schemaVersion: 'wenflow-sqlite-backup/v2',
       backupId,
       createdAt,
       completedAt: new Date().toISOString(),
@@ -262,6 +326,8 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
       pairAtomic: false,
       quiescence: 'operator-confirmed',
       databases,
+      files,
+      assetRoots: assetRootManifest,
       keyring: getSecretKeyringFingerprint()
     };
     const manifestPath = join(staging, 'manifest.json');
@@ -277,7 +343,10 @@ export async function createDatabaseBackup(options: CreateBackupOptions): Promis
 
 function assertSafeManifest(manifest: unknown): asserts manifest is DatabaseBackupManifest {
   const candidate = asRecord(manifest);
-  if (!manifest || typeof manifest !== 'object' || candidate.schemaVersion !== 'wenflow-sqlite-backup/v1'
+  const schemaVersion = candidate.schemaVersion;
+  const isV1 = schemaVersion === 'wenflow-sqlite-backup/v1';
+  const isV2 = schemaVersion === 'wenflow-sqlite-backup/v2';
+  if (!manifest || typeof manifest !== 'object' || (!isV1 && !isV2)
     || candidate.method !== 'sqlite-online-backup' || candidate.pairAtomic !== false
     || !Array.isArray(candidate.databases)
     || (candidate.databases.length !== 2 && candidate.databases.length !== 3)) {
@@ -315,6 +384,13 @@ function assertSafeManifest(manifest: unknown): asserts manifest is DatabaseBack
     })
     || !keys.some((key) => asRecord(key).keyId === keyring.currentKeyId)) {
     throw new Error('备份 manifest Keyring 指纹无效');
+  }
+  if (isV2) {
+    // v2 必须包含文件资产清单（可为空数组，但结构必须完整且计数自洽）。
+    validateBackupAssetManifest(candidate.files, candidate.assetRoots);
+  } else if ('files' in candidate || 'assetRoots' in candidate) {
+    // 旧 v1 manifest 不允许混入文件资产字段，避免「半新半旧」无法判断还原范围。
+    throw new Error('备份 manifest 格式无效');
   }
 }
 
@@ -368,6 +444,9 @@ export async function verifyDatabaseBackup(
         throw new Error(`${database.role} 备份 migration manifest 不一致`);
       }
     }
+    if (manifest.schemaVersion === 'wenflow-sqlite-backup/v2') {
+      await verifyAssetFiles(canonicalDirectory, manifest.files);
+    }
     return manifest;
   } finally {
     await rm(tempDirectory, { recursive: true, force: true });
@@ -380,6 +459,10 @@ export interface RestoreDatabaseBackupOptions {
   databaseUrl: string | undefined;
   systemDatabaseUrl: string | undefined;
   telemetryDatabaseUrl?: string | undefined;
+  /** 数据卷根（Docker 为 /app/data）；设置后相对遥测库路径锚在数据卷内，与运行时一致 */
+  dataDirectory?: string | undefined;
+  /** 文件资产根；缺省按当前部署 env 推导，manifest 引用的每个资产根都必须在当前配置中存在 */
+  assetRoots?: BackupAssetRoot[];
   confirmQuiesced: boolean;
 }
 
@@ -387,6 +470,8 @@ export interface RestoreDatabaseBackupResult {
   backupDirectory: string;
   manifest: DatabaseBackupManifest;
   restored: Array<{ role: DatabaseRole; file: string }>;
+  /** v2 备份中按 manifest 还原的文件资产；v1（DB-only）备份为空数组 */
+  restoredFiles: RestoredAssetFile[];
 }
 
 /**
@@ -394,10 +479,12 @@ export interface RestoreDatabaseBackupResult {
  *
  * 安全约束：
  * - 必须先停止后端/写流量并显式 --confirm-quiesced（与 create 同一口径）；
- * - 先走 verifyDatabaseBackup：SHA-256 / 完整性 / 外键 / 表归属 / migration / Keyring 全部通过才动手；
+ * - 先走 verifyDatabaseBackup：数据库与文件资产 SHA-256 / 完整性 / 外键 / 表归属 / migration / Keyring 全部通过才动手；
  * - 备份包含的库（2 或 3 个）必须与当前 DATABASE_URL / SYSTEM_DATABASE_URL / TELEMETRY_DATABASE_URL 完全一致，
  *   避免「三库部署只还原两库」留下陈旧遥测库；
  * - 逐库写到同目录临时文件、fsync，清掉旧库遗留的 -wal/-shm/-journal 后原子 rename，随后再校验一次。
+ * - v2 备份的文件资产按 manifest 的资产根逻辑名映射到当前配置目录，逐个写临时文件 + fsync + 原子 rename；
+ *   v1 旧备份只还原数据库，不触碰文件资产。资产还原采用覆盖式（不删除备份之后新增的文件），且先于数据库替换执行。
  */
 export async function restoreDatabaseBackup(options: RestoreDatabaseBackupOptions): Promise<RestoreDatabaseBackupResult> {
   if (!options.confirmQuiesced) {
@@ -408,9 +495,13 @@ export async function restoreDatabaseBackup(options: RestoreDatabaseBackupOption
   const mainPath = resolveSqlitePath(options.databaseUrl, join(options.backendRoot, 'prisma'));
   const systemPath = resolveSqlitePath(options.systemDatabaseUrl, join(options.backendRoot, 'prisma', 'system'));
   if (!mainPath || !systemPath) throw new Error('正式还原仅支持 SQLite file: 数据库');
+  const dataDirectory = (options.dataDirectory ?? process.env.WENFLOW_DATA_DIR ?? '').trim() || undefined;
   const telemetryUrl = (options.telemetryDatabaseUrl || '').trim();
   const telemetryPath = telemetryUrl
-    ? resolveSqlitePath(telemetryUrl, join(options.backendRoot, 'prisma'))
+    ? resolveTelemetrySqlitePath(telemetryUrl, {
+        schemaDirectory: join(options.backendRoot, 'prisma'),
+        dataDirectory
+      })
     : null;
   if (telemetryUrl && !telemetryPath) throw new Error('TELEMETRY_DATABASE_URL 必须是 SQLite file: 路径');
   const targets: Array<{ role: DatabaseRole; path: string }> = [
@@ -428,6 +519,18 @@ export async function restoreDatabaseBackup(options: RestoreDatabaseBackupOption
     );
   }
   const canonicalBackup = await realpath(resolve(options.backupDirectory));
+  let restoredFiles: RestoredAssetFile[] = [];
+  if (manifest.schemaVersion === 'wenflow-sqlite-backup/v2' && manifest.files.length > 0) {
+    const assetRoots = options.assetRoots !== undefined
+      ? options.assetRoots
+      : resolveBackupAssetRoots({ backendRoot: options.backendRoot, dataDirectory, env: process.env });
+    // 资产先于数据库替换：资产校验/路径安全检查失败时数据库保持原样。
+    restoredFiles = await restoreAssetFiles({
+      canonicalBackupDirectory: canonicalBackup,
+      files: manifest.files,
+      roots: assetRoots
+    });
+  }
   const restored: Array<{ role: DatabaseRole; file: string }> = [];
   for (const target of targets) {
     const entry = manifest.databases.find((database) => database.role === target.role);
@@ -454,5 +557,5 @@ export async function restoreDatabaseBackup(options: RestoreDatabaseBackupOption
     await validateSqliteDatabase(target.path, target.role, options.backendRoot, entry.migrations);
     restored.push({ role: target.role, file: entry.file });
   }
-  return { backupDirectory: canonicalBackup, manifest, restored };
+  return { backupDirectory: canonicalBackup, manifest, restored, restoredFiles };
 }

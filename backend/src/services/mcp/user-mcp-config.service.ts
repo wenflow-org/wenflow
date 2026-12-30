@@ -6,19 +6,14 @@ import {
   decryptSecretTree,
   encryptSecretTree,
   isEncryptedSecret,
-  isSecretFieldName
+  isSecretFieldName,
+  USER_MCP_SECRET_CONTEXTS
 } from '../../utils/secret-crypto';
 import { isAlwaysBlockedAddress, isLocalOrPrivateAddress } from '../../utils/safe-http';
 
-export const USER_MCP_SECRET_CONTEXTS = {
-  /**
-   * ⚠️ 该字符串是 AES-GCM 的 AAD（加密参数），**必须冻结**，不随列名/类型改名而改变，
-   * 否则已加密的 apiKey 将无法解密（列 user_mcp_configs.providers 原名 servers）。
-   */
-  providers: 'main.user_mcp_configs.servers',
-  tools: 'main.user_mcp_configs.tools',
-  healthCheck: 'main.user_mcp_configs.healthCheck',
-} as const;
+// 兼容既有 importer（routes/user-mcp.ts、测试、密钥迁移）：常量已下沉到 utils/secret-crypto.ts，
+// 避免 services/security 的迁移服务 import 本文件形成新的 services 跨域边。
+export { USER_MCP_SECRET_CONTEXTS };
 
 /**
  * 用户侧「外挂服务/供应商」配置（user_mcp_configs.providers）。

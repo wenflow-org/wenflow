@@ -20,6 +20,7 @@
 | 查环境变量 | 2.3 的 ENVIRONMENT_VARIABLES | [部署指南](../DEPLOYMENT.md) |
 | 用虚拟学习者做评测 | 2.4 的 VIRTUAL_LEARNER_DESIGN | 2.4 的 VIRTUAL_LEARNER_CHAIN、VIRTUAL_LEARNER_SIMULATED_DAY_CONTRACT |
 | 找教育学依据 | 2.5 的 EDUCATIONAL_THEORY_MAP | 2.5 的 DIAGRAM_PEDAGOGY_RESEARCH |
+| 查封板基线、冻结债务与变更控制 | 2.1 的 FREEZE_BASELINE | 2.1 的 DECISION_LEDGER |
 
 ## 2. 按文档类型浏览
 
@@ -37,6 +38,8 @@
 | [KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md](architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 活规范 | 概念身份与知识图谱设计 |
 | [LEARNER_MODEL_ARCHITECTURE.md](architecture/LEARNER_MODEL_ARCHITECTURE.md) | 活规范 | 学习者模型架构、快照契约与多路径信号作用域 |
 | [LEARNER_STATE_AND_EVALUATION.md](architecture/LEARNER_STATE_AND_EVALUATION.md) | 活规范 | 学习者状态融合、负荷/疲劳模型、诊断层、BKT 与校准闭环 |
+| [FREEZE_BASELINE.md](architecture/FREEZE_BASELINE.md) | 活规范 | v0.4.0 结构冻结证书：基线事实、冻结债务（SCC / 反向依赖 / DB 白名单 / 大文件）与变更控制 |
+| [DECISION_LEDGER.md](architecture/DECISION_LEDGER.md) | 结果台账 | v0.4.0 封板拍板、历史决议作废/确认与发布待办 |
 
 ### 2.2 开发指南与自动生成物（[guides/](guides/)）
 

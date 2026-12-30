@@ -179,7 +179,6 @@ beforeEach(() => {
   mockGetConfig.mockResolvedValue({
     defaultModel: '',
     defaultReasoningModel: '',
-    defaultEvaluationModel: '',
     chatModels: [],
     reasoningModels: [],
     lightModels: []
@@ -601,7 +600,6 @@ describe('#177 运行期引用门禁已下线（2026-11-05）', () => {
     mockGetConfig.mockResolvedValue({
       defaultModel: 'cm-1',
       defaultReasoningModel: 'cm-1',
-      defaultEvaluationModel: 'cm-1',
       chatModels: [],
       reasoningModels: [],
       lightModels: []
@@ -639,7 +637,6 @@ describe('#177 运行期引用门禁已下线（2026-11-05）', () => {
     mockGetConfig.mockResolvedValue({
       defaultModel: 'm-extra',
       defaultReasoningModel: '',
-      defaultEvaluationModel: '',
       chatModels: [],
       reasoningModels: [],
       lightModels: []

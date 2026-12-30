@@ -16,9 +16,10 @@ export interface APIConfig {
   apiKey: string;
   availableModels: string[];
   /** 平台默认模型：没单独指定模型的 Skill 都走它。平台只有这一个默认——
-      2026-11-04 起不再有 defaultReasoningModel，推理与否由该 Skill 的思考模式 / 推理强度决定。 */
+      2026-11-04 起不再有 defaultReasoningModel，推理与否由该 Skill 的思考模式 / 推理强度决定。
+      2026-12-30（D-06）起也不再有不参与运行时的 defaultEvaluationModel：评估类 Skill 同样继承
+      平台默认模型 / Skill 覆盖；DB 列仅作遗留保留，本服务不读不写。 */
   defaultModel: string;
-  defaultEvaluationModel: string;
   defaultTemperature?: number;
   defaultMaxTokens?: number;
   /** 平台默认思考模式：default(跟随模型/上游) | enabled | disabled */
@@ -43,9 +44,6 @@ const defaultConfig: APIConfig = {
   apiKey: process.env.AI_API_KEY || '',
   availableModels: [],
   defaultModel: process.env.AI_MODEL || '',
-  // 评估默认的 env 种子：随 AI_MODEL_REASONING 一起退役（2026-11-04），改由平台默认模型兜底。
-  // 仅影响全新安装的初值——已有库里 defaultEvaluationModel 是持久化值，getConfig 优先取它。
-  defaultEvaluationModel: process.env.AI_MODEL || '',
   defaultTemperature: 0.7,
   // 2026-12-09 由 2048 提到 64000：2048 是历史遗留的极小预算，配合网关把
   // finish_reason=length 改判 TRUNCATED_OUTPUT 失败后，长回复会被整轮判失败。
@@ -110,7 +108,6 @@ class APIConfigService {
             ? dbConfig.availableModels.split(',').filter(m => m.trim()) 
             : defaultConfig.availableModels,
           defaultModel: dbConfig.defaultModel || defaultConfig.defaultModel,
-          defaultEvaluationModel: dbConfig.defaultEvaluationModel || defaultConfig.defaultEvaluationModel,
           defaultTemperature: dbConfig.defaultTemperature ?? defaultConfig.defaultTemperature,
           defaultMaxTokens: dbConfig.defaultMaxTokens ?? defaultConfig.defaultMaxTokens,
           defaultThinkingMode: dbConfig.defaultThinkingMode || defaultConfig.defaultThinkingMode,
@@ -166,7 +163,6 @@ class APIConfigService {
           apiKey: encryptSecret(mergedConfig.apiKey, 'system.platform_api_configs.apiKey'),
           availableModels: mergedConfig.availableModels.join(',') || null,
           defaultModel: mergedConfig.defaultModel,
-          defaultEvaluationModel: mergedConfig.defaultEvaluationModel,
           defaultTemperature: mergedConfig.defaultTemperature,
           defaultMaxTokens: mergedConfig.defaultMaxTokens,
           defaultThinkingMode: mergedConfig.defaultThinkingMode || 'default',
@@ -189,7 +185,6 @@ class APIConfigService {
           apiKey: encryptSecret(mergedConfig.apiKey, 'system.platform_api_configs.apiKey'),
           availableModels: mergedConfig.availableModels.join(',') || null,
           defaultModel: mergedConfig.defaultModel,
-          defaultEvaluationModel: mergedConfig.defaultEvaluationModel,
           defaultTemperature: mergedConfig.defaultTemperature,
           defaultMaxTokens: mergedConfig.defaultMaxTokens,
           defaultThinkingMode: mergedConfig.defaultThinkingMode || 'default',
@@ -332,7 +327,6 @@ class APIConfigService {
     endpoint: string;
     apiKeyStatus: string;
     chatModel: string;
-    evaluationModel: string;
     availableModels: string[];
     connectionStatus: string;
     lastCheckedAt: Date | null;
@@ -346,7 +340,6 @@ class APIConfigService {
       endpoint: config.apiUrl,
       apiKeyStatus: config.apiKey ? '已配置' : '未配置',
       chatModel: config.defaultModel,
-      evaluationModel: config.defaultEvaluationModel,
       availableModels: config.availableModels,
       connectionStatus: dbConfig?.connectionStatus || 'unknown',
       lastCheckedAt: dbConfig?.lastCheckedAt || null,

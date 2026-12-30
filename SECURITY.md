@@ -6,6 +6,7 @@
 - Example files must contain obvious placeholders such as `replace-with-your-key`.
 - Database API keys and MCP credentials use the versioned AES-256-GCM envelope documented in `DEPLOYMENT.md`.
 - Keep `SECRET_ENCRYPTION_KEYS` outside the database and include it in encrypted operational backups.
+- Secret audit/rotation is available in the production runtime image without source or ts-node: `docker compose run --rm --no-deps --entrypoint node backend dist/operations/secrets-migration.cli.js [--mode=db|mcp] [--apply]` (audit by default; `--apply` writes). The local `npm run secrets:audit` / `npm run secrets:migrate` commands remain compatible and delegate to the same logic (`backend/src/services/security/secret-migration.service.ts`). Never log or commit key material; rotation output reports counts only.
 
 Run both scans before publishing changes:
 
@@ -67,9 +68,11 @@ Known historical credential fingerprints requiring provider-side revocation and 
 - Test restoration against isolated copies before deployment.
 - Never use a production backup as an automated test fixture.
 - Use `npm run database:backup:create -- --confirm-quiesced --output <absolute-directory>` instead of copying a live `.db` file. The command uses SQLite Online Backup and includes committed WAL data.
-- Verify every backup in isolation with `npm run database:backup:verify -- <backup-set-directory>`.
-- A backup manifest stores only Keyring SHA-256 fingerprints. It never exports the Keyring, so the actual Keyring must remain in a separate encrypted backup.
-- The SQLite files (main + System; optionally telemetry) are individually consistent but not a cross-database atomic snapshot. Stop writes before confirming `--confirm-quiesced`.
+- Backups also include the file assets under the data volume: uploaded materials (`MATERIAL_UPLOAD_DIR`), writable config (`LLM_PROVIDERS_CONFIG` / `MCP_CONFIG_PATH` directories), and prompt snapshots (`PROMPTS_DIR`). Database files, logs, temporary/backup directories (including `prompts/backups/`) and symlinks/junctions are excluded; override the default roots with `WENFLOW_BACKUP_ASSET_ROOTS="name=path,..."` if needed.
+- Verify every backup in isolation with `npm run database:backup:verify -- <backup-set-directory>`. Verification covers database integrity/migrations/Keyring plus the size and SHA-256 of every file asset (`manifest.json` v2 `files[]`/`assetRoots[]`). Legacy v1 DB-only manifests remain verifiable and restorable (databases only).
+- Restore only in a confirmed quiesced window (`--confirm-quiesced`), with current database roles and asset-root names matching the manifest. File assets are restored atomically per file before database replacement; restoration overwrites backed-up files but does not delete files added after the backup. Legacy v1 restores leave file assets untouched.
+- A backup manifest stores only Keyring SHA-256 fingerprints and logical asset root names + relative paths. It never exports the Keyring or host absolute paths, so the actual Keyring must remain in a separate encrypted backup.
+- The SQLite files (main + System; optionally telemetry) are individually consistent but not a cross-database atomic snapshot, and file assets are not part of a cross-resource transaction with the databases. Stop writes before confirming `--confirm-quiesced`.
 
 Audit sensitive runtime paths with `npm run permissions:audit`. Repair is never automatic; after saving the existing ACL and confirming `WENFLOW_SERVICE_ACCOUNT`, run `npm run permissions:repair` explicitly.
 

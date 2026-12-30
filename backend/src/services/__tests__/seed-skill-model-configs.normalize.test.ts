@@ -1,7 +1,8 @@
 /**
- * #177 平台默认归一化（File-as-Truth）：平台三档默认指向 llm-providers.json 目录外时，
+ * #177 平台默认归一化（File-as-Truth）：平台默认字段指向 llm-providers.json 目录外时，
  * 归一化回目录声明默认；文件 defaults 自身也目录外时退到目录内首个可用模型。
  * 这是「目录外默认不得在运行期生效」的根因防护（启动期 + 目录热重载后都跑本函数）。
+ * 2026-12-30（D-06）：defaultEvaluationModel 已退出生效面，不再归一化/回写（DB 列仅作遗留保留）。
  */
 export {}
 
@@ -34,7 +35,6 @@ function writeRegistry(defaults: { chat: string; reasoning: string }): void {
 interface PlatformConfigRecord {
   defaultModel: string | null
   defaultReasoningModel: string | null
-  defaultEvaluationModel: string | null
   chatModels?: string | null
   reasoningModels?: string | null
   lightModels?: string | null
@@ -76,7 +76,6 @@ describe('#177 平台默认归一化', () => {
     const { prisma, update } = prismaStub({
       defaultModel: 'judge-outside',
       defaultReasoningModel: 'good-reason',
-      defaultEvaluationModel: '',
       chatModels: null,
       reasoningModels: null,
       lightModels: null,
@@ -98,7 +97,6 @@ describe('#177 平台默认归一化', () => {
     const { prisma, update } = prismaStub({
       defaultModel: 'judge-outside',
       defaultReasoningModel: 'judge-outside',
-      defaultEvaluationModel: 'judge-outside',
       chatModels: null,
       reasoningModels: null,
       lightModels: null,
@@ -111,10 +109,11 @@ describe('#177 平台默认归一化', () => {
         data: expect.objectContaining({
           defaultModel: 'good-chat',
           defaultReasoningModel: 'good-reason',
-          defaultEvaluationModel: 'good-chat',
         }),
       })
     )
+    // 遗产列不在归一化写入面：DB 里的 defaultEvaluationModel 原样保留，不被本函数改写
+    expect(update.mock.calls[0][0].data).not.toHaveProperty('defaultEvaluationModel')
   })
 
   it('默认值本身目录内 → 不改写（不覆盖合法配置）', async () => {
@@ -125,7 +124,6 @@ describe('#177 平台默认归一化', () => {
     const { prisma, update } = prismaStub({
       defaultModel: 'good-chat',
       defaultReasoningModel: 'good-reason',
-      defaultEvaluationModel: 'good-chat',
       chatModels: null,
       reasoningModels: null,
       lightModels: null,

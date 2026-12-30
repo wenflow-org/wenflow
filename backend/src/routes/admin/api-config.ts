@@ -69,7 +69,6 @@ router.get('/', async (req, res, next) => {
         apiKeyConfigured: Boolean(config.apiKey),
         availableModels: config.availableModels,
         defaultModel: config.defaultModel,
-        defaultEvaluationModel: config.defaultEvaluationModel,
         defaultTemperature: config.defaultTemperature ?? 0.7,
         defaultMaxTokens: config.defaultMaxTokens ?? 64000,
         defaultThinkingMode: config.defaultThinkingMode || 'default',
@@ -119,7 +118,6 @@ const apiConfigUpdateBodySchema = z.object({
   apiKey: z.string().max(8192).nullish(),
   availableModels: z.union([z.array(z.string().max(256)).max(500), z.string().max(8192)]).nullish(),
   defaultModel: z.string().max(256).optional(),
-  defaultEvaluationModel: z.string().max(256).optional(),
   defaultTemperature: z.coerce.number().finite().nullish(),
   defaultMaxTokens: z.coerce.number().int().positive().max(2_000_000).nullish(),
   defaultThinkingMode: z.string().max(64).nullish(),
@@ -197,7 +195,6 @@ router.put('/', async (req, res, next) => {
       apiKey, 
       availableModels, 
       defaultModel, 
-      defaultEvaluationModel,
       defaultTemperature,
       defaultMaxTokens,
       defaultThinkingMode,
@@ -247,23 +244,22 @@ router.put('/', async (req, res, next) => {
         : '更换任一服务地址时必须提供新的 API Key');
     }
 
-    /* #177 根因门禁：平台三档默认模型写入时必须能解析到 llm-providers.json 注册目录
+    /* #177 根因门禁：平台默认模型写入时必须能解析到 llm-providers.json 注册目录
        （含别名展开）。目录外的值（如历史遗留的评测专用 id）在运行时无可用渠道、请求直接
        transport 失败，且未单独配模型的 skill 会静默继承它——这里在写入点拒绝，而不是等
        下次启动被 normalizePlatformModelDefaults 归一化。只校验本次请求确实提交的字段：
-       partial 保存（如只改连接）不该被库里的历史值卡住。 */
+       partial 保存（如只改连接）不该被库里的历史值卡住。
+       2026-12-30（D-06）：defaultEvaluationModel 已退出生效面，不再校验/写入/回显；
+       评估类 skill 与其它 skill 一样继承平台默认模型或走 skill 覆盖。请求体若仍携带该字段会被忽略。 */
     const aliasOverrides = {
       chat: Array.isArray(chatModels) ? chatModels : (currentConfig.chatModels || []),
       reasoning: Array.isArray(reasoningModels) ? reasoningModels : (currentConfig.reasoningModels || []),
       light: Array.isArray(lightModels) ? lightModels : (currentConfig.lightModels || []),
     };
-    const invalidDefaults = ([
-      ['默认模型', defaultModel],
-      ['评估默认模型', defaultEvaluationModel],
-    ] as const)
-      .filter(([, value]) => typeof value === 'string' && value.trim() !== ''
-        && !resolvesToRegisteredModel(value, aliasOverrides))
-      .map(([label, value]) => `${label}「${String(value).trim()}」`);
+    const invalidDefaults = typeof defaultModel === 'string' && defaultModel.trim() !== ''
+      && !resolvesToRegisteredModel(defaultModel, aliasOverrides)
+      ? [`默认模型「${defaultModel.trim()}」`]
+      : [];
     if (invalidDefaults.length) {
       throw new BadRequestError(`${invalidDefaults.join('、')}不在已注册模型目录（llm-providers.json）中：运行时会因无可用渠道 transport 失败，未配置模型的 skill 会继承它。请改到目录内模型或用已注册别名，清空表示不设置。`);
     }
@@ -296,7 +292,6 @@ router.put('/', async (req, res, next) => {
       apiKey: resolvedApiKey,
       availableModels: modelsArray,
       defaultModel,
-      defaultEvaluationModel,
       defaultTemperature: defaultTemperature ?? currentConfig.defaultTemperature,
       defaultMaxTokens: defaultMaxTokens ?? currentConfig.defaultMaxTokens,
       defaultThinkingMode: defaultThinkingMode || currentConfig.defaultThinkingMode || 'default',
@@ -332,7 +327,6 @@ router.put('/', async (req, res, next) => {
         apiKeyConfigured: Boolean(updatedConfig.apiKey),
         availableModels: updatedConfig.availableModels,
         defaultModel: updatedConfig.defaultModel,
-        defaultEvaluationModel: updatedConfig.defaultEvaluationModel,
         defaultTemperature: updatedConfig.defaultTemperature,
         defaultMaxTokens: updatedConfig.defaultMaxTokens,
         defaultThinkingMode: updatedConfig.defaultThinkingMode || 'default',

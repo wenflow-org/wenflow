@@ -246,3 +246,75 @@ describe('workbench-meta：404 降级与 completion 扩展', () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 });
+
+describe('workbench-meta：activePrompt 只认 ACTIVE 基线（variant 为空）', () => {
+  const promptRow = (overrides: Record<string, unknown>) => ({
+    id: 'p-base',
+    version: 5,
+    name: 'goal-conversation v5',
+    description: null,
+    status: 'ACTIVE',
+    variant: null,
+    trafficWeight: null,
+    temperature: 0.35,
+    maxTokens: 64000,
+    model: null,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
+    updatedAt: new Date('2026-01-01T00:00:00Z'),
+    publishedAt: new Date('2026-01-01T00:00:00Z'),
+    ...overrides,
+  });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGetSkillCompletion.mockResolvedValue(completionFixture);
+  });
+
+  it('基线 + 实验臂同时 ACTIVE → 生效版本取基线，实验臂与旧 published 行都不算 active', async () => {
+    const systemPrisma = require('../../config/system-database').default;
+    systemPrisma.agent_prompts.findMany.mockResolvedValueOnce([
+      promptRow({ id: 'p-arm', version: 7, variant: 'B', trafficWeight: 30, status: 'ACTIVE' }),
+      promptRow({ id: 'p-published', version: 6, variant: null, status: 'published' }),
+      promptRow({ id: 'p-base', version: 5, variant: null, status: 'ACTIVE' }),
+    ]);
+    const res = await callWorkbenchMeta('goal-conversation');
+    const body = res.json.mock.calls[0][0];
+    expect(body.data.activePromptId).toBe('p-base');
+    expect(body.data.promptVersions.find((p: { id: string }) => p.id === 'p-base').isActive).toBe(true);
+    expect(body.data.promptVersions.find((p: { id: string }) => p.id === 'p-arm').isActive).toBe(false);
+    expect(body.data.promptVersions.find((p: { id: string }) => p.id === 'p-published').isActive).toBe(false);
+  });
+
+  it('只有实验臂 ACTIVE、没有基线 → activePromptId 为 null，不把实验臂误当基线', async () => {
+    const systemPrisma = require('../../config/system-database').default;
+    systemPrisma.agent_prompts.findMany.mockResolvedValueOnce([
+      promptRow({ id: 'p-arm', version: 7, variant: 'B', trafficWeight: 30, status: 'ACTIVE' }),
+    ]);
+    const res = await callWorkbenchMeta('goal-conversation');
+    const body = res.json.mock.calls[0][0];
+    expect(body.data.activePromptId).toBeNull();
+    expect(body.data.promptVersions.every((p: { isActive: boolean }) => p.isActive === false)).toBe(true);
+  });
+
+  it('只有旧 published 行 → activePromptId 为 null（published 不是生效状态）', async () => {
+    const systemPrisma = require('../../config/system-database').default;
+    systemPrisma.agent_prompts.findMany.mockResolvedValueOnce([
+      promptRow({ id: 'p-published', version: 6, variant: null, status: 'published' }),
+    ]);
+    const res = await callWorkbenchMeta('goal-conversation');
+    const body = res.json.mock.calls[0][0];
+    expect(body.data.activePromptId).toBeNull();
+    expect(body.data.promptVersions.find((p: { id: string }) => p.id === 'p-published').isActive).toBe(false);
+  });
+
+  it('无 variant 字段的历史 ACTIVE 行按基线处理', async () => {
+    const systemPrisma = require('../../config/system-database').default;
+    const legacy = promptRow({ id: 'p-legacy', version: 3, status: 'ACTIVE' });
+    delete (legacy as { variant?: unknown }).variant;
+    systemPrisma.agent_prompts.findMany.mockResolvedValueOnce([legacy]);
+    const res = await callWorkbenchMeta('goal-conversation');
+    const body = res.json.mock.calls[0][0];
+    expect(body.data.activePromptId).toBe('p-legacy');
+    expect(body.data.promptVersions[0].isActive).toBe(true);
+  });
+});

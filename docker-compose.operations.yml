@@ -17,6 +17,9 @@ services:
     environment:
       - DATABASE_URL=file:/app/data/dev.db
       - SYSTEM_DATABASE_URL=file:/app/data/system.db
+      # 数据卷根：文件资产（materials / config / prompts）与相对遥测库路径的统一锚点，
+      # 确保 backup/restore 与 backend/migrate 读写同一位置（/app/data/telemetry.db 等）。
+      - WENFLOW_DATA_DIR=/app/data
       - WENFLOW_BACKUP_DIR=/app/backups
       - NODE_ENV=production
     entrypoint: ["node", "dist/operations/database-backup.cli.js", "create", "--confirm-quiesced"]

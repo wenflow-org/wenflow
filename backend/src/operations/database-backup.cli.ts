@@ -29,6 +29,7 @@ async function main() {
       databaseUrl: process.env.DATABASE_URL,
       systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL,
       telemetryDatabaseUrl: process.env.TELEMETRY_DATABASE_URL,
+      dataDirectory: process.env.WENFLOW_DATA_DIR,
       outputRoot: argumentValue('--output'),
       confirmQuiesced: process.argv.includes('--confirm-quiesced')
     });
@@ -51,12 +52,14 @@ async function main() {
       databaseUrl: process.env.DATABASE_URL,
       systemDatabaseUrl: process.env.SYSTEM_DATABASE_URL,
       telemetryDatabaseUrl: process.env.TELEMETRY_DATABASE_URL,
+      dataDirectory: process.env.WENFLOW_DATA_DIR,
       confirmQuiesced: process.argv.includes('--confirm-quiesced')
     });
     console.log(JSON.stringify({
       success: true,
       backupDirectory: result.backupDirectory,
       restored: result.restored,
+      restoredFiles: result.restoredFiles,
       manifest: result.manifest
     }));
     return;

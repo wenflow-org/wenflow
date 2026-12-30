@@ -81,7 +81,11 @@ export function registerSkillWorkbenchRoutes(router: Router): void {
       ]);
 
       const stats = unifiedStats.get(shortSkillId);
-      const activePrompt = promptVersions.find(p => p.status === 'ACTIVE' || p.status === 'published') || null;
+      /* 生效版本只认 ACTIVE 基线（variant 为空/null；variant 缺省的历史行按基线处理）——
+         schema 里没有 published 状态，旧 published 行不是生效版本；A/B 实验臂即使 ACTIVE
+         也不是「线上生效版本」，只有实验臂、没有基线时 activePrompt 为 null（口径同
+         pickActivePromptPerAgent 的基线优先规则）。 */
+      const activePrompt = promptVersions.find(p => p.status === 'ACTIVE' && !p.variant) || null;
 
       // 完成度状态机：派生投影，复用本次查询的 promptVersions/stats
       const completion = await getSkillCompletion(shortSkillId, {
@@ -128,7 +132,6 @@ export function registerSkillWorkbenchRoutes(router: Router): void {
             source: effective.route.source,
             inheritedFromAgent: !!parentAgent && !effective.route.hasSkillOverride,
             hasSkillOverride: effective.route.hasSkillOverride,
-            manifestDefault: manifest.defaultModelConfig || null,
             route: effective.route,
             llmRequest: effective.llmRequest,
             override: effective.override,

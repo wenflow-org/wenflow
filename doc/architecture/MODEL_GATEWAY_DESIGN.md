@@ -12,7 +12,7 @@
 ## 0. 结论（TL;DR）
 
 1. **配置的原子单位是「模型」，不是「技能」也不是「平台」。** 每个模型声明自己的能力元数据与限额；技能 / Agent 只引用模型（或逻辑别名）并做最小覆盖。
-2. **平台只有一个默认模型。** 平台默认只认 `platform_api_configs.defaultModel`（未配置时 `AI_MODEL` 兜底）；某个 Skill 要不要长思考由它的 `thinkingMode` / `reasoningEffort` 决定，而不是「推理档换一个模型」——`tier` 不参与模型选择。
+2. **平台只有一个默认模型。** 平台默认只认 `platform_api_configs.defaultModel`（未配置时 `AI_MODEL` 兜底）；某个 Skill 要不要长思考由它的 `thinkingMode` / `reasoningEffort` 决定，而不是「推理档换一个模型」——`tier` 不参与模型选择。**评估类 Skill 也没有独立默认模型**：未配置 Skill 覆盖时同样继承这个平台默认模型（`defaultEvaluationModel` 已退出生效面，仅保留 DB 遗留列，见 §2.1）。
 3. **能力归注册表，意图归调用方。** 能力（能不能思考、认哪几档强度、输出上限、能不能读图）与限额（并发）在 `backend/config/llm-providers.json` 里逐模型声明一次；意图（要多少输出、要不要思考、温度）由提示词工件或 Skill 配置声明。请求 = 二者相乘，越界由能力 clamp（§4.3 / §4.4）。
 4. **默认模型不物化到下游配置。** 注册表文件的 `defaults` 只做展示与自洽校验，运行时默认不读它；`seed-skill-model-configs` 不写 `model`（空 = 继承基础路由模型）；`agent_prompts.model` 是废弃副本，只作最后兜底（§4.9）。
 5. **可靠性 = 错误分类 + 退避 + 重试预算，预算耗尽即终局失败。** 不做降级、冷却、熔断，也没有后台健康探针：失败就报错，由调用方决定是否重发（§4.5）。
@@ -42,7 +42,7 @@
 
 | 表 | 现行作用 | 不参与运行时的列 |
 |---|---|---|
-| `platform_api_configs` | 平台默认端点 / 密钥 / 默认模型；生成默认（`defaultThinkingMode` / `defaultReasoningEffort` / `defaultResponseFormat` / `defaultTemperature` / `defaultMaxTokens`）；`chatModels` / `reasoningModels` / `lightModels` 是别名的 DB 覆盖来源（§4.2） | `defaultReasoningModel`、`defaultEvaluationModel`、`availableModels`；`reasoningEndpoint` / `lightEndpoint` 只参与密钥匹配、不选端点；`connectionStatus` / `lastCheckedAt` 只由管理台保存时的连接结果写入，没有后台探针 |
+| `platform_api_configs` | 平台默认端点 / 密钥 / 默认模型；生成默认（`defaultThinkingMode` / `defaultReasoningEffort` / `defaultResponseFormat` / `defaultTemperature` / `defaultMaxTokens`）；`chatModels` / `reasoningModels` / `lightModels` 是别名的 DB 覆盖来源（§4.2） | `defaultReasoningModel`、`defaultEvaluationModel`（2026-12-30 D-06 起退出生效面，**仅保留 DB 列作遗留**：管理端不读写/不回显、总览不告警、seed 不归一化；评估类 skill 同样继承平台默认模型 / skill 覆盖）、`availableModels`；`reasoningEndpoint` / `lightEndpoint` 只参与密钥匹配、不选端点；`connectionStatus` / `lastCheckedAt` 只由管理台保存时的连接结果写入，没有后台探针 |
 | `skill_model_configs` | `model` / `thinkingMode` / `reasoningEffort` / `endpoint` / `apiKey` / `requestTimeoutMs` / `maxLogicalRetries` / `enabled` / `paramOverrides` 生效 | `temperature` / `maxTokens` 列已于 2026-12-08 迁移删除（由 `paramOverrides` 取代，此前写路径只落默认值）；`fallbackChain` 不读写；`tier` 不参与模型选择 |
 | ~~`agent_model_configs`~~ | 整表已于 2026-12-08 删除（迁移 `20261208190000_drop_agent_model_configs`）：2026-10-08 摘出解析链后只剩三处「维护它自己」的引用，已同批移除 | — |
 | `provider_secrets`（system 库） | 管理台填写的供应商密钥密文（AES-256-GCM，AAD=`system.provider_secrets.apiKey`） | — |
@@ -180,6 +180,8 @@ export interface ModelDefinition {
 - `vision` 跟随**最终生效模型**，不沿用父级路线的声明。
 - 例外：`semantic-freeze-judge` 强制关闭思考（守门审查不应因推理变慢）。
 - **模型不分档**：`tier` 不决定模型；是否长思考只看 `thinkingMode` / `reasoningEffort`。
+
+**评估类 Skill 没有独立默认模型**（2026-12-30 D-06）：`defaultEvaluationModel` 已退出生效面（DB 列仅作遗留保留，运行时/管理端/总览/seed 均不读不写）。评估 / judge 类 Skill 与其它 Skill 走同一条解析链——未配置 `skill_model_configs.model` 时继承基础路由的平台默认模型，配置后按上面的 Skill 覆盖规则生效；`semantic-freeze-judge` 的「强制关闭思考」是唯一特例。
 
 **供应商自带端点**（`router.ts#applyProviderEndpoint`）：解析后的模型命中自带 `baseUrl` 的供应商 ⇒ `endpoint` / `apiKey` 整体切到该供应商（`source='provider-endpoint'`，`privateNetworkPolicy='runtime'`）；密钥解析顺序 **`provider_secrets` 密文 → `apiKeyEnv` 环境变量**（60s 缓存 + 写接口失效），两处都没有 = 明确报错、不带病调用。**用户自带 provider（source `user-*`）不受覆盖**。
 
@@ -364,7 +366,7 @@ runtimeOverride 仍享豁免（调试/低耗可显式调小，越界由调用方
 | 能力元数据放配置文件而非 DB | 可 review、可 diff、可热重载；管理台编辑器只是文件的编辑器，不引入第二个写源 |
 | `maxTokens` 采用"声明优先" | 实际输出预算以技能声明值为准，仅在越界时按模型硬上限 clamp；若某技能发生截断，应显式提高其声明值，而非退回全局模型上限 |
 | `runtime-override` 保持豁免 | 调试链路不受 clamp 影响；代价是越界由调用方负责 |
-| 平台只有一个默认模型 | 长思考与否由 `thinkingMode` / `reasoningEffort` 表达；代价是 `tier` 与 `defaultReasoningModel` 成了展示性字段 |
+| 平台只有一个默认模型 | 长思考与否由 `thinkingMode` / `reasoningEffort` 表达；评估类 Skill 同样继承它（`defaultEvaluationModel` 已退出生效面，仅保留 DB 遗留列）；代价是 `tier` 与 `defaultReasoningModel` 成了展示性字段 |
 | 不做降级 / 冷却 | 不自动换模型，重试预算耗尽即终局失败，由调用方决定是否重发 |
 | 不做多租户预算/计费 | `pricing` 仅只读核算；金额未知时留空，不用 0 冒充 |
 

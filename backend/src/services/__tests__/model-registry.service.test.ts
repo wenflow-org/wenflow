@@ -95,6 +95,16 @@ describe('model-registry.service（只读总览）', () => {
     expect(overview.defaults).not.toHaveProperty('defaultReasoningModelResolved')
   })
 
+  /* 2026-12-30（D-06）：defaultEvaluationModel 已退出生效面——总览不再出读数，也不对 DB 遗留列告警。 */
+  it('不再暴露评估默认模型读数与告警（DB 遗留列被忽略）', async () => {
+    platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM, defaultEvaluationModel: 'outside-catalog-judge' })
+    const overview = await getModelRegistryOverview()
+    expect(overview.defaults).not.toHaveProperty('defaultEvaluationModelConfigured')
+    expect(overview.defaults).not.toHaveProperty('defaultEvaluationModelResolved')
+    expect(overview.defaults).not.toHaveProperty('defaultEvaluationModelSource')
+    expect(overview.warnings.some((w) => w.includes('评估默认模型'))).toBe(false)
+  })
+
   it('具体模型 id 的来源标记为 concrete', async () => {
     platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM, defaultModel: 'deepseek-v4-pro' })
     const overview = await getModelRegistryOverview()

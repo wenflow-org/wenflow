@@ -4,7 +4,6 @@ import prisma from '../../config/database';
 import { Prisma } from '@prisma/client';
 import { getAPIGateway } from '../../gateway/api-gateway';
 import {
-  getAgentManifest,
   getAgentOfSkill,
   getCanonicalAgentId,
 } from '../agents/agent-manifest.service';
@@ -688,7 +687,6 @@ export async function resolveEffectiveSkillRuntimeConfig(
   const short = toShortSkillId(skillId);
   const canonicalId = toCanonicalSkillId(skillId);
   const parentAgent = getAgentOfSkill(canonicalId);
-  const manifest = getAgentManifest(canonicalId);
 
   // 提示词选行复用运行时唯一入口（ACTIVE-only + version 基线 + A/B 分流都在 agentConfigService 内）。
   // 旧实现直接查 ACTIVE/published + publishedAt，可能与真实 callPrompt 用的行不是同一条。
@@ -719,14 +717,10 @@ export async function resolveEffectiveSkillRuntimeConfig(
 
   const routeModel = resolvedRoute?.model || override?.model || null;
   // Phase 3：route 投影不再读 skill_model_configs 陈旧 T/maxTokens（运行时本就不覆盖）
-  const routeTemperature =
-    resolvedRoute?.temperature
-    ?? manifest?.defaultModelConfig?.temperature
-    ?? null;
-  const routeMaxTokens =
-    resolvedRoute?.maxTokens
-    ?? manifest?.defaultModelConfig?.maxTokens
-    ?? null;
+  // 生成参数权威源 = ACTIVE prompt（core.yaml 编译产物）；manifest 不再保存参数副本，
+  // route 投影只保留路由层自身解析出的值。
+  const routeTemperature = resolvedRoute?.temperature ?? null;
+  const routeMaxTokens = resolvedRoute?.maxTokens ?? null;
   const routeTimeoutMs =
     resolvedRoute?.timeoutMs ??
     override?.requestTimeoutMs ??

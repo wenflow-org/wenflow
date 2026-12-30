@@ -80,6 +80,8 @@ model platform_api_configs {
   availableModels        String?
   defaultModel           String?
   defaultReasoningModel  String?
+  /// @deprecated 2026-12-30（D-06）：不再有独立评估默认模型，评估类 skill 同样继承平台默认模型 / skill 覆盖。
+  /// 运行时、管理台读写/展示、模型总览告警与 seed 归一化均已不读不写该列；仅保留 DB 列作遗留，不做破坏性迁移。
   defaultEvaluationModel String?
   connectionStatus       String    @default("unknown")
   lastCheckedAt          DateTime?

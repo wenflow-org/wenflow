@@ -4,6 +4,20 @@ const ENVELOPE_PREFIX = 'wfsec:v1:';
 const ALGORITHM = 'aes-256-gcm';
 const OPAQUE_SECRET_CONTAINERS = new Set(['headers', 'env']);
 
+/**
+ * 用户侧 MCP 配置各列的 AES-GCM AAD（加密参数）。
+ *
+ * 放在中性的 utils 层（而非 services/mcp）：security 域的密钥迁移服务与 mcp 域运行时
+ * 都依赖它，避免形成 services 跨域边；值**必须冻结**，不随列名/类型改名而改变，
+ * 否则已加密的 apiKey 将无法解密（`user_mcp_configs.providers` 原名 `servers`）。
+ * `services/mcp/user-mcp-config.service.ts` 保留同名 re-export 以兼容既有 import 方。
+ */
+export const USER_MCP_SECRET_CONTEXTS = {
+  providers: 'main.user_mcp_configs.servers',
+  tools: 'main.user_mcp_configs.tools',
+  healthCheck: 'main.user_mcp_configs.healthCheck',
+} as const;
+
 export class SecretCryptoError extends Error {
   constructor(message: string) {
     super(message);

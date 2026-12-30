@@ -29,7 +29,11 @@ if (process.env.NODE_ENV !== 'production') {
 
 // 与主库（config/database.ts）同款 SQLite PRAGMA：system 库此前缺 WAL/busy_timeout，
 // 锁冲突会立即报 database is locked 而非等待。PRAGMA 失败不阻断启动。
-if (isSqliteDatabaseUrl(process.env.SYSTEM_DATABASE_URL)) {
+// WENFLOW_DB_READONLY=1（由 check:quality:readonly 等严格只读入口设置）时跳过连接级
+// PRAGMA 初始化：`journal_mode=WAL` 等会改写 SQLite 文件头，即使只执行 SELECT 也会让
+// 只读检查产生文件级写副作用；未设置该开关时行为与原先完全一致。
+const skipPragmaInit = /^(1|true|yes|on)$/i.test((process.env.WENFLOW_DB_READONLY || '').trim());
+if (!skipPragmaInit && isSqliteDatabaseUrl(process.env.SYSTEM_DATABASE_URL)) {
   void initializeSqlitePragmas(systemPrisma, { label: 'system-database' });
 }
 

@@ -120,12 +120,13 @@ scaffold（draft）→ 实现 handler + 粘贴注册片段（handler-ready）→
   monitoringGroup: 'Path',
   aliases: [],
   ioContractVersion: 'agent-output-v1',
-  defaultModelConfig: { temperature: 0.5, maxTokens: 4000 },
 },
 ```
 
 > F12 双向一致：manifest skill 条目 ⊆ Skill 注册表活跃集（aux 豁免，合法不登 manifest）；
 > Skill 注册表登记缺 manifest 条目（mainline/handler-only）→ fail-fast。
+> 生成参数（temperature / maxTokens）只写在 core.yaml 的 `params`（编译进 ACTIVE prompt），
+> manifest 不再保存参数副本。
 
 ### 4.2 skills/index.ts 注册（F11：skillHandlers 双向存在性）
 

@@ -62,7 +62,6 @@ jest.mock('../agents/agent-manifest.service', () => ({
   getAgentOfSkill: () => ({ id: 'goal-agent', name: '目标 Agent' }),
   getAgentManifest: () => ({
     id: 'skill:goal-conversation',
-    defaultModelConfig: { temperature: 0.7, maxTokens: 1800 },
   }),
 }))
 
