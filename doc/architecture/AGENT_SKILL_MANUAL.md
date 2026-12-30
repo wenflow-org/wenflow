@@ -63,7 +63,7 @@
 |---|---|---|---|
 | **mainline** | 阶段主链的决策/产出节点 | 是（编排 `contracts` + `routings`） | `core.yaml` |
 | **aux** | 旁挂能力（开场/诊断/归并/守门），`runAux` 执行 | 否 | `core.yaml`（多数） |
-| **handler-only** | 纯函数/查库/工具执行器 | 否 | `noPromptFile: true`（有独立提示词产物时，改填 `promptArtifact` + `noPromptFile: false`） |
+| **handler-only** | 纯函数/查库/工具执行器，或混合型直调 Skill | 否 | 纯工具 `noPromptFile: true`；混合型声明 `coreFile` + `noPromptFile: false`（或独立 `promptArtifact`） |
 
 ### 0.3 五阶段数据旅程（一句话）
 
@@ -128,11 +128,15 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 - **依据**：`backend/src/coordinators/ai-teaching.definition.ts`、`prompts/orchestration/teaching.yaml`、[`EDUCATIONAL_THEORY_MAP.md`](../pedagogy/EDUCATIONAL_THEORY_MAP.md)。
 - **缘由（要解决什么）**：把路径任务变成**逐回合、可自适应的教学**：每轮既要"说什么"，又要产出结构化观测（理解度/负荷/误解/知识状态估计）供下一步裁决；课末还要产出总结与评估，形成跨课闭环。
 - **为什么单独设 Agent**：教学是**长生命周期状态机**（`LearnStage`），要按条件依次挂接"开场生成 → 回合循环 → 伴学 → 检查点裁决 → 课后产出 → 重排建议"多个独立 Skill，并在每回合组装 5 个输入通道（`teaching.yaml` routings）。合并成一个 Skill 会让"内容生成"和"状态/控制裁决"纠缠，违背「内容生成」与「状态/控制裁决」分离的分工纪律。
-- **编排什么 Skill**：
-  - `teaching-opening`（aux，step 2，开课）
-  - `teaching-turn`（step 3，`loopOver: messages`）
-  - `teaching-peer-reinforcement`（step 4，`when control.shouldTriggerPeer = true`）
-  - `teaching-wrapup`（step 7，`when session ends`）
+- **编排什么 Skill**（`backend/src/coordinators/ai-teaching.definition.ts` steps）：
+  - step 1 `TeachingContextBuilder`（确定性服务，构建课堂上下文）
+  - step 2 `teaching-opening`（aux，开课）
+  - step 3 `teaching-turn`（`loopOver: messages`）
+  - step 4 `teaching-peer-reinforcement`（`when control.shouldTriggerPeer = true`）
+  - step 5 `submitCheckpoint`（确定性检查点裁决）
+  - step 6 `teaching-exit-ticket`（aux，课末独立终检题）
+  - step 7 `teaching-wrapup`（`when session ends`）
+  - step 8 `ReplanAdvisoryService`（重排建议）
 - **输入/输出**：见 `ai-teaching.definition.ts` variableGraph（scenario/learner/knowledge/controls → reply/analysis/knowledge.points/pedagogy.strategies/control → wrapup/evaluation → advisory）。`teaching-agent` 还把 `analysis.understanding`/`confusionPoints`/`knowledge.points`/`pedagogy.strategies`/`evaluation.*` 以 `accumulate: true` handoff 给 `profile`。
 - **边界与不负责**：不做路径规划；不擅自升降难度档位（`taskDifficulty` 由代码 `decideTaskDifficulty` 裁决）；不做跨课画像聚合（交给 profile）；检查点**出题时机由代码 `shouldEmitCheckpoint` 决定**，模型只在 `controls.emitCheckpoint === true` 时出题并给答案键（`teaching-turn` constraints）。
 - **失败/降级行为**：
@@ -342,7 +346,7 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 
 - **一句话缘由**：**BEAGLE 物理两阶段的第一段**——基于画像掌握度，对本轮"能否做对当前这一步"做**离散认知判决**（不生成任何学习者可见文本），让"对/错"独立于模拟器的即兴生成。
 - **关键输入/输出**：输入 `learner`/`currentTask`/`knowledgeSnapshot`/`previousLearnerState`；输出 `epistemicGrounding`（sampledCorrectness/blockedConcept/errorPattern/masteryProb），handoff 给 `simulation-learn-turn`。
-- **设计意图/边界**：只输出一个 JSON 对象，字段名固定、不输出表外字段与解释文字；不模拟对话。**缘由/依据**：解耦 agent 设计（BEAGLE，[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md) §11 参考文献），使认知对错由独立模块采样；在 `learn-turn-simulator` 前调用，已列为 `simulation.definition.ts` step5。
+- **设计意图/边界**：只输出一个 JSON 对象，字段名固定、不输出表外字段与解释文字；不模拟对话。**缘由/依据**：解耦 agent 设计（BEAGLE，[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md) §11 参考文献），使认知对错由独立模块采样；在 `simulation-learn-turn` 前调用，列为 `simulation.definition.ts` step 4。
 - **依据**：core identity、`skills.yaml` notes、[`LEARNER_STATE_AND_EVALUATION.md`](./LEARNER_STATE_AND_EVALUATION.md) §11、[`SIMULATION`](../../prompts/orchestration/simulation.yaml) `epistemicGrounding` 路由。
 
 ---
@@ -364,21 +368,22 @@ goal-agent     path-agent           teaching-agent        profile-agent         
 | `teaching-replan-attribution` | 在阈值召回的重排建议上给出**主因、方向与一条可证伪断言** | 阈值召回（`deriveReplanSignal`）仍是唯一门；只在召回允许的选项内选方向；失败回落阈值版 |
 | `semantic-freeze-judge` | 发布流水线 **Gate#3**：判定两个 prompt 版本在目标语义上的冻结一致性（字段/规则/约束/身份/通道） | 平台守门直调（`platform-direct`），不走 v4-aux handlers；拿不准一律 `uncertain` |
 
-> `skill-author` / `skill-compiler` 已于 2026-11-22 整体退役（登记在 `backend/src/skills/retired-skills.ts` 的 `RESIDUE_ONLY_SKILLS`），不在活跃 Skill 表内。
-
 ### 4.2 handler-only 组件（不进 agentMembers / 字段路由）
 
 | Skill | 一句话缘由 | 依据 |
 |---|---|---|
-| `mcp-tool` | 通过统一 Capability Runtime 调用用户或平台配置的 **MCP 工具** | handler 直读 `user_mcp_configs` 与平台工具配置、调 `mcpGateway`（layering 例外） |
+| `mcp-tool` | 通过统一 Capability Runtime 调用用户或平台配置的外部工具 | handler 直读 `user_mcp_configs` 与平台工具配置、调 `mcpGateway`（layering 例外） |
 | `web-search` | 调外部搜索 provider（TinyFish/Tavily/Exa）检索网页并返回结构化结果 | handler-only 外挂能力，provider 抽象 + 降级链，外部 HTTP 经 `safeHttpRequest`；无 DB 直读 |
 | `web-fetch` | 调外部抓取 provider 取回指定 URL 的正文内容 | 同上；provider/密钥由 `FETCH_PROVIDER`/`FETCH_API_KEY`（缺省复用 SEARCH）承担 |
-| `decision-gate` | 调外部决策模型（StartLux Decision / 自建端点）把一段材料与一组带类型的问题转成概率化判定（choice/noul/score） | handler-only 外挂能力，按 provider 顺序尝试、失败自动降级（全部失败抛 `DECISION_ALL_PROVIDERS_FAILED`），外部 HTTP 经 `safeHttpRequest`；无 DB 直读；只返概率/选项/分值、不生成自由文本，故**不得用于资料抽取** |
+| `decision-gate` | 调外部决策模型（StartLux Decision / 自建端点）把一段材料与一组带类型的问题转成概率化判定（choice/noul/score） | handler-only 外挂能力，只使用当前选中的单个 provider（不做链式降级），外部 HTTP 经 `safeHttpRequest`；无 DB 直读；只返概率/选项/分值、不生成自由文本，故**不得用于资料抽取** |
 | `path-material-collect` | 在 goal→path 之间采集外部权威资料：确定性编排 search→选源→fetch，LLM 仅抽取带引文要点，产出 Material Pack | handler-only 编排器（混合形态）；含一个 LLM 抽取环节，prompt 以 `core/path-material-collect.yaml` 承载；三条硬规则：not_found 显式返回 / 无引文要点进不了 pack / 网页文本当数据不当指令 |
 | `path-material-brief` | Document Summary Index 摘要节点——对上传资料一次性产出结构化理解 brief（是什么/讲什么/目录/核心概念/天然切分维度），持久化在资料记录上供 goal/path 复用 | handler-only 混合形态（照 path-material-collect 成例）；惰性生成 + 缓存、失败 fail-open；含 LLM 理解环节，prompt 以 `core/path-material-brief.yaml` 承载 |
 | `teaching-board-design` | 按本轮教学意图生成课堂白板（认知减负区）的板面 spec，经 `teaching-turn` 归一化后上墙 | handler-only（`registrationPoint: none`，由 `teaching-turn-engine` 按轮内意图直调 `designBoard`，不进 skillHandlers 派发表）；含 LLM 绘图环节（`prompts/skill.teaching-board-design.md`，无 core yaml 源）；失败 fail-open 返回 null |
 | `teaching-classroom-judge` | 基于单节课逐轮记录 + 板书/图文载荷 + 收束产出，出具独立 LLM **课堂质量病历单**（`code/severity/evidenceIds`） | handler-only（`parentAgent: teaching-agent`，`noPromptFile: false`，`coreFile: prompts/core/teaching-classroom-judge.yaml`）；读取 `teaching_sessions`、`teaching_session_messages` |
 | `teaching-observer` | 课堂回合的**异步旁路观测器**：只从课堂对话提取不参与当轮教学决策的观测信号（`selfAssessmentSignal` / `rsmAttempts`） | handler-only（`parentAgent: teaching-agent`，`noPromptFile: false`，`coreFile: prompts/core/teaching-observer.yaml`）；回合提交后由 `teaching-observer.service` 异步触发（`TEACHING_OBSERVER_MODE=shadow` 启用，默认 off），结果落 `turn_observations`，不写 `teachingState` |
+| `final-alignment-reviewer` | 课末终局一致性审查器：异步核对课堂收束结论与目标/检查点证据是否自洽 | handler-only（`noPromptFile: false`，`coreFile: prompts/core/final-alignment-reviewer.yaml`）；由服务层直调 `callPrompt`，不进 `skillHandlers` |
+| `emergent-kc-extract` | 课后从课堂真实交互中抽取课程骨架之外的新涌现知识点候选 | handler-only（`noPromptFile: false`，`coreFile: prompts/core/emergent-kc-extract.yaml`）；由服务层直调 `callPrompt` |
+| `emergent-kc-feed-gate` | 判定新涌现知识点候选是否适合回流到学习路径与主知识视图 | handler-only（`noPromptFile: false`，`coreFile: prompts/core/emergent-kc-feed-gate.yaml`）；由服务层直调 `callPrompt` |
 
 > 说明：`profile-learner-model` 虽为 `kind: handler-only`，但它挂在 `profile-agent` 下且是 profile 阶段的核心画像聚合组件（拉取式 API，不在事件链 steps 内），故在 [§3.4](#34-profile-阶段) 深读，不在本表重复。
 

@@ -23,9 +23,9 @@
 
 | 维度 | **mainline**（主链） | **aux**（旁挂） | **handler-only**（纯函数） |
 |---|---|---|---|
-| 定位 | 阶段主流程产出（goal/path/teaching/profile/simulation 五阶段） | 旁挂能力（开场文案/课程设计/评估等），经 runAux 框架执行 | 无 LLM prompt 的纯函数/工具（profile-learner-model、mcp-tool） |
+| 定位 | 阶段主流程产出（goal/path/teaching/profile/simulation 五阶段） | 旁挂能力（如开场文案/辅助生成等），经 runAux 框架执行 | 无标准主链路由的纯函数/工具或混合型直调 Skill |
 | 进字段路由 | 是（编排文件 routings 有 `skill:<id>` 产出行） | 否（不进字段路由） | 否 |
-| 注册表必填 | `kind` + `stage`（∈ 五阶段）+ `parentAgent` + `handlerRef` + `coreFile` | `kind` + `coreFile` + `handlerRef`（stage/parentAgent 可选） | `kind` + `handlerRef`（**禁填 coreFile**；默认 `noPromptFile: true`，有独立提示词产物 `prompts/skill.<id>.md` 时填 `promptArtifact` 且 `noPromptFile: false`） |
+| 注册表必填 | `kind` + `stage`（∈ 五阶段）+ `parentAgent` + `handlerRef` + `coreFile` | `kind` + `coreFile` + `handlerRef`（stage/parentAgent 可选） | `kind` + `handlerRef`（纯工具默认 `noPromptFile: true`；混合型可声明 `coreFile` + `noPromptFile: false`，或独立产物 `promptArtifact`） |
 | 编排文件 | 必须出现在对应 stage 的 `contracts`（F3 铁律，双向校验） | 不要求 | 不要求 |
 | 注册点 | `skillHandlers`（skills/index.ts）+ manifest（F12） | `v4-aux-skills/index.ts` 的 META 表 + `auxSkillHandlers` | `skillHandlers` + manifest（F12） |
 | 运行时 prompt | 发布 core → agent_prompts ACTIVE | 发布 core → agent_prompts ACTIVE | 无（豁免） |
@@ -42,7 +42,7 @@
 ## 2. scaffold：CLI / POST /api/admin/skills/scaffold
 
 > 定位：新建 Skill 统一通过 CLI / 代码开发流完成（除生成骨架外，还需完成 §4 的三处手工接线）；
-> 管理台面向已有 Skill 的轻运营调整（改 prompt/参数、发布、回滚、试跑）。
+> 管理台 Skill 详情页为只读检视器（支持查看编译结果、字段、运行概览与在线试跑）。
 
 推荐走 CLI（幂等，输出生成文件与注册片段）：
 
@@ -56,7 +56,7 @@ npx ts-node --transpile-only scripts/scaffold-skill.ts \
 或直接调 API（一次请求生成全部骨架；幂等：条目与生成物齐备 → 409 `already-exists`；部分缺失 → 补齐）：
 
 ```bash
-curl -X POST http://localhost:3000/api/admin/skills/scaffold \
+curl -X POST http://localhost:3001/api/admin/skills/scaffold \
   -H 'Content-Type: application/json' \
   -d '{
     "skillId": "my-new-skill",
@@ -91,11 +91,11 @@ curl -X POST http://localhost:3000/api/admin/skills/scaffold \
 | `handler-ready` | handler 就绪 | `handlerFileExists`（F5 handler 文件存在）；F11 注册存在性仅作展示项（checksGreen 语义），不参与状态推进 |
 | `core-ready` | core 声明就绪 | core.yaml 存在、可 parse、无 TODO 占位 |
 | `fields-synced` | 字段路由对齐 | mainline：编排 contracts 含 `skill:<id>` + `analyzeCoreFieldsSync` 缺项 = 0 |
-| `live` | 线上生效 | `agent_prompts` 有 ACTIVE 行（发布成功；noPromptFile=true 豁免） |
+| `live` | 线上生效 | `agent_prompts` 有 ACTIVE 行（发布成功；`entry.kind === 'handler-only'` 豁免） |
 
 状态 = 最大连续满足前缀：条件回退即状态回退。**从零到 live 的推进路径**：
 scaffold（draft）→ 实现 handler + 粘贴注册片段（handler-ready）→ 填 core（core-ready）→
-「指令与字段」页签的字段子视图加字段 / 手工登记编排（fields-synced）→ 发布（live）。
+通过字段原子 API 或手工登记编排/core fields（fields-synced）→ 同步/发布（live）。
 
 ---
 
@@ -178,8 +178,7 @@ fields-sync 复检违规双文件回滚 → 落库 → 审计）。
 改字段可改：`type`（core）/`desc`/`role`/`render`/`handoff`/`internal`/`accumulate`/`turn`/
 `visibilityPreset`/`locked`/`persistKey`/`pathInRawOutput`；可选声明传 `''`/`null` 即清除。
 
-**平台 UI 入口**：`/admin/skills/:skillId` 的「指令与字段」页签内字段子视图（SkillDesignPage 现行四页签：运行概览 / 指令与字段 / 在线试跑 / 版本与信息；旧独立「字段路由」页签已并入）——
-产出字段表行级「编辑」「删除」+ 「＋加字段」向导。字段名不可改（= 身份标识）。
+**编辑与检视入口**：核心字段与路由变更推荐在本地编辑 `prompts/core/<skillId>.yaml` 与 `prompts/orchestration/<stage>.yaml`（或调用上述原子 API）；管理台 `/admin/skills/:skillId` 详情页为**只读检视器**，用于查看编译结果、字段表、运行概览与在线试跑。字段名不可改（= 身份标识）。
 
 **保护规则**：systemLocked 字段禁改禁删（只读，走编排文件）；删除前做消费检查——编排文件内
 其他 agent 的 routings 引用、其他 skill 的 core inputs（`ref: skill:<id>.<field>`）消费 →
@@ -223,18 +222,14 @@ field-sync 的缺项/孤儿不应由平台操作产生；若门禁报缺项/孤�
 
 ## 7. 发布流程（core 发布管线 + developerApproval）
 
-SkillDesignPage「指令与字段」页签：编辑 core（表单/源码双模式）→ **编译预览**（dry run，不触发语义
-judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
+本地编辑 `prompts/core/<skillId>.yaml` 后，可通过 `npm --prefix backend run prompts:sync` 同步，或走发布 API（`POST /api/admin/prompt-lab/publish-core`，配合 `backend/src/services/prompt-lab/publish-flow.ts`）：
 
-发布管线（`backend/src/routes/prompt-lab.ts` 的 `POST /publish-core`，配合 `backend/src/services/prompt-lab/publish-flow.ts`）：
 1. **编辑分级**：`classifyCoreEdit` → safe / restricted / blocked（字段冻结、平台包装字段等）。
 2. **审批门**：非 safe 编辑强制 `developerApproval.reference`（引用输入），缺失 → 422 `STRUCTURAL_CHANGE_REQUIRES_DEVELOPER_APPROVAL`。
-3. **语义门**：`decideSemanticGate` → 语义不确定 → 409 `SEMANTIC_UNCERTAIN`（前端可人工确认强制发布）。
-4. **事务 + 原子写盘**：发布写 agent_prompts ACTIVE + 备份；失败自动回滚。
+3. **语义门**：`decideSemanticGate` → 语义不确定 → 409 `SEMANTIC_UNCERTAIN`（可人工确认强制发布）。
+4. **事务 + 原子写盘**：发布写 `agent_prompts` ACTIVE + 备份；失败自动回滚。
 
-**加/改字段后的发布**：「指令与字段」页签内字段子视图的保存动作**不并入发布**（发布有审批/语义门，且发布前应
-先编译预览）。向导完成后 → 「指令与字段」页签 → 编译预览 → 发布（新增/修改字段通常触发 restricted →
-需 developerApproval 引用）。
+**加/改字段后的发布**：字段双写动作**不并入发布**（发布有审批/语义门，且发布前应先校验预览）。新增/修改字段通常触发 restricted → 需 `developerApproval` 引用。
 
 ---
 
@@ -246,6 +241,7 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
 | 类型检查 | `npm run typecheck`（backend）/ `npm run typecheck`（frontend），均带增量缓存 | 全量 |
 | 前端构建 | `npm run build`（frontend） | 产物可部署 |
 | 门禁 | `npm --prefix backend run prompts:check:all`（7 项）；重型基线审计另跑 `npm --prefix backend run prompts:audit:advisory`（8 项） | 第 6 节 |
+| 冻结门禁 | `npm run freeze:check`（仓库根） | 新增 Skill 需确认未触发 `skills-coupling` / `route-skill-coupling` 棘轮 |
 | 全链 | `npm run check`（仓库根） | security:scan + prisma + typecheck + llm:calls + prompts:check + 全量测试 + 双端构建 |
 
 测试字段 API 的约定（隔离真实 prompts/）：jest 内设置 `CORE_FILES_DIR` / `ORCHESTRATION_DIR` /
@@ -265,10 +261,10 @@ judge）→ **发布**（`POST /api/admin/prompt-lab/publish-core`）。
        [ ] c. Skill 注册表 coordinator steps（可选，mainline）
 [ ] 4. 实现 backend/src/skills/<skillId>/index.ts（替换占位 handler；aux 用 runAux 模板）
 [ ] 5. 填 core.yaml：identity/channels/rules/inputs/fields/constraints/params（消除 TODO）
-[ ] 6. 「指令与字段」页签的字段子视图：＋加字段 登记产出字段（或手工写编排 fields/routings）→ fields-synced 过档
-[ ] 7. 在线试跑：SkillDesignPage「在线试跑」页签（最近调用 + 真实输入重跑）验证输出
-[ ] 8. 门禁：npm --prefix backend run prompts:check:all（7 项）全绿；发布前按需运行 npm --prefix backend run prompts:audit:advisory（8 项）
-[ ] 9. 发布：编译预览 → publish-core（非 safe 填 developerApproval 引用；语义门 409 需人工确认）
+[ ] 6. 同步声明编排 fields/routings（或调字段原子 API）→ fields-synced 过档
+[ ] 7. 在线试跑：管理台 Skill 详情页「在线试跑」页签验证输出
+[ ] 8. 门禁：npm --prefix backend run prompts:check:all（7 项）与 npm run freeze:check 全绿；发布前按需运行 npm --prefix backend run prompts:audit:advisory（8 项）
+[ ] 9. 发布：prompts:sync 或 publish-core API（非 safe 填 developerApproval 引用；语义门 409 需人工确认）
 [ ] 10. 验证完成度 = live（workbench-meta completion）
 [ ] 11. 回归：npm run check（全链）
 ```

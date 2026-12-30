@@ -133,9 +133,9 @@ Compose 的 `migrate` 服务在全新数据卷上会把镜像内 `/app/config` �
 >
 > 若旧遥测库已不可恢复，可保持 `TELEMETRY_DATABASE_URL` 不设置（回退主库）后按上方流程重新启用；自定义 `COMPOSE_PROJECT_NAME` 时请替换卷名。
 
-> **自建 / 中转上游（如 newapi）**：公开默认目录只登记 DeepSeek 官方现行模型（`deepseek-flash` 默认，`deepseek-v4-pro` 可选）。若上游使用不同模型 id（例如本部署当前为 `deepseek-v4.1-flash`，该上游不识别 `deepseek-flash`），请把 `AI_API_URL` 指向该上游，`AI_MODEL` 填该上游实际提供的模型 id，并在管理台「模型与接入」或数据卷 `/app/data/config/llm-providers.json`（或用 `LLM_PROVIDERS_CONFIG` 指定的私有注册表）登记该模型的端点、能力与价格；不要把内部别名写进公开默认目录。
+> **自建 / 中转上游**：公开默认目录只登记 DeepSeek 官方现行模型（`deepseek-flash` 默认，`deepseek-v4-pro` 可选）。若自建/中转上游使用的模型 ID 与官方不同（例如 `<upstream-model-id>`），请把 `AI_API_URL` 指向该上游、`AI_MODEL` 填该上游实际提供的模型 ID，并在管理台「系统设置 → 模型与外部接入」或数据卷 `/app/data/config/llm-providers.json`（或用 `LLM_PROVIDERS_CONFIG` 指定的私有注册表）登记该模型的端点、能力与价格；不要把内部别名写进公开默认目录。
 
-路径质量评审在后台独立泳道运行，不影响正常路径交付（事件类型与消费者见 `backend/src/bootstrap/schedulers.ts`）。原隔离实验开关已退役，当前没有单独的比较/返工开关。
+路径质量评审在后台独立泳道运行，不影响正常路径交付（事件类型与消费者见 `backend/src/bootstrap/schedulers.ts`）。
 
 ### 局域网调试（Windows）
 
@@ -166,17 +166,17 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 | 初始管理员 | 开发环境不配 `INIT_ADMIN_PASSWORD` 时用内置默认 `ChangeMe_2026_Admin`；生产必须显式设置（≥12 位含大小写与数字） | 生产留空则跳过创建，无管理员可登录 |
 | 数据库 | 默认 `DATABASE_URL=file:./dev.db` + `SYSTEM_DATABASE_URL=file:../system.db`，SQLite 零外部依赖；`npm run dev` 内置迁移部署 | — |
 
-首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建；内置 **60 张**学习者源卡（36 golden + 24 frontier，其中 4 张 triage 守门哨兵），**56 张可运行卡**不随启动自动播种，改为在卡库页按需点击「加载卡库」导入。
+首次启动自动完成、**无需任何配置**：双库迁移、核心 prompts 同步（`core/*.yaml` → 数据库 ACTIVE 镜像）、初始管理员创建；内置虚拟学习者源卡可在卡库页按需导入。
 
 **第 2 档：按需增强（不配 → 对应能力整体降级，fail-open，不报错）**
 
 | 家族 | 环境变量 | 配置后提供 | 不配的降级行为 |
 |------|----------|-----------|---------------|
-| 基础设施模型 · Embedding | `EMBEDDING_API_URL/KEY/MODEL`（默认 `BAAI/bge-m3`） | 资料语义检索、语义打包、向量侧车 | 回退关键词/窗口路径；也可在管理端「模型与接入 → 基础设施模型」配置（优先生效） |
-| 基础设施模型 · Rerank | `RERANK_API_URL/KEY/MODEL`（默认 `BAAI/bge-reranker-v2-m3`；密钥留空沿用 Embedding 的） | 召回后语义重排 | 同上 |
+| 知识检索 · Embedding | `EMBEDDING_API_URL/KEY/MODEL`（默认 `BAAI/bge-m3`） | 资料语义检索、语义打包、向量侧车 | 回退关键词/窗口路径；也可在管理端「系统设置 → 模型与外部接入 → 知识检索与辅助模型」配置（优先生效） |
+| 知识检索 · Rerank | `RERANK_API_URL/KEY/MODEL`（默认 `BAAI/bge-reranker-v2-m3`；密钥留空沿用 Embedding 的） | 召回后语义重排 | 同上 |
 | 决策模型（decision-gate） | `DECISION_PROVIDER`（默认 `startlux`；也支持 `custom`）+ `STARTLUX_DECISION_API_KEY`（或 `DECISION_CUSTOM_*`） | 资料质量闸门的判定 | 闸门自动按放行处理，不阻塞路径生成 |
 | 联网搜索 / 抓取 | `SEARCH_*` / `FETCH_*`（TinyFish 免费） | 目标资料采集（找 URL + 取正文） | 资料采集外挂不可用，其余流程正常 |
-| 生图 | `TEACHING_VISUAL_ENABLED=1` + `IMAGE_PROVIDER/URL/KEY/MODEL` | 课堂配图（默认关闭；仅显式开启的视觉实验通道；无管理界面，产品面已下线） | 不配置或未开启则不可用 |
+| 生图（实验） | `TEACHING_VISUAL_ENABLED=1` + `IMAGE_PROVIDER/URL/KEY/MODEL` | 课堂配图（默认关闭，仅显式开启） | 不配置或未开启则不可用 |
 
 > MCP stdio 传输默认 fail-closed：只有 `MCP_STDIO_ALLOWED_COMMANDS`（逗号分隔、精确匹配可执行文件路径；Windows 下不区分大小写）白名单内的命令才允许启动子进程，未配置时任何 stdio MCP server 都会被拒绝。需要本地 stdio MCP 时在 `backend/.env` 显式配置，例如 `MCP_STDIO_ALLOWED_COMMANDS=/usr/local/bin/mcp-server`；HTTP/SSE 传输不受该白名单限制。
 
@@ -198,7 +198,7 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 | `DATABASE_URL` / `SYSTEM_DATABASE_URL` | 必需 | 默认使用本地 SQLite 双库（见「数据库与迁移」） |
 | `AI_API_URL` / `AI_API_KEY` / `AI_MODEL` | UI 或 env 可选 | 允许空 Key 启动（`/readyz` 报 `aiConfiguration = warning`，`/admin` 总览弹出欢迎引导）；需填真实密钥并选择默认模型后 AI 教学才可用 |
 | Embedding / Rerank | 可选 | 留空正常启动，语义检索与重排自动 fail-open 回退关键词检索与窗口截断 |
-| 联网插件（web） | 可选 | 插件目录仅保留「联网」（`web-search` / `web-fetch` / `path-material-collect`），默认启用；开关在「模型与外部接入 → 外部检索」，缺密钥时提示未配置，停用后仍保持 ready。决策/生图/MCP 已不在插件目录（2026-12-06 插件页签下线；MCP 本机文件读取收回系统原生解析） |
+| 联网查资料 | 可选 | `web-search` / `web-fetch` / `path-material-collect` 默认启用；开关在「系统设置 → 模型与外部接入 → 联网查资料」，缺密钥时提示未配置，停用后仍保持 ready |
 | `INIT_ADMIN_PASSWORD` | 开发可选 / 生产必需 | 开发环境留空使用内置默认密码；生产环境留空则跳过初始管理员创建 |
 
 ### 无 AI Key 直接启动与后台 UI 配置
@@ -207,7 +207,7 @@ npm run dev -- -Lan -LanIP 192.168.31.26    # 或手动指定
 
 1. 直接执行 `npm run dev`，脚本会自动打开 `/admin/overview` 欢迎引导页；
 2. 使用终端打印的管理员账号登录（本地开发默认 `admin` / `ChangeMe_2026_Admin`）；
-3. 按总览页引导卡片进入「系统设置 → 模型与接入」，填写接口地址与 API Key、拉取模型清单并设为平台默认，即可立刻使用（或只用来预览界面与后台）。
+3. 按总览页引导卡片进入「系统设置 → 模型与外部接入」，填写接口地址与 API Key、拉取模型清单并设为平台默认，即可立刻使用（或只用来预览界面与后台）。
 
 ### 后端配置（`backend/.env`）
 
@@ -326,9 +326,9 @@ docker compose start backend
 
 `run --rm` 使用 backend 服务的同一镜像、`backend/.env`、数据卷与命令环境（`WENFLOW_DATA_DIR=/app/data`），因此读写的就是线上库与 `/app/data/config/mcp.json`；`--mode=db` 与 `--mode=mcp` 是两次独立调用（与本地脚本一致）。`--help` 可查看全部参数。未确认旧 Key 的所有密文和备份都已迁完前，不要把旧 Key 从 `SECRET_ENCRYPTION_KEYS` 删除。
 
-启动期 Keyring 连续性校验（T9-03）：后端会在运行目录（本地默认 `backend/.runtime/keyring-fingerprint.json`，容器为 `WENFLOW_RUNTIME_DIR` 下的同类标记）记录**曾经用过的 Key 指纹**（只有 `sha256:` 指纹，不含密钥原文）。之后重启时若 `SECRET_ENCRYPTION_KEYS` 缺少任一历史 Key（或同 keyId 的值变了），进程会拒绝启动并打印缺失的 keyId、标记文件路径与修复命令，而不是带着解不开的密文继续运行、让 `/readyz` 误报「AI 未配置」。
+启动期 Keyring 连续性校验：后端会在运行目录（本地默认 `backend/.runtime/keyring-fingerprint.json`，容器为 `WENFLOW_RUNTIME_DIR` 下的同类标记）记录**曾经用过的 Key 指纹**（只有 `sha256:` 指纹，不含密钥原文）。之后重启时若 `SECRET_ENCRYPTION_KEYS` 缺少任一历史 Key（或同 keyId 的值变了），进程会拒绝启动并打印缺失的 keyId、标记文件路径与修复命令，而不是带着解不开的密文继续运行、让 `/readyz` 误报「AI 未配置」。
 
-- 轮换时按上面步骤**保留旧 Key** 即可正常启动，并与 T9-02 的备份校验兼容。
+- 轮换时按上面步骤**保留旧 Key** 即可正常启动，并与备份校验兼容。
 - 完成 `secrets:migrate` 并确认所有密文已迁到新 Key 后，若要真正删除旧 Key：先删除该标记文件，或仅以 `WENFLOW_ALLOW_KEYRING_KEY_REMOVAL=1` 启动一次（启动后会把标记更新为当前 Keyring，之后不再需要该开关）。
 - 数据卷保留但 `backend/.env` 丢失时，`docker-start.sh` 会生成全新 Keyring；此时启动会被上述校验拦截并列出缺失 keyId——请用备份中的旧 `SECRET_ENCRYPTION_KEYS`（或旧 `.env`）恢复，而不是继续用新 Key 初始化。
 
@@ -413,6 +413,8 @@ curl -fsS http://127.0.0.1:${NGINX_PORT:-80}/readyz
 
 还原后 Observability/遥测库以 manifest 中记录的同一组库为准；若备份 manifest 没有 telemetry 条目而当前已配置 `TELEMETRY_DATABASE_URL`，需先移除该变量（或改用含三库的备份）。Docker 下 `TELEMETRY_DATABASE_URL=file:./telemetry.db` 与 `WENFLOW_DATA_DIR=/app/data` 使备份/还原都指向 `/app/data/telemetry.db`，与运行时和迁移一致。还原前建议先对当前库与文件资产再做一次备份。
 
+### 敏感存储权限审计与修复
+
 应用提供只读权限审计和显式修复命令：
 
 ```powershell
@@ -437,6 +439,8 @@ npm run security:scan:history
 
 仓库历史中已确认存在五个需撤销/轮换的历史凭据指纹（记录在 `SECURITY.md`，与 `.secret-scan-baseline.json` 的历史放行清单一致；并非全部是 AI Provider 的 API Key）。扫描基线只避免重复报告，不代表凭据仍可安全使用；请按 `SECURITY.md` 清单逐项到对应签发方撤销或轮换，并检查调用日志、来源 IP 和账单。不要通过发送测试请求验证泄露 Key 是否仍有效。
 
+### SQLite 相对路径约定
+
 本地 SQLite 开发环境请保持：
 
 ```env
@@ -444,7 +448,7 @@ DATABASE_URL=file:./dev.db
 SYSTEM_DATABASE_URL=file:../system.db
 ```
 
-相对路径按各自 Schema 文件位置解析：主 Schema 位于 `backend/prisma/`，System Schema 位于 `backend/prisma/system/`。旧的 `file:./prisma/*.db` 会产生嵌套误库；旧的 `SYSTEM_DATABASE_URL=file:./system.db` 在新目录布局下也会指向错误位置。
+相对路径按各自 Schema 文件位置解析：主 Schema 位于 `backend/prisma/`，System Schema 位于 `backend/prisma/system/`。
 
 ### Prisma Migration 基线
 
@@ -562,7 +566,7 @@ npm --prefix backend run prisma:migrate:deploy:all
 npm --prefix backend run prisma:prepare
 ```
 
-> 依赖安装请统一用 `npm ci`，不要用 `npm install`：后者会重写 `package-lock.json`，删除来自镜像（registry.npmmirror.com）的 optional / peer 条目（如 `@parcel/watcher` 全平台、`@bufbuild/protobuf`）。
+> 依赖安装约定见前文：请统一使用 `npm ci`，不要用 `npm install`。
 
 ### 2) 反向代理后出现 403「请求来源不被允许」
 
@@ -616,10 +620,18 @@ curl http://127.0.0.1/readyz
 wenflow/
 ├── backend/
 ├── frontend/
+├── packages/contracts/        # 前后端共享类型与契约包
+├── prompts/                   # File-as-Truth 提示词真源
+├── scripts/                   # 仓库级开发与门禁脚本
+├── doc/                       # 设计与运维文档
 ├── runtime/
 │   └── nginx/                 # 脚本生成的 Nginx 运行时目录
+├── docker-compose.yml
+├── docker-start.sh
 ├── start-dev.ps1
+├── start-dev.sh
 ├── setup-env.ps1
+├── AGENTS.md
 ├── README.md
 └── DEPLOYMENT.md
 ```

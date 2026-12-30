@@ -310,7 +310,7 @@ field-dispatcher 1, ops 1
 3. **脚本注释已同步。** `check-service-domain-coupling.mjs` 与 `check-services-layering.mjs` 的过期头注释（原「24 个域」「12 条既有 virtual-lab 依赖」）已按当前基线修正为 19 域 SCC / 2 条。
 4. **结构债务本身未消除。** 19 域 SCC、后端 19 个 >1000 行文件、前端 95 个 >500 行冻结文件、services <-> skills 双向耦合、gateway/skills executor/agents 直连 DB 均为登记冻结债务，不是已解耦状态；封板后只减不增。
 5. **其他已知边界项。** 字段路由语义校验仍有多份实现；`defaultEvaluationModel` 仅保留 DB 列遗留（见 D-06）；占位 Key 识别在后端 TS、`scripts/setup-env.mjs`、`docker-start.sh` 仍有多份；`semantic-freeze-judge` 后台不可覆盖的硬编码特例按现状保留；`managedByCode=false` 覆盖行当前 0 行但代码保留。
-6. **发布侧状态。** `v0.4.0` tag 与 `main` 已于 `f3a8c8f4f` 同步（CI 全绿）；官方 DeepSeek API 无 Key，模型目录仅做官方口径静态核对、单测与 dry-run。
+6. **发布侧状态。** `v0.4.0` tag 与 `main` 已于 `f3a8c8f4f` 同步（CI 全绿）；公开默认模型 `deepseek-flash` 已于 2026-12-30 完成官方 DeepSeek API 隔离活测（契约烟测 5/5 PASS、视觉探针 PASS）。
 7. **文档口径已同步。** `doc/guides/DEV_SCRIPTS.md` 与 `CONTRIBUTING.md` 已将结构棘轮/文档门禁描述为 `freeze:check` 阻断层，`advisory-audit` 仅保留 prompts 审计；历史审计报告与脚本头注释中的旧口径（如「24 个域」）仍可能存在，以本文件与 `freeze:check` 当前结果为准。
 
 ## 7. 维护方式

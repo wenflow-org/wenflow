@@ -155,6 +155,7 @@ Default local addresses:
 - **Documentation index**: [doc/README.md](doc/README.md) (categorized map and route directory, Chinese)
 - **Deployment & security**: [DEPLOYMENT.md](DEPLOYMENT.md) · [SECURITY.md](SECURITY.md)
 - **Contributing**: [CONTRIBUTING.md](CONTRIBUTING.md)
+- **AI & contributor guide**: [AGENTS.md](AGENTS.md)
 - **Changelog**: [CHANGELOG.md](CHANGELOG.md)
 
 ---

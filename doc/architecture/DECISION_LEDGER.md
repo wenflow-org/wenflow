@@ -65,7 +65,7 @@
 | 基线收缩（只降） | 已完成：`domain-coupling:update`（97 -> 96）、`layering:update`（`directionExempt` 3 -> 2，router 613 -> 601）、`route-skill-coupling:update`（11 -> 10）、`filesize:update`（96 -> 95）；[FREEZE_BASELINE.md](FREEZE_BASELINE.md) 数值已同步 | 已完成（集成时） |
 | 文档口径同步 | `doc/guides/DEV_SCRIPTS.md` 与 `CONTRIBUTING.md` 已把「棘轮/advisory」旧描述改为 `freeze:check` 阻断口径（与 D-07 只读校验同步更新）；历史报告不追溯改写 | 已随收口同步 |
 | 封板后收尾清理 | `skills-services-coupling` 升级为目标集合差校验并加 `--selftest`；清理 `.env.example` / `mcp.json` / `check-mcp-client.ts` 残留与两条脚本过期注释；刷新 `check-data-source.ts` 调用点锚点；修复 `check-quality-readonly.mjs` Windows `DEP0190` 警告（仅提交 `develop`，未动 `main` 与 `v0.4.0` tag） | 已完成（develop） |
-| 官方 API 活测 | 官方 DeepSeek API 无 Key；公开默认目录仅做官方口径静态核对、单测与 dry-run；内部 newapi 真链 5/5 通过 | 已声明边界，不在封板门槛内 |
+| 官方 API 活测 | 2026-12-30 已通过官方 DeepSeek API（`https://api.deepseek.com` + `deepseek-flash`）隔离活测：契约烟测 5/5 PASS、视觉探针 PASS（`reasoning_tokens` 正常返回）；测试 Key 未落盘 | 已完成 |
 
 ### 4.2 封板验收对照
 

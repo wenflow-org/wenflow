@@ -12,6 +12,7 @@
 | 我要…… | 先看 | 再往深读 |
 |---|---|---|
 | 快速跑起来 / 部署 | [仓库 README](../README.md) · [部署指南](../DEPLOYMENT.md) | 2.2 的 DEV_SCRIPTS（脚本与跑批） |
+| 用 AI 辅助二开 / 快速了解边界 | [AGENTS.md](../AGENTS.md) | 2.1 的 FREEZE_BASELINE、DECISION_LEDGER |
 | 新建或改造一个 Skill | 2.2 的 SKILL_DEVELOPMENT_GUIDE | 2.1 的 AGENT_SKILL_MANUAL、SKILL_PROTOCOL_V4 |
 | 调整提示词 | 2.2 的 PROMPT_ADJUSTMENT_GUIDE | 2.2 的 PROMPT_CACHE_OPTIMIZATION、2.1 的 MODEL_GATEWAY_DESIGN |
 | 用学习端 / 给学习者做支持 | 2.2 的 USER_MANUAL（学习者使用手册） | 2.3 的 ADMIN_OPERATIONS_MANUAL |
@@ -105,6 +106,9 @@
 ## 4. 仓库结构
 
 ```text
+AGENTS.md           面向 AI Coding Agent 与二开开发者的一页导航
+packages/
+  contracts/        前后端共享类型与契约包（@wenflow/contracts）
 backend/            Node.js + Express + TypeScript 后端
   src/
     agents/         独立 Agent 实现（learner-model / simulation）
@@ -128,7 +132,7 @@ prompts/            File-as-Truth 提示词：core/*.yaml 真源 → 内存编�
 scripts/            仓库根脚本（跑批 / 巡检 / 演示 / 门禁），索引见 guides/DEV_SCRIPTS.md
 virtual-learners/   虚拟学习者语料：presets.yaml + 学习者卡库 cards/
 doc/                设计文档索引（本目录）
-.github/workflows/  CI 门禁 quality-check.yml
+.github/workflows/  CI 门禁 quality-check.yml 与镜像门禁 docker-build.yml
 ```
 
 ## 5. 页面地图

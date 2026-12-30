@@ -34,8 +34,9 @@
 ### 1.2 两种调用方式
 
 ```bash
-# ① backend/src/scripts/*.ts 或 backend/tools/ops/*.ts —— 从 backend/ 目录跑
-cd backend && npx ts-node --transpile-only src/scripts/<名字>.ts [参数]
+# ① backend/src/scripts/*.ts 或 backend/tools/ops/*.ts —— 先切到 backend/ 目录执行
+cd backend
+npx ts-node --transpile-only src/scripts/<名字>.ts [参数]
 
 # ② scripts/*.mjs | *.js —— 从仓库根跑
 node scripts/<名字>.mjs [参数]
@@ -52,11 +53,9 @@ node scripts/<名字>.mjs [参数]
 
 ## 2. 虚拟学习者入口
 
-> 历史上脱离平台的 CLI 跑批包装与离线脚本（`vl-batch-path.mjs`、`vl-preset-run.mjs`、`vl-preset-stories.mjs`、`vl-report.mjs`、`vl-ai-audit.mjs`、`who-running.mjs`、`terminate-stuck.mjs`、`backend/tools/experiments/`、`backend/scripts/offline-eval/`）均已退役清理。
-
 现行规范入口：
 
-- **日常批量调度与报告**：统一使用管理台「虚拟学习者」与「会话监控 / 会话审计」页面（底层模块为 `backend/src/modules/virtual-lab/`）。
+- **日常批量调度与报告**：统一使用管理台「虚拟学习者」与「教学会话 / 会话评审报告」页面（底层模块为 `backend/src/modules/virtual-lab/`）。
 - **单人端到端烟测**：`npm run vl:e2e`（`backend/src/scripts/simulate-learner-e2e.ts`，可丢弃学习者、等就绪、断点续跑、自动清理）。
 - **运维收尾**：
   - `backend/tools/ops/prune-virtual-learners.ts`：清理临时 VL（默认 dry-run，`--apply` 前自动备份，保留 `builtin_*@preset.local`）。
@@ -68,7 +67,7 @@ node scripts/<名字>.mjs [参数]
 
 ### 3.1 硬门禁与非阻塞审计
 
-质量门禁拆分为两层（2026-12-30 封板修订：阻断层 = 运行时安全、类型构建、核心契约、安全边界 + 结构冻结门禁；advisory 仅保留重型 prompts 审计等非阻断观测）：
+质量门禁分为阻断层与非阻塞观测层（阻断层 = 运行时安全、类型构建、核心契约、安全边界 + 结构冻结门禁；advisory 仅保留重型 prompts 审计）：
 
 - **硬门禁（CI 阻断）**：
   - `npm run check:static`：密钥扫描、Prisma 校验与干净迁移重放、前后端 typecheck、`llm:calls:check`、ESLint、`storage:access:check`。
@@ -81,10 +80,9 @@ node scripts/<名字>.mjs [参数]
 - **运行时守卫细项（阻断；仍可单项运行）**：
   - `npm run audit:tools`：`typecheck:backend:tools`、`constants:check`、`prompts:self-intro:check`。
   - `npm run audit:docs`：文档死链、`docs:format:check` 与 `pipeline:map:check` 的本地汇总入口；死链、格式与管线图均属阻断（经 `freeze:check` 执行）。
-- **非阻塞审计（CI advisory job `continue-on-error`，仅重型 prompts 审计）**：
+- **非阻塞审计（CI advisory job `continue-on-error`）**：
   - `npm run audit:prompts`：重型基线与快照审计（`check-handoff:strict`、`snapshots:check`、`data-source:check`、`reachability:check`、`threshold-coupling:check`、`strict-activation:check`、`core-schema:check`、`lineage:check`）。
-  - `npm run audit:advisory`：一键执行 `audit:ratchets`、`docs:format:check`、`audit:prompts` 的本地汇总入口；结构棘轮与文档格式已由 `freeze:check` 纳入阻断，CI `advisory-audit` job 只跑 `audit:prompts`，不再运行整组。
-  - `npm run audit:ratchets`（分层、域耦合、Skill 耦合、路由-Skill 耦合、前端文件体积棘轮）与 `npm run docs:format:check`（文档骨架/索引格式）已归入阻断的 `freeze:check` / `audit:docs`，不再作为 advisory 运行。
+  - `npm run audit:advisory`：本地一键汇总入口（`audit:ratchets` + `docs:format:check` + `audit:prompts`）。CI 的 `advisory-audit` job 仅运行 `audit:prompts`；结构棘轮与文档格式已归入阻断的 `freeze:check`。
 
 ### 3.2 运维与数据维护（`backend/tools/ops/` & 数据库）
 
@@ -155,10 +153,16 @@ node scripts/<名字>.mjs [参数]
 | 命令 | 作用 |
 |---|---|
 | `npm run dev` | 跨平台开发入口（`scripts/dev-entry.mjs`） |
+| `npm run env:setup` / `env:edit` | 跨平台初始化或编辑 `backend/.env` |
+| `npm run doctor` | 本地环境与配置只读诊断（加 `-- --deep` 含 Prompts 对账） |
+| `npm run stack:status` | 查看本机前后端服务与端口状态 |
+| `npm run restart:backend` / `dev:backend:watch` | 规范重启后端 / 监听模式启动后端（底层 `backend/restart.mjs`） |
 | `npm run vl:e2e` | 单人虚拟学习者端到端烟测 |
 | `npm run ci:status [-- --branch=develop --runs=5 --logs]` | CI 状态回看 |
 | `npm run health:fresh [-- --keep]` | 全新部署健康自检（空库三库迁移 → 冷启动 → 健康中心全绿） |
 | `npm run security:scan:current` / `:history` | 密钥扫描 |
+| `npm run check:quality:fast` | 按变更面短路的日常快速自查（固定附带 `check:runtime-guards`） |
+| `npm run audit:selftest` | 运行边界与分层门禁脚本的纯函数自测 |
 | `npm run check:static` / `check:contracts` / `check:arch` / `check:runtime-guards` | 四组 CI 硬门禁（`check:guards` 为运行时守卫旧别名） |
 | `npm run check:contracts:readonly` | 契约组只读版（两个 prompt 对账走 `--readonly`，绝不 seed/写库；前提 DB 已迁移并 seed） |
 | `npm run check:quality:readonly` | 经 `scripts/check-quality-readonly.mjs` 设置 `WENFLOW_DB_READONLY=1` 后执行 static + `check:contracts:readonly` + arch + runtime-guards；不 seed、不触发 PRAGMA，CI 之外自查用（前提同上） |
