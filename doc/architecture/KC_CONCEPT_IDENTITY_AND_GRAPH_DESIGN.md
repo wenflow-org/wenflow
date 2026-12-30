@@ -67,7 +67,7 @@ model concept_aliases {
   userId     String
   aliasNorm  String                        // normalizeConceptKey 后的键（与既有口径一致）
   aliasRaw   String                        // 原文（展示/审计）
-  source     String                        // write_time | consolidator | human | backfill
+  source     String                        // write_time | consolidator | human | backfill | kc-promotion
   confidence Float    @default(1)
   createdAt  DateTime @default(now())
   concept    concepts @relation(fields: [conceptId], references: [id], onDelete: Cascade)
@@ -167,7 +167,7 @@ model concept_edges {
   relation      String   // prerequisite | part_of | related | contrasts_with | transfer_to
   scope         String   @default("path")   // path | user
   pathId        String?                     // scope='path' 时必填
-  source        String                      // kc-mapper | path-planning | consolidator | human
+  source        String                      // path-kc-mapping | path-planning-derived | prerequisite-projection | consolidator | human
   confidence    Float    @default(1)
   createdAt     DateTime @default(now())
   @@unique([userId, fromConceptId, toConceptId, relation, scope, pathId])
@@ -303,7 +303,7 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 | 6 | **邻域有依据**：`cognitiveFrame.neighboringConcepts` 每项与当前 concept 间存在 edge | 断言脚本 | 100% |
 | 7 | **重规划触发率无异常抬升**：`difficultyAdjustments[]` / replan advisory 触发天数 | `day-timeline` | 与基线偏差 ≤ 1 天/14 天 |
 | 8 | **前置缺口语义正确**：gap 的 conceptId 必须是当前 concept 的**上游** | 断言脚本 | 100% |
-| 9 | **边物化一致（未漏）**：逐路径 `concept_edges`(relation='prerequisite', scope='path', source='kc-mapper') 行数 ≥ 该路径 stored `kcGraph.edges` 数；多出行数单独报出 | SQL | 无路径「物化行数 < stored 数」（超集不变式：未漏） |
+| 9 | **边物化一致（rebuild）**：物化写入前先执行 `deletePathEdges(userId, pathId)` + `deletePathAliases(userId, pathId)` 清旧边重建；`source` 使用 `'path-kc-mapping'`（另有 `'path-planning-derived'`、`'prerequisite-projection'`）；`taskKcLinks` 非空时按活跃 KC 闭包过滤孤岛 KC，因此物化边数可能是 stored `kcGraph.edges` 的**子集** | SQL | 无陈旧重复边、无悬空概念端点 |
 
 **断言脚本**：原 `src/scripts/verify-kc-identity.ts` 已随 2026-12 脚本清理移除；当前无随仓断言脚本，断言 1/2/3/9 需用只读 SQL 复核。断言 6/8 需读一次教学上下文的 `cognitiveFrame`，可在 e2e 跑完后对保留的 `--keep` 学习者调 `TeachingContextBuilder` 校验。
 
@@ -316,7 +316,7 @@ E2E_ADMIN_NAME=admin E2E_ADMIN_PASSWORD=*** \
 - **评估前必须重启后端**：`ts-node-dev` 热重载不覆盖服务层与读路径的全部模块。统一用 `node backend/restart.mjs`。
 - **在途请求会被重启掐断**：e2e harness 已内置断点续跑（`--state=`），续跑用同一条命令。
 - **路径生成窗口**：`advance-day runTasks` 在路径未就绪时返回 `started:false` 且**不消耗模拟日**，harness 会等就绪重试同日——不要误判为失败。
-- **隔离**：`asOf` 上界天然排除真实行；回填先 `--virtual-only`。
+- **隔离**：`asOf` 上界天然排除真实行。
 
 ---
 

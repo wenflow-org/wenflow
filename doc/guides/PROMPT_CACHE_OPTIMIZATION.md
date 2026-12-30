@@ -34,15 +34,14 @@ LLM 网关侧的前缀缓存（prefix caching）按**请求消息序列的字节
 
 要点：
 
-- **稳定上下文前置**：会话/任务/路径内恒定的大块（`teaching-turn` 的 `scenario`/`learner` 主体与课内恒定条件条款、`simulation-learn-turn` 的人设/故事/任务/记忆、`simulation-epistemic-grounding` 的画像/任务、`path-task-design` 的 8 个路径常量与路径级条件条款）在 wire 层并入 `system` 尾部；逐回合/逐阶段必变的动态块（`learnerLiveState`、`materialVisibilityIssue`、`recentEvents`、`latestLearnerMessage`、动态条件条款、单阶段 `milestone` 等）只留在最后一条 `user` 消息。
+- **稳定上下文前置**：会话/任务/路径内恒定的大块（`teaching-turn` 的 `scenario`/`learner` 主体与课内恒定条件条款、`simulation-learn-turn` 的人设/故事/任务/记忆、`simulation-epistemic-grounding` 的画像/任务、`path-task-design` 的 7 个路径常量与路径级条件条款）在 wire 层并入 `system` 尾部；逐回合/逐阶段必变的动态块（`learnerLiveState`、`materialVisibilityIssue`、`recentEvents`、`latestLearnerMessage`、动态条件条款、单阶段 `milestone` 等）只留在最后一条 `user` 消息。
 - **课内前缀冻结**：`teaching-turn` 首轮将稳定画像、诊断洞察与学习预测按 `taskId` 冻结至 `sessionArtifacts.frozenTeachingPrefix`，同课 Turn 2+ 直接复用（`liveState`/`taskDifficulty` 仍每轮新鲜并走动态尾），消除 60s 快照刷新打穿 `system` 缓存。
 - **折叠通道 `system` 置顶**：`supportsSystemRole: false` 时，若首条历史是 `assistant`（如课堂开场白），`foldSystemMessagesIntoUser` 将 `system` 置顶为独立首条 `user`，保证跨会话共享静态系统前缀。
 - **应用层去重与瘦身门禁闭环**：`DashboardGuidanceSnapshotService` 按投影输入指纹跳过非手动背靠背重复刷新（剔除易变 `path.updatedAt`）；`slimPromptCallRow` 保留 `topKeys` 供 `npm --prefix backend run prompts:payload-prefix:check:strict` 校验完整键序；网关执行链在 `llm_execution_attempts.metadata` 记录 `wireSystemHash`/`wireHeadHash`/`wireHeadRole`（写入点见 `backend/src/gateway/api-gateway/attempt-telemetry.ts`）便于单渠道下直查前缀漂移。
 - **历史是真 message、追加式**：每回合只在序列尾部追加 assistant/user 两条消息，
   不重排、不改写历史——保证上回合的前缀是本回合前缀的严格前缀。
 - **churn 键不进 system**：会随时变的配置键进入 system 会把当回合缓存全部打穿，收益为负，固定放载荷尾部。
-- `goal-conversation` 的 `userPayload` 键序为恒定 `scaffold → task → conversationContext`
-  （追加式）`→ userInput → state`（易变块全在尾部），已按上述约束字节级优化到位。
+- `goal-conversation` 的 `userPayload` 键序为 `task` →（可选 `uploadedMaterials` / `topicScopeNote` / `topicScope` / `topicAtlas`）→ `conversationContext`（追加式）→ `userInput` → `state`（易变块全在尾部），已按上述约束优化到位。
 
 ### 2.2 通道层（会话亲和）
 
@@ -95,16 +94,16 @@ return cacheSessionHeader ? { [cacheSessionHeader]: resolveCacheSessionKey(conte
 | `goal-conversation` | **75% ~ 90%** | 池热时可达 90%+（共享公共前缀）；池冷时 0% | 轮 2 起满命中公共前缀与历史，波动主要取决于对话轮数 |
 | `teaching-turn` | **58% ~ 72%** | 0%（任务级稳定上下文不跨会话共享） | 轮 2 起命中 85%~98%；单轮约 40% 为新鲜交互内容，属设计上限 |
 | 长上下文单发技能（`path-planning` 等） | **0% ~ 30%** | 取决于公共前缀热度 | 单次调用无轮间累加，主要依赖并发流量复用公共前缀 |
-| 短 prompt 单发技能（`adaptive-guidance-copy` 等） | **0% ~ 15%** | 0% | 无长稳定前缀可缓存，属正常 |
+| 短 prompt 单发技能（`profile-adaptive-copy` 等） | **0% ~ 15%** | 0% | 无长稳定前缀可缓存，属正常 |
 
 > 成本结构提示：在带前缀缓存折扣的计价通道下，输出 token 是主要成本构成（约占 70%+），而输入缓存命中率是压缩输入成本的主杠杆。
 
 ### 3.3 输出预算地板（64k）
 
 所有 skill 的 `maxTokens` 统一声明为 **64000**（`prompts/core/*.yaml` 经编译写入 DB ACTIVE 行）。
-`maxTokens` 是上限而非目标——抬高不增加正常输出成本，但可消除大 JSON 技能（如 `path-planning`、`session-wrapup`）因推理或长输出导致的 `finishReason='length'` 截断。
+`maxTokens` 是上限而非目标——抬高不增加正常输出成本，但可消除大 JSON 技能（如 `path-planning`、`teaching-wrapup`）因推理或长输出导致的 `finishReason='length'` 截断。
 
-- **例外**：`board-designer`（`prompts/skill.teaching-board-design.md`）不在文件内声明 `maxTokens`，运行时由 `generationOverride` 固定为 **64000**（`backend/src/services/ai-teaching/teaching-board-design.service.ts`），与 core 文件的 64k 上限一致。
+- **例外**：`teaching-board-design`（`prompts/skill.teaching-board-design.md`）不在文件内声明 `maxTokens`，运行时由 `generationOverride` 固定为 **64000**（`backend/src/services/ai-teaching/teaching-board-design.service.ts`），与 core 文件的 64k 上限一致。
 - **路由缺省值区分**：模型注册表里的 `defaultMaxTokens`（32768）仅在各层均未声明 `maxTokens` 时兜底；skill 生效预算以 64000 为准。
 - **截断判定**：`finishReason='length' 且 completionTokens = maxTokens`。
 

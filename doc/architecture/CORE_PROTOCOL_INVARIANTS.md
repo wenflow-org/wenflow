@@ -14,7 +14,7 @@
 | **学习负荷 PMC & ACWR (`learning-load`)** | `halfLifeForLambda`/`lambdaForHalfLife` 互逆；`stepPmc` 非负且落入凸组合区间，空闲日 `LF` 衰减快于 `KTL`；成熟态 `classifyLoad` 对 `(ktl, lf)` 满足尺度无关；冷启动（`ktl < minKtlForRatio`）禁止误报高疲劳/失衡/加速；`loadBand=unknown` 恒落中性值 `0.5` | [learning-load.property.test.ts](../../backend/src/services/learning/__tests__/learning-load.property.test.ts) |
 | **资料跨路径隔离与选材 (`material-isolation`)** | `referencedMaterialKeys + materialSummaries` 仅放行路径引用到的 `id/url/title`，空 `materialRefs` 返回空集而不泄漏账号资料库，缺失/损坏快照退回全量；`selectMaterials` 满足 `selected + omitted === total`、ID 互斥、`reject` 永不入选、`includeWeb=false` 隔离联网资料、输入乱序结果确定 | [material-isolation.property.test.ts](../../backend/src/services/materials/__tests__/material-isolation.property.test.ts) |
 | **教学消息幂等账本 (`TeachingMessageIdempotencyService`)** | `teachingOperationRequestHash` 对嵌套对象键序无关；不同 `requestHash` 恒抛 `TeachingIdempotencyConflictError`；`completed` 为吸收态并原样重放；TTL 内 `processing` 抛 `TeachingMessageInFlightError`；`failed` 或超时 `processing` 允许接管并经 `updatedAt` CAS 互斥 | [message-idempotency.state-machine.property.test.ts](../../backend/src/services/ai-teaching/__tests__/message-idempotency.state-machine.property.test.ts) |
-| **路径重排快照与回退 (`path-replan-snapshot`)** | 已完成任务回退永不倒退；`taskIdsToDelete` 与 `tasksToRestore` ID 互斥；不误删快照外阶段或快照固有任务；LIFO 上限 `KEEP_LATEST_SNAPSHOTS` 且模板不可变；恢复工时按 `Math.ceil(sum / 60)` 守恒 | [path-replan-snapshot.state-machine.property.test.ts](../../backend/src/services/learning/replan/__tests__/path-replan-snapshot.state-machine.property.test.ts) |
+| **路径重排快照与回退 (`path-replan-snapshot`)** | 已完成任务回退永不倒退；`taskIdsToDelete` 与 `tasksToRestore` ID 互斥；不误删快照外阶段或快照固有任务；LIFO 上限 `KEEP_LATEST_SNAPSHOTS` 且模板不可变；恢复工时按 1 位小数 `taskMinutesToDisplayHours(totalMinutes)` 守恒（不再向上取整） | [path-replan-snapshot.state-machine.property.test.ts](../../backend/src/services/learning/replan/__tests__/path-replan-snapshot.state-machine.property.test.ts) |
 | **教学会话生命周期 (`TeachingSessionRepository` / `SessionFinalizationPolicy`)** | 同一 `(userId, taskId)` 至多 1 行持有非空 `openKey`；`initializing` 租期内复用、租期届满或 `failed` 后 `supersede`；`completeInitialization` 仅当 `initializing + operationId` 匹配时原子转 `active` 并落开场消息；`mergeFinalTeachingState` 必清待处理检查点 | [session-lifecycle.state-machine.property.test.ts](../../backend/src/services/ai-teaching/__tests__/session-lifecycle.state-machine.property.test.ts) |
 | **里程碑阶段解锁与路径结业 (`task-completion`)** | `locked` 阶段禁止开课；重复完成任务零额外 XP 与事件；阶段全部任务完成才标 `completed` 并解锁下一 `locked` 阶段；渐进式路径仍有未完成里程碑时绝不误判整条路径结业 | [stage-unlock.state-machine.property.test.ts](../../backend/src/services/learning/tasks/__tests__/stage-unlock.state-machine.property.test.ts) |
 
@@ -22,7 +22,7 @@
 
 ## 2. 关键边界反例与实现约束
 
-1. **`recentDaysStart` 夏令时（DST）跨日漂移**（[day-boundary.ts](../../backend/src/services/time/day-boundary.ts)）
+1. **`recentDaysStart` 夏令时（DST）跨日漂移**（主实现已下沉 `backend/src/utils/app-time-boundary.ts`；[day-boundary.ts](../../backend/src/services/time/day-boundary.ts) 保留 re-export）
    - **陷阱**：若直接用 `startOfDay(now, tz).getTime() - (span - 1) * 86400000` 计算窗口起点，在存在夏令时切换（如 `America/New_York` 23 小时日或 25 小时日）的时区中会漂移到目标本地日的 `01:00` 或前一日 `23:00`。
    - **实现约束**：先通过 `addDaysToDayKey(dayKeyOf(now, tz), -(span - 1))` 做日历日运算，再调用 `parseDayKeyStart(startKey, tz)` 对齐目标本地日 `00:00`。
 

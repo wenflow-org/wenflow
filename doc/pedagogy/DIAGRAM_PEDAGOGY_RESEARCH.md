@@ -175,7 +175,7 @@
 ### 7.1 证据支持的做法（含实现状态）
 
 1. **图后一问**：每张图配一个必须用图回答的问题（排序、找反例、预测、翻译回符号）。依据：生成性学习/自我解释与 §2、§6 的"整合"结论。｜**未实现**（会改变教学回合句式，待单独验证）。
-2. **图型配额按证据分级**：A/B 级（position-line、matrix、tree）优先；C 级（venn、cycle）须配惯例标记；D 级（balance、bipartite、range-bar、quadrant、bullseye、board，以及 `FIGURE_KIND_EVIDENCE` 未登记、按缺省 D 处理的 cartesian-plot、concept-map、split-compare、state-strip、visual-canvas）标注"假设待验"，不作为已验证手段对外宣传。｜**已实现**：`figureKindCap()`，A 4 / B 4 / C 3 / D 2。
+2. **图型配额按证据分级**：A/B 级（position-line、matrix、tree）优先；C 级（venn、cycle）须配惯例标记；D 级（balance、bipartite、range-bar、quadrant、bullseye、board，以及 `FIGURE_KIND_EVIDENCE` 未登记、按缺省 D 处理的 cartesian-plot、concept-map、split-compare、state-strip、visual-canvas）标注"假设待验"，不作为已验证手段对外宣传。｜**已实现**：`figureKindCap()`，A 4 / B 4 / C 3 / D 2（注：生产默认开启 `BOARD_VISUAL_CANVAS=1` 时，课堂白板主通道走 `teaching-board-design` 生成式画布，不经 `figureKindCap()` 的固定图型配额）。
 3. **不定"逐字冗余"闸门，按等级配额出图**：spec 里没有数值/方向/包含/连接等结构字段时不应出图（依据：§1 与 §3 的冗余、无计算优势）；已退役的 compare/ladder/bins 等图型对新出图一律拒绝。逐字冗余判据经实测不采用：487 张有上下文正文的图中，只有 0.2% 的图其标签 ≥80% 逐字出现在正文里——"文字重排"是**改写与再排版**，不是逐字复制，该闸门几乎不会触发。
 4. **评审改成标签移除任务**：§4；不再用"眯眼通过/不通过"当门槛。｜**实现边界**：只有按 spec 字段的"几何承载"粗判（§8）；标签移除截图任务不在实现内。
 

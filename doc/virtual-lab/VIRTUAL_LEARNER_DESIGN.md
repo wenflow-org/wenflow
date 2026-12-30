@@ -75,12 +75,12 @@
 | `storyOutline` / `triggerEvent` | 背景与触发事件 |
 | `visibleOpening` | **学习者开口第一句**（Goal 的当次诉求，最高优先，见 chain 文档） |
 | `hiddenDetails` / `misdiagnosis` | 只有学习者知道的信息 / 常见误判 |
-| `pressurePoints` / `behaviorHooks` | 压力点与行为钩子 → 映射为模拟器隐性状态（`buildStoryBehaviorBias`） |
+| `pressurePoints` / `behaviorHooks` | 压力点与行为钩子 → 映射为模拟器隐性状态 |
 | `problemKnowledge` | `domainFamiliarity` / `knownConcepts` / `struggleConcepts` / `selfAssessment` / `hiddenGaps` |
-| `goalSeed` | `domain / goalType / surfaceGoal / realProblem / motivation / urgencyHint / constraints / expectedOutcome`（新版另含 `primaryBlockType` / `recurrence` / `block_type_evidence`） |
-| `disclosurePlan` | 披露计划；随故事全文（`stageResults.story`）**整体**传给模拟器 |
+| `goalSeed` | `domain / goalType / surfaceGoal / realProblem / motivation / urgencyHint / constraints / expectedOutcome`（新版另含 `primaryBlockType` / `recurrence` / `blockTypeEvidence`） |
+| `disclosurePlan` | 披露计划；随故事上下文（`stageResults.story`）传给模拟器 |
 
-> 故事全文持久化在 `virtual_sessions.stageResults.story`，`parseStoryContextFromStageResults()` 原样解析回来，不做静默字段清洗。
+> 故事写入 `virtual_sessions.stageResults.story` 前，会经 `stripAuthorAnnotations(story.goalSeed)` 剥离 8 个作者/评测标注键（`primaryBlockType / blockTypeEvidence / recurrence / expect / group / focus / webSource / privateMaterialBrief`）；读侧函数为 `parseStoryContext`（`routes/virtual-learners.projections.ts`）。
 
 ---
 
@@ -90,7 +90,7 @@
 
 | 路径 | 入口 | 产出 | 备注 |
 |---|---|---|---|
-| A. 内置 preset | 管理台「学习者卡库」一键加载 / `POST /api/admin/presets`（服务 `loadBuiltinVirtualLearners`）读 `virtual-learners/presets.yaml`；启动不自动同步 | 人设 + 手写故事 | 带 `presetVersion` 与 drift 检测；未实例化属预期状态 |
+| A. 学习者卡库 / 内置 preset | 管理台「学习者卡库」一键加载走 `POST /api/admin/virtual-learners/cards/library/load`（读 `virtual-learners/cards/virtual-learners-200.json`，56 张可运行卡）；`POST /api/admin/presets`（`loadBuiltinVirtualLearners`）读 `virtual-learners/presets.yaml`（9 条预置）；启动不自动同步 | 人设 + 手写故事 | 带 `presetVersion` 与 drift 检测；未实例化属预期状态 |
 | B. 手动创建 | `POST /api/admin/virtual-learners` | 人设（必填 `name`） | `learningGoal` 可选 |
 | C. LLM 生成人设 | `POST /generate-persona`、`POST /:id/draft-profile` | `personaSeed` | skill `simulation-persona-designer`；代码会为缺失字段补默认值以保成功率 |
 | D. LLM 生成故事 | `POST /:id/draft-stories` | 1 个故事（追加进 `storyPool`） | skill `simulation-scenario-designer`；注入最近场景提示与学习者记忆摘要，`sampleType='student'` 时额外注入学生情境 |
@@ -148,7 +148,7 @@ frictionBudget
 | 默认 | `presets.yaml · defaultBudget` | `turnChunkPerLesson=60`、`costCeiling=1500`、`maxRetriesPerStep=8`、`noProgressChunkLimit=3` |
 | 角色级 | `profile.simulationBudget` | 覆盖默认 |
 | 故事级 | `story.budget` | **优先于角色级** |
-| 课时闸门 | `resolveLearnTurnBudget` | `max(LEARN_TASK_TURN_BUDGET=40, 驾驶舱回合上限, turnCapPerLesson)` |
+| 课时闸门 | `session-budget.ts` / `autopilot.service.ts` | `DEFAULT_TURN_CHUNK_PER_LESSON = 40`；按 `budget.turnChunkPerLesson ?? runtimePrefs.turnCapPerLesson ?? simulationConfig.turnCapPerLesson ?? 40` 解析，由显式 `maxTurns` 覆盖；`blackbox-runner.autostep.ts` 传给 `simulation-learn-turn` 的 `turnBudget` 固定为 `18` |
 
 ---
 
@@ -159,7 +159,7 @@ frictionBudget
 | 管理台「虚拟学习者」 | 批量/单例调度、运行监控与卡死回收（底层模块 `backend/src/modules/virtual-lab/`）；不再有脱离平台的 CLI 跑批脚本 |
 | `npm run vl:e2e` | 单人端到端烟测（`backend/src/scripts/simulate-learner-e2e.ts`：可丢弃学习者、等就绪、断点续跑、自动清理） |
 | `POST /:id/start-session` | 单例运行：建会话后默认启动 autopilot（`autopilot: 'final'`）；传 `'off'` 时只建会话，由驾驶舱手动推进 |
-| 黑盒接口 | `start-blackbox-session` / `blackbox-step` / `blackbox-observe` / `blackbox-rerun`（评估独立走 `POST /api/admin/session-audits/sessions/:id/evaluations`） |
+| 黑盒接口 | `start-blackbox-session` / `blackbox-step` / `blackbox-action` / `blackbox-observe` / `blackbox-rerun`（评估独立走 `POST /api/admin/session-audits/sessions/:id/evaluations`） |
 | 结果落盘 | 会话、教学与执行日志等数据库表；旧 `backend/vlab-runs/preset-run-<ts>.json` 随 `vl-preset-run.mjs` 退役，不再产生 |
 
 **网关限流注意**：批量跑批建议保持并发 1 + 退避间隔，避免与其它高并发请求并行触发 429。
@@ -174,7 +174,8 @@ frictionBudget
 collectedData.learnerLoadProfile（Goal 会话）
    └─ buildGoalPathRequest → GoalPathRequest.learnerLoadProfile（learner-load-profile.ts 读取/归一）
         └─ buildNormalizedInputV1（path.coordinator）→ derivePlanningHints（path-planning-hints.ts）
-             └─ 命中"紧/低" ⇒ milestoneRange 与每阶段任务数各降一档（下界由 tightBudgetConfig.rangeReductionFloors 控制）
+             └─ isTightBudget 分支：milestoneRange 降一档（下界由 tightBudgetConfig.rangeReductionFloors 控制）
+             └─ learnerLoadProfile 分支：不降里程碑数，仅收紧 subtaskMinutesRange（≤45 / minimal ≤25）与 subtasksPerStageRange（≤4 / 低耐受 ≤3）
                   └─ 出口收束：里程碑区间保持非单点
 ```
 
@@ -191,18 +192,18 @@ collectedData.learnerLoadProfile（Goal 会话）
 | # | 偏置 / 局限 | 说明 |
 |---|---|---|
 | 1 | **负荷收紧依赖显式 `learnerLoadProfile`** | 真实用户不传该字段；当前 blackbox-api 虚拟链路也未写入（见 §10），默认不触发。若后续恢复接线，自定义语料中 `availableTime=minimal` 占比过高会系统性压低路径体量均值 |
-| 2 | **内置预设负荷轴分布** | `virtual-learners/presets.yaml`（v2 语料，含 `moderate` / `minimal` / `abundant` 分布）已做均衡配置，自定义 LLM 生成人设仍可能偏向 `minimal` |
+| 2 | **内置预设负荷轴分布** | `virtual-learners/presets.yaml`（9 条：2 minimal / 4 moderate / 3 abundant），自定义 LLM 生成人设仍可能偏向 `minimal` |
 | 3 | **同一学习者重复跑不独立** | 记忆会跨会话注入 Goal/教学模拟器（§7），改动前后对照需配对或新建隔离账号 |
 | 4 | **`cognitiveLoadTolerance` 自由文本正则推断** | 散文描述靠正则匹配存在漏判与误判风险 |
-| 5 | **`pace`（上界 3/5/8）正则匹配局限** | 非标准时间表达（如口语化紧急期限、具体日期跨度）可能与预期档位存在偏差 |
+| 5 | **`milestoneRange` 由 `scope` 颗粒度决定** | 默认 `[3,6]` + 硬上限 `HARD_MILESTONE_CAP=8`（已取消由 `pace` 决定上界） |
 
 ### 11.2 实现层已知项
 
 | # | 事项 | 说明 |
 |---|---|---|
-| 6 | **单次生成 1 个故事** | `scenario-designer` 输出契约每次生成 1 条故事；需要丰富故事池时需多次调用 |
+| 6 | **单次生成 1 个故事** | `simulation-scenario-designer` 输出契约每次生成 1 条故事；需要丰富故事池时需多次调用 |
 | 7 | **人设字段重叠** | `cognitiveLoadTolerance` 与 `overloadReaction` 语义重叠 |
-| 8 | **`goalSeed` 兼容** | 早期故事与新版故事的 `goalSeed` 键数略有差异（新版增加 `primaryBlockType` / `recurrence` / `block_type_evidence`），消费方需做可选兼容 |
+| 8 | **`goalSeed` 兼容** | 早期故事与新版故事的 `goalSeed` 键数略有差异（新版增加 `primaryBlockType` / `recurrence` / `blockTypeEvidence`），消费方需做可选兼容 |
 
 ---
 
@@ -226,7 +227,7 @@ collectedData.learnerLoadProfile（Goal 会话）
 |---|---|---|
 | **分几步 / 走哪条路**（结构） | LLM（问题语义） + 学习证据（`fragile`/`struggling`/前置缺口） | 认知负荷不决定里程碑数；动态调整链仅依赖学习证据 |
 | **一次能学多久 / 多密**（强度） | 认知负荷 / 可用时间（代码给上界） | 保留 |
-| **窗口多长**（horizon） | 时间节点（deadline/考试）优先；无节点时半年兜底 | `maxWeeks` 硬上限 52 周 |
+| **窗口多长**（horizon） | 时间节点（deadline/考试）优先；R8 形状无节点时 `maxWeeks = 52`（`hard_cap`）；仅 legacy 非 R8 数据回落 `2 / 8 / 24` | `maxWeeks` 硬上限 52 周 |
 
 ### 13.2 宏大目标与多路径边界
 

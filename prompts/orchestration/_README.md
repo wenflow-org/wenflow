@@ -61,11 +61,11 @@
 prompts/orchestration/<stage>.yaml
   → loader  backend/src/services/field-routing/orchestration-file.ts
        （解析 + 校验：promptRole/render 值域、fieldId 唯一、routing 引用字段必须在 fields 声明）
-  → bootstrap 生成器  backend/src/services/field-routing-bootstrap.service.ts
+  → bootstrap 生成器  backend/src/services/field-routing/field-routing-bootstrap.service.ts
   → DB 三表  field_definitions / agent_contracts / agent_field_routings
 ```
 
-- **单源化**：seed-*-field-routings.ts 已退役（2026-08 单源化收尾），编排文件为字段路由唯一声明源与唯一编辑入口。
+- **单源化**：编排文件为字段路由唯一声明源与唯一编辑入口。
 
 ## 运营阅读指南
 
@@ -93,13 +93,13 @@ prompts/orchestration/<stage>.yaml
 
 ### 流转怎么读
 
-- **handoff**：该字段产完后移交给谁（`goal-agent` / `path` 等阶段或 skill），空 = 不转交。合法目标含**阶段名**，且阶段名可写在 skill 行上（如 `skill:goal-conversation` 行直接 `handoff: [path]`）——`prompts:check-handoff` 会核对「声明了 handoff→阶段名 的行必须落在该阶段抽取器的读取范围内」，否则该交接声明在运行时永远抽不到值（#189）。
-- **profile 阶段例外（#180）**：交接装配器只有三个目标——`path` / `skill:stage-designer` / `skill:teaching-turn`（`field-dispatcher` 的 assemble* 函数），`profile` / `profile-agent` 不在其中。但判据不是「有没有装配器」而是「有没有运行时消费者」：原 `audit-topology --mode=handoff` 的离线实测（该工具已随 experiments 清理）显示 `teaching-agent 与 profile-agent`（10 字段）与 `skill:learner-model 与 profile-agent`（7 字段）两条边零命中（`skill:learner-model` 是 handler-only 门面，`profile-aggregator` 由 `LearnerProfileService` 按需直调，profile-agent 从不调用它），已置空 handoff；而 `skill:lesson-knowledge-enricher` / `skill:adaptive-guidance-copy → profile-agent` 虽无装配器却对应真实运行边（profile-agent 实际调用这两个 skill），保留声明。画像数据交付语义以运行边 + 事件投影（`learner-event-consumer`：证据投影 → 课后知识增强 → 清画像缓存 → 快照重算）为准。
+- **handoff**：该字段产完后移交给谁（`goal-agent` / `path` 等阶段或 skill），空 = 不转交。合法目标含**阶段名**，且阶段名可写在 skill 行上（如 `skill:goal-conversation` 行直接 `handoff: [path]`）——`npm --prefix backend run prompts:check-handoff` 会核对「声明了 handoff→阶段名 的行必须落在该阶段抽取器的读取范围内」。
+- **profile 阶段例外**：交接装配器只有三个目标——`path` / `skill:path-task-design` / `skill:teaching-turn`（`field-dispatcher` 的 assemble* 函数），`profile` / `profile-agent` 不在其中。`skill:profile-learner-model` 是 handler-only 门面（`profile-aggregator` 由 `LearnerProfileService` 按需直调）；而 `skill:profile-lesson-enrich` / `skill:profile-adaptive-copy → profile-agent` 对应真实运行边，保留声明。画像数据交付语义以运行边 + 事件投影（`learner-event-consumer`：证据投影 → 课后知识增强 → 清画像缓存 → 快照重算）为准。
 - **internal = 是**：仅供 UI 消费、不进业务状态；**accumulate = 是**：累积进学习者状态。
 - 字段的实际物理位置（`pathInRawOutput`）在编排文件 `fields[].pathInRawOutput` 里，admin 表当前版本不展示。
 
 ## 变更流程
 
-1. **改字段/路由 = 改编排文件** + 跑 bootstrap（`npm run prompts:bootstrap`，或等后端启动自动灌入）。
-2. admin 在线编辑后续收敛为"改编排文件 → bootstrap"链路（字段路由单源化下一步），当前管理端直改 DB 的通道为过渡形态。
+1. **改字段/路由 = 改编排文件** + 运行 `npm --prefix backend run prompts:seed-routings`（或全量对账 `npm --prefix backend run prompts:orchestration:sync`，也可等后端启动自动灌入）。
+2. 管理端在线编辑已单源化：先校验并原子写回 `prompts/orchestration/<stage>.yaml`，再同步 DB（写盘失败或只读文件系统会直接拒写，不单独修改 DB）。
 3. 提交 git：`git add prompts/orchestration/ && git commit`。

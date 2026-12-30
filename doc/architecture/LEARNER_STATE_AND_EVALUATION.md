@@ -98,7 +98,7 @@
 
 - **已实现（进决策回路）**：认知 / 知识状态、元认知（自评准确度）、情感（疲劳 / 情绪）、行为（部分）、时间尺度隔离、证据来源，以及全部特异维度中的负荷标度 / 预测校准 / 记忆分层 / 难度裁决。
 - **未实现（明确不做或待场景）**：SDT 归属感 / 成长型思维、OLM 自述仲裁与「自述覆盖推断」、标准化量表与贝叶斯融合、动机 / 情感进**升档**回路（软传感器结构上无升档路径，`TaskDifficultyAdjustmentService.ts`）。
-- **半成品 / 死字段**：`frustrationTolerance`、`BehavioralBaseline` 为静态默认值；`narrativeInsights` 的若干字段为 LLM 文本，未进入任何确定性判定。
+- **半成品 / 死字段**：`frustrationTolerance` 为静态默认值；`BehavioralBaseline` 为 `BehavioralBaseline | null`（无观测时返回 `null`，不再回落静态默认）；`narrativeInsights` 的若干字段为 LLM 文本，未进入任何确定性判定。
 
 ---
 
@@ -254,7 +254,7 @@ LearnerSnapshotService → LearnerSnapshot
 - **融合值与分歧度**（`discoverTruth`）：
   $$\hat{v} = \frac{\sum_i w_i v_i}{\sum_i w_i}, \qquad \text{disagreement} = \sqrt{\frac{\sum_i w_i (v_i - \hat{v})^2}{\sum_i w_i}}$$
 - **元认知校准函数**：`metacognitiveCalibration(self, truth)` 输出带符号 `gap` 与 `bias`（`overconfident / accurate / underconfident`）。
-- **核心原则**：「代码裁决一票否决主观声称」——单条代码裁决（0.95）远大于自评（0.20），自评不能凭数量或时效压过代码裁决。
+- **核心原则**：按权重软加权融合（代码裁决 `0.95`、自评 `0.20`），**不做硬覆盖（「一票否决」）**——多条自评累积权重仍可能拉低融合值。
 
 **接线现状**：
 - 生产消费适配层为 `concept-truth-fusion.ts`（`adjudicateConceptTruth`），将多源主张整理为 `TruthClaim` 后调用 `discoverTruth`。
@@ -282,44 +282,25 @@ LearnerSnapshotService → LearnerSnapshot
 ### 5.1 定位与触发
 
 - **定位**：遵循 v4 Skill 机制（`prompts/core/profile-state-review.yaml` + `skills/v4-aux-skills/` + `executeSkill` + ACTIVE prompt 编译同步 + 遥测），由 `LearnerStateReviewService.ts` 编排调用。
-- **触发条件**（事件驱动，与快照刷新同源）：
-  - `lesson:completed`、`task:completed`（分别见 `teaching-session-end.ts`、`task-completion.service.ts`）；学习路径作业与后续作业也会调用刷新（`bootstrap/learning-path-job-dependencies.ts`、`services/jobs/handlers/learning-path.jobs.ts`、`bootstrap/followup-job-actions.ts`）。`review:completed` 目前只走 `ReviewCompletedConsumer` 写证据/痕迹并刷新快照，不触发状态评审。
-  - 手动重算：`POST /api/admin/profile-learner-models/:userId/recompute`（body 支持 `pathId` / `scope`，不接受 `withReview`）
+- **触发条件**（事件驱动）：
+  - `lesson:completed`、`task:completed`（分别见 `teaching-session-end.ts`、`task-completion.service.ts`）；学习路径作业与后续作业也会调用刷新（`bootstrap/learning-path-job-dependencies.ts`、`bootstrap/followup-job-actions.ts`）。`review:completed` 目前只走 `ReviewCompletedConsumer` 写证据/痕迹并刷新快照，不触发状态评审。
+  - 手动重算 `POST /api/admin/profile-learner-models/:userId/recompute` 只调用 `learnerSnapshotRefreshService.refresh`，**不触发** `profile-state-review`。
   - **幂等节流**：同一 `(userId, pathId, inputFingerprint)` 命中缓存或已存在洞察则跳过。
 
 ### 5.2 输入与输出契约
 
-#### 输入契约（`toReviewProjection` 裁剪产物，目标 ≤ ~2k token）
+#### 输入契约（`ReviewProjection` 裁剪产物，传给技能的实际 4 个键）
 
 ```ts
 interface LearnerStateReviewInput {
-  learnerDigest: {
-    level: number
-    metrics: { lss: number; ktl: number; lf: number; lsb: number }
-    trend: 'improving' | 'stable' | 'declining'
-    fatigue: 'low' | 'medium' | 'high'
-    pacing: 'slow' | 'moderate' | 'fast'
-  }
-  pathDigest: {
-    title: string
-    progressPercent: number
-    currentMilestone: string
-    currentTask: string
-    milestonesBrief: Array<{ title: string; completed: number; total: number }>
-  }
-  knowledgeDigest: {
-    mastered: string[]
-    fragile: string[]
-    struggling: string[]
-    prerequisiteGaps: Array<{ label: string; reason: string; severity: 'low' | 'medium' | 'high' }>
-    recentEvidence: Array<{ id: string; signal: 'mastery' | 'struggle' | 'fatigue' | 'incomplete'; concepts: string[]; at: string }>
-  }
-  priorInsights: Array<{ id: string; claim: string; status: 'active' | 'confirmed' | 'addressed' | 'refuted'; evidenceRefs: string[] }>
-  recentWrapups: string[] // ≤ 2 条
+  learnerDigest: ReviewProjection['learnerDigest']
+  knowledgeDigest: ReviewProjection['knowledgeDigest'] // 含 currentPath，无独立 pathDigest
+  recentEvidence: Array<{ id: string; signal: string; concepts: string[]; at: string }>
+  priorInsights: Array<{ id: string; claim: string; evidenceRefs: string[] }>
 }
 ```
 
-> 每个 `recentEvidence.id` 为稳定引用锚点，输出的每条洞察都必须引用其中的 ID。
+> 每个 `recentEvidence.id` 为稳定引用锚点，输出的每条洞察都必须引用其中的 ID。`reviewVersion: 1` 由服务层在落库 payload 时包装。
 
 #### 输出契约（严格 JSON）
 
@@ -345,7 +326,6 @@ interface LearnerStateReviewOutput {
     expect: string
   }>
   narrative: string                        // 1-2 句人话总结（LBM 式）
-  reviewVersion: 1
 }
 ```
 
@@ -367,21 +347,29 @@ interface LearnerReviewProjectionPayload {
   userId: string
   pathId?: string | null
   generatedAt: string
-  model?: string | null
-  promptVersion?: number | null
+  schemaVersion: 'profile-state-review-v1'
+  reviewVersion: number
+  generatedAt: string
+  pathId: string | null
+  source: 'rules' | 'model'
   inputFingerprint: string                    // 幂等锚
-  payload: LearnerStateReviewOutput           // 结构化评审结果
-  status: 'active' | 'superseded' | 'expired'
+  projection: ReviewProjection
+  summary: string
+  insights: LearnerStateReviewInsight[]
+  diagnosis: LearnerStateReviewOutput
+  beliefs: Record<string, ConceptBeliefEntry>
+  calibration: unknown
+  claimCalibration: unknown
+  truthDiscovery: unknown
+  evidenceMode?: string
+  evidenceDigest?: unknown
+  evidenceUnavailable?: boolean
 }
 ```
 
 ### 5.4 洞察生命周期
 
-复用 `misconception-ledger` 模式：
-
-- 按 `hypothesisHash = hash(userId + conceptKey + claim)` upsert；
-- 生命周期：`suspected → confirmed → addressed | refuted | expired`；
-- 新评审产出时：延续仍成立的、标记被推翻的、追加新的。
+不新增独立状态机或 `hypothesisHash`：每次评审以**全量替换快照**写入，读侧仅取最近一次 `diagnosis.insights` 并过滤掉 `insight-calibration` 中 `outcome === 'miss'` 的 claim（`LearnerStateReviewService.ts`；`insight-calibration.service.ts` 按 `claim` 归一去重）。
 
 ---
 
@@ -402,13 +390,12 @@ interface LearnerReviewProjectionPayload {
 
 #### 观测映射
 
-| 来源（现有信号） | 粒度 | 映射 |
+| 来源（现行接线） | 粒度 | 映射 |
 |---|---|---|
-| `conceptAssessments.observed` | 概念 | 直接作为 observation（主，经 §4.2 真值融合后入 BKT） |
-| `review:completed` 结果 | 概念 | 客观「对 / 错」观测（优先） |
-| `misconception_ledger` `addressed` | 概念 | 弱「对」观测 |
-| `subtasks.status=completed` | 任务 | 弱「对」（「完成 ≠ 掌握」，低权重） |
-| `teaching_sessions.knowledgeState.status` | 概念 | 软观测（LLM 标注，中权重） |
+| legacy 模式：`LearnerStateReviewService`（`conceptAssessments` + `anchor:result` 经 `adjudicateConceptTruth` 融合） | 概念 | 唯一主入口（`conceptBeliefService.applyObservations`） |
+| `evidenceV2` 模式：`transfer-evidence-bkt.ts` 消费 `transfer:evidence` | 概念 | 独立账本重放通道（启用 `evidenceV2` 时） |
+
+> `review:completed`、`misconception_ledger addressed`、`subtasks.status=completed`、`teaching_sessions.knowledgeState.status` 当前**未接入** BKT 观测写入。
 
 ### 6.2 参数表、约束与纯 LLM 权衡
 
@@ -440,16 +427,19 @@ interface LearnerReviewProjectionPayload {
 洞察中的可证伪断言写入 `learner_projections`（`scope="insight-records"`）：
 
 ```ts
-interface InsightRecordProjectionPayload {
-  id: string
-  userId: string
-  insightId: string
-  claim: string
-  checkOn: 'next_lesson' | 'next_task' | 'next_review'
-  predictedAt: string
-  expected: string
-  outcome?: 'hit' | 'miss' | 'unknown' | null
-  checkedAt?: string | null
+interface InsightCalibrationPayload {
+  schemaVersion: string
+  generatedAt: string
+  pathId: string | null
+  records: Array<{
+    insightType: string
+    conceptKeys: string[]
+    claim: string
+    checkOn: 'next_lesson' | 'next_task' | 'next_review'
+    expect: string
+    outcome: 'pending' | 'hit' | 'miss' | 'unknown'
+    checkedAt?: string | null
+  }>
 }
 ```
 
@@ -463,14 +453,13 @@ interface InsightRecordProjectionPayload {
 |---|---|
 | `DashboardGuidanceSnapshotService` / `LearningStateGuidanceService` | `profile-adaptive-copy` 读取 `learner_projections`（`scope=review`）+ `toGuidanceProjection`，不再读取原始快照 |
 | `TeachingContextBuilder` | 注入有界 top-N `active` insights（建议 ≤ 3）至教学场景 |
-| `replan` | `replanSignal.rationale` 引用 `prerequisite_gap` 类洞察 |
-| Admin（`LearnerDetail.vue`） | 展示洞察卡片：claim / 证据 / 状态 / 命中率（`n < 5` 显示「样本不足」） |
+| `replan` | `replanSignal.rationale` 使用确定性中文文案模板（当前不读 `LearnerStateReviewService` 洞察） |
+| Admin（`LearnerEvidenceTab.vue`） | 在「预测校准」卡展示聚合指标「建议归因命中率」（`hits / n`，`n < 5` 显示「样本不足」），不逐条展示洞察明细 |
 
 **投影数据模型汇总**（均复用 `learner_projections` / `prediction_records` 落库模式）：
-- `learner_projections`（`scope="review"`）：洞察版本与生命周期（§5.3）。
-- `learner_projections`（`scope="beliefs"`）：`userId + conceptKey → { pKnowL, lastObservedAt, evidenceCount, paramsTier }`。
+- `learner_projections`（`scope="review"`）：最新评审快照（§5.3）。
+- `learner_projections`（`scope="beliefs"`）：`userId + conceptKey → { pKnowL, observations, tier, ... }`。
 - `learner_projections`（`scope="insight-records"`）：可证伪断言与实证命中率（§6.3）。
-- （可选）`learner_review_config`：参数表与分档覆盖。
 
 ---
 
@@ -515,7 +504,7 @@ interface InsightRecordProjectionPayload {
 - **基线确定**（`resolveBaselineLevel`）：优先取 `cognitiveLoad`（低 / 中 / 高 → `3 / 5 / 7`）或 `cognitiveLevel`（认知层级 → `3–8`），均缺省时取 `5`，基线不随 LLM 措辞漂移。
 - **降档理由（负荷类 + 成功率带）**：`lesson_stress_high / path_load_unbalanced / fatigue_high / global_imbalance / frustration_streak` 与 `success_rate_below_band` 参与 delta，**合计最多 `−1`**（多条不叠加，与 `D_FLOOR_MAX_DROP = 1` 口径一致）。
 - **知识类理由只挡升档、不降档**：`fragile / struggling / prerequisite_gaps` 不触发降档，避免学习新内容期间理由恒大于 0 导致纯阻尼陷阱。
-- **升档条件**（`canIncrease`）：成功率带高于上沿（`> 0.90`）直接升一档；否则要求「无负荷类理由 + 知识类理由仅**高严重度**时否决 + `challengeLevelCap='high'` + 上节课 `LSS ≤ 4`」（普通 `fragile / struggling` 不否决升档）。
+- **升档条件**：当调用方传入 `successBand` 时（生产课堂必传，读取失败 fail-closed 给 `hold`），升档**只认 `bandAction === 'upgrade'`** 且仍受连续受挫（`frustrationActive`）拦截，**不会回落到 `canIncrease`**；仅未传入 `successBand` 时才走 `canIncrease`（无负荷类理由 + 知识类理由仅高严重度否决 + `challengeLevelCap='high'` + 上节课 `LSS ≤ 4`）。
 - **`D_floor` 最小挑战保底**（`resolveDifficultyFloor`）：防止低难度自我实现预言——降档最多低于基线 **1 档** 且绝对值 **`≥ 3`**。
 - **软传感只降不升**：连续受挫 `≥ 2` 轮只降档 / 挡升档，结构上无法进入 `canIncrease`。
 - **留痕**：`TaskDifficultyAdjustmentLedger.ts` 落库 `task:difficulty:adjustment`。
@@ -567,7 +556,7 @@ Admin 的**「字段数据旅程（逻辑图 · 字段血缘）」**（前端 `O
 4. **保持率曲线为观测层非因果**：无随机间隔实验（§7.5）。
 5. **锚题只标记不直接改写**：仅通过 `LearnerStateReviewService` 真值融合间接回流 BKT，且尚未在真实模型长跑中大规模验证。
 6. **未拟合先验与政策常量**：BKT 参数、`D_floor`、成功率带与归并阈值均为策略常量，`pKnowL` 不驱动间隔 / 难度。
-7. **未建模维度与静态字段**：SDT 归属 / 自主 / 胜任、成长型思维、OLM 自述仲裁与标准化量表未建模；`frustrationTolerance`、`BehavioralBaseline` 为静态默认值；`narrativeInsights` 未进入确定性判定。
+7. **未建模维度与静态字段**：SDT 归属 / 自主 / 胜任、成长型思维、OLM 自述仲裁与标准化量表未建模；`frustrationTolerance` 为静态默认值；`BehavioralBaseline` 为 `BehavioralBaseline | null`（无观测时返回 `null`）；`narrativeInsights` 未进入确定性判定。
 
 ---
 
