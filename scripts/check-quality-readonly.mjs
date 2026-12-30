@@ -19,15 +19,13 @@ import { spawnSync } from 'node:child_process';
 const READONLY_ENV = 'WENFLOW_DB_READONLY';
 const STEPS = ['check:static', 'check:contracts:readonly', 'check:arch', 'check:runtime-guards'];
 const env = { ...process.env, [READONLY_ENV]: '1' };
-const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
+const isWin = process.platform === 'win32';
 
 for (const step of STEPS) {
   console.log(`\n[check:quality:readonly] -> npm run ${step} (${READONLY_ENV}=1)`);
-  const result = spawnSync(npmCommand, ['run', step], {
-    stdio: 'inherit',
-    env,
-    shell: process.platform === 'win32',
-  });
+  const result = isWin
+    ? spawnSync(`npm run ${step}`, { stdio: 'inherit', env, shell: true })
+    : spawnSync('npm', ['run', step], { stdio: 'inherit', env });
   if (result.error) {
     console.error(`[check:quality:readonly] 无法启动 npm run ${step}: ${result.error.message}`);
     process.exit(1);

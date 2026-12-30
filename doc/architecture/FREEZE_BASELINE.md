@@ -12,7 +12,7 @@
 | 基线提交 | `develop @ b6f927d13`（`feat(models): align public catalog with current DeepSeek models`，2026-12-30） |
 | 版本 | `0.4.0`（`package.json`） |
 | 封板评估 CI | GitHub Actions Quality Check run `52665061601`，结论 `success`（2026-12-30；对应报告 `audit-reports/freeze-readiness-2026-12-30.md` §9） |
-| 本轮封板收口 | 在 `b6f927d13` 之上并入 Prompt 单一源、学习者投影、`defaultEvaluationModel` 收口、只读校验、发布运维 P1、结构冻结门禁与本文档；精确集成提交以 `develop` 上封板收口提交为准 |
+| 本轮封板收口 | 在 `b6f927d13` 之上并入 Prompt 单一源、学习者投影、`defaultEvaluationModel` 收口、只读校验、发布运维 P1、结构冻结门禁与本文档；最终封板提交 `f3a8c8f4f`（annotated tag `v0.4.0`，`develop` 与 `main` 同步；CI: develop Quality `52680181383` / Docker `52680181400`，main Quality `52681066102` / Docker `52681066125`） |
 | 冻结日期 | 2026-12-30 |
 
 ### 1.2 范围与定位
@@ -85,7 +85,7 @@ Prisma：main（业务）/ system（Prompt、平台配置、配置审计）/ tel
 |---|---|
 | [`backend/service-domain-coupling-baseline.json`](../../backend/service-domain-coupling-baseline.json) | services 域间 runtime import 计数冻结（按领域对） |
 | [`backend/layering-budget-baseline.json`](../../backend/layering-budget-baseline.json) | 目录预算、超大文件冻结行数、`directionExempt` 历史反向依赖 |
-| [`backend/skills-services-coupling-baseline.json`](../../backend/skills-services-coupling-baseline.json) | skills <-> services 跨层目标模块冻结（按方向 x runtime/typeOnly 去重） |
+| [`backend/skills-services-coupling-baseline.json`](../../backend/skills-services-coupling-baseline.json) | skills <-> services 跨层目标模块集合冻结（按方向 x runtime/typeOnly 存排序目标列表并做集合差，防删旧加新绕过） |
 | [`backend/route-skill-coupling-baseline.json`](../../backend/route-skill-coupling-baseline.json) | 路由层 -> skills 直接 import 按文件冻结 |
 | [`frontend/filesize-baseline.json`](../../frontend/filesize-baseline.json) | 前端超 500 行文件冻结 |
 | [`backend/eslint-boundary-baseline.json`](../../backend/eslint-boundary-baseline.json) 与 [`backend/eslint-boundary-exempt.json`](../../backend/eslint-boundary-exempt.json) | 路由 DB 边界棘轮与 ESLint 豁免清单（当前均为 0） |
@@ -266,7 +266,7 @@ field-dispatcher 1, ops 1
 
 | 棘轮 | 基线 | 当前实测 |
 |---|---|---|
-| `skills <-> services`（按目标模块去重） | `skills -> services`: runtime 35 / typeOnly 12；`services -> skills`: runtime 20 / typeOnly 10 | 与基线一致（共 47 + 30 个跨层目标模块） |
+| `skills <-> services`（按方向 x kind 存排序目标集合并做集合差） | `skills -> services`: runtime 35 / typeOnly 12；`services -> skills`: runtime 20 / typeOnly 10 | 与基线目标集合完全一致（共 47 + 30 个跨层目标模块；已升级为集合差校验，防删旧加新绕过） |
 | `routes -> skills` | 3 文件，runtime 10 / typeOnly 0（`admin/skills.helpers.ts` 8、`adaptive-guidance.routes.ts` 1、`goal-conversation.ts` 1；2026-12-30 已收缩） | 3 文件，runtime **10** / typeOnly 0，与基线一致 |
 | 路由 DB 边界 | 0 文件 / 0 调用 | 0 文件 / 0 调用 |
 | 路由入参校验 | `handlers: []` | 0 违规 |
@@ -307,10 +307,10 @@ field-dispatcher 1, ops 1
 
 1. **非路由 DB 直连无机器门禁。** 静态扫描命中 241 个文件（166 个 services 文件按域登记；75 个非 services 文件逐文件白名单：27 个 virtual-lab、gateway 4、skills 2、agents 2 等），仅靠本文件与评审约束；后续可考虑为 gateway/skills/agents/core/utils 增加独立棘轮脚本。
 2. **基线陈旧项已收口（2026-12-30 集成时）。** 已运行 `--update` 只降：domain 97 -> 96（365 -> 353 引用）、layering `directionExempt` 3 -> 2（router.ts 613 -> 601）、route-skill 11 -> 10、frontend filesize 96 -> 95，并同步更新本文件；后续拆解继续只降不增。
-3. **脚本注释过期。** `check-service-domain-coupling.mjs` 仍写「24 个域」，`check-services-layering.mjs` 注释仍写「12 条既有 virtual-lab 依赖」；实际为 19 域 SCC / 2 条，属后续文档清理项。
+3. **脚本注释已同步。** `check-service-domain-coupling.mjs` 与 `check-services-layering.mjs` 的过期头注释（原「24 个域」「12 条既有 virtual-lab 依赖」）已按当前基线修正为 19 域 SCC / 2 条。
 4. **结构债务本身未消除。** 19 域 SCC、后端 19 个 >1000 行文件、前端 95 个 >500 行冻结文件、services <-> skills 双向耦合、gateway/skills executor/agents 直连 DB 均为登记冻结债务，不是已解耦状态；封板后只减不增。
 5. **其他已知边界项。** 字段路由语义校验仍有多份实现；`defaultEvaluationModel` 仅保留 DB 列遗留（见 D-06）；占位 Key 识别在后端 TS、`scripts/setup-env.mjs`、`docker-start.sh` 仍有多份；`semantic-freeze-judge` 后台不可覆盖的硬编码特例按现状保留；`managedByCode=false` 覆盖行当前 0 行但代码保留。
-6. **发布侧依赖。** `v0.4.0` tag 与 `main` 同步、最终全量 CI、真实 LLM smoke、Docker E2E 与镜像/nginx 门禁属于发布流程（见 [DECISION_LEDGER.md](DECISION_LEDGER.md) 第 4 节），需在宣布封板前完成；官方 DeepSeek API 无 Key，模型目录仅做官方口径静态核对、单测与 dry-run。
+6. **发布侧状态。** `v0.4.0` tag 与 `main` 已于 `f3a8c8f4f` 同步（CI 全绿）；官方 DeepSeek API 无 Key，模型目录仅做官方口径静态核对、单测与 dry-run。
 7. **文档口径已同步。** `doc/guides/DEV_SCRIPTS.md` 与 `CONTRIBUTING.md` 已将结构棘轮/文档门禁描述为 `freeze:check` 阻断层，`advisory-audit` 仅保留 prompts 审计；历史审计报告与脚本头注释中的旧口径（如「24 个域」）仍可能存在，以本文件与 `freeze:check` 当前结果为准。
 
 ## 7. 维护方式

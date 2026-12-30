@@ -70,58 +70,66 @@ interface CallSite {
 
 const CALL_SITE_MANIFEST: Record<string, CallSite[]> = {
   'goal-conversation': [
-    { file: 'backend/src/services/learning/goal-conversation.internals.ts', line: 443 },
+    { file: 'backend/src/services/learning/goal-conversation.internals.ts', line: 593 },
+    { file: 'backend/src/services/prompt-ops/simulated-eval-engine.ts', line: 530 },
   ],
   'path-planning': [
-    { file: 'backend/src/services/learning/generation/path-generation.core.ts', line: 179 },
+    { file: 'backend/src/services/learning/generation/path-generation.core.ts', line: 239 },
   ],
   'path-task-design': [
-    { file: 'backend/src/services/learning/generation/stage-enrichment.design-worker.ts', line: 261 },
-    { file: 'backend/src/services/learning/replan/path-replan.redesign.ts', line: 286 },
+    { file: 'backend/src/services/learning/generation/stage-enrichment.design-worker.ts', line: 296 },
+    { file: 'backend/src/services/learning/generation/stage-enrichment.design-worker.ts', line: 358 },
+    { file: 'backend/src/services/learning/generation/stage-enrichment.design-worker.ts', line: 466 },
+    { file: 'backend/src/services/learning/generation/stage-material-supplement.ts', line: 123 },
+    { file: 'backend/src/services/learning/replan/path-replan.redesign.ts', line: 323 },
   ],
   'teaching-turn': [
-    { file: 'backend/src/services/ai-teaching/teaching-turn-engine.invocation.ts', line: 331 },
-    { file: 'backend/src/services/ai-teaching/teaching-turn-engine.invocation.ts', line: 382 },
+    { file: 'backend/src/services/ai-teaching/teaching-turn-engine.invocation.ts', line: 248 },
+    { file: 'backend/src/services/ai-teaching/teaching-turn-engine.invocation.ts', line: 300 },
   ],
   'teaching-peer-reinforcement': [
-    { file: 'backend/src/services/ai-teaching/teaching-session-ops.ts', line: 852 },
-    { file: 'backend/src/services/ai-teaching/teaching-turn-engine.evaluation.ts', line: 257 },
+    { file: 'backend/src/services/ai-teaching/teaching-session-ops.ts', line: 890 },
+    { file: 'backend/src/services/ai-teaching/teaching-turn-engine.evaluation.ts', line: 154 },
   ],
   'teaching-wrapup': [
-    { file: 'backend/src/services/ai-teaching/teaching-session-end.ts', line: 262 },
-    { file: 'backend/src/services/ai-teaching/teaching-wrapup-regen.ts', line: 97 },
+    { file: 'backend/src/services/ai-teaching/teaching-session-end.ts', line: 281 },
+    { file: 'backend/src/services/ai-teaching/teaching-wrapup-regen.ts', line: 104 },
   ],
   'profile-adaptive-copy': [
     // #187：两个 view 各有自己的调用点（不再只有 dashboard 一处，learning-state 借它的文案）
-    { file: 'backend/src/services/learner/DashboardGuidanceSnapshotService.ts', line: 224 },
+    { file: 'backend/src/services/learner/DashboardGuidanceSnapshotService.ts', line: 235 },
     { file: 'backend/src/services/learner/LearningStateGuidanceService.ts', line: 130 },
   ],
   'profile-lesson-enrich': [
-    { file: 'backend/src/services/learner/LessonKnowledgeEnrichmentConsumer.ts', line: 112 },
+    { file: 'backend/src/services/learner/LessonKnowledgeEnrichmentConsumer.ts', line: 140 },
   ],
   'profile-learning-predict': [
-    { file: 'backend/src/services/ai-teaching/TeachingContextBuilder.ts', line: 757 },
+    { file: 'backend/src/coordinators/ai-teaching.definition.ts', line: 35 },
+    { file: 'backend/src/services/ai-teaching/TeachingContextBuilder.ts', line: 899 },
   ],
   'simulation-persona-designer': [
     { file: 'backend/src/modules/virtual-lab/learner-provisioning.ts', line: 172 },
-    { file: 'backend/src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts', line: 268 },
-    { file: 'backend/src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts', line: 353 },
+    { file: 'backend/src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts', line: 321 },
+    { file: 'backend/src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts', line: 403 },
+    { file: 'backend/src/modules/virtual-lab/services/card-import.service.ts', line: 831 },
+    { file: 'backend/src/services/prompt-ops/simulated-eval-engine.ts', line: 176 },
   ],
   'simulation-scenario-designer': [
-    { file: 'backend/src/modules/virtual-lab/learner-provisioning.ts', line: 242 },
-    { file: 'backend/src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts', line: 189 },
+    { file: 'backend/src/modules/virtual-lab/learner-provisioning.ts', line: 248 },
+    { file: 'backend/src/modules/virtual-lab/routes/virtual-learners.story-drafts.ts', line: 194 },
+    { file: 'backend/src/modules/virtual-lab/services/story-chapter.service.ts', line: 153 },
   ],
   'simulation-goal-dialogue': [
-    { file: 'backend/src/modules/virtual-lab/blackbox-runner.autostep.ts', line: 530 },
+    { file: 'backend/src/services/prompt-ops/simulated-eval-engine.ts', line: 459 },
   ],
   'simulation-learn-turn': [
-    { file: 'backend/src/modules/virtual-lab/blackbox-runner.autostep.ts', line: 660 },
+    // blackbox-runner 经 simulator-route-policy 动态派发，无静态 executeSkill 调用点
   ],
   'simulation-referee': [
-    { file: 'backend/src/modules/virtual-lab/blackbox-runner.autostep.ts', line: 182 },
+    { file: 'backend/src/modules/virtual-lab/blackbox-runner.autostep.ts', line: 227 },
   ],
   'simulation-actor-audit': [
-    { file: 'backend/src/modules/virtual-lab/blackbox-runner.autostep.ts', line: 252 },
+    { file: 'backend/src/modules/virtual-lab/blackbox-runner.autostep.ts', line: 298 },
   ],
   'teaching-opening': [
     // 未找到 executeSkill 调用点：确认该 skill 是否仍由代码直调
