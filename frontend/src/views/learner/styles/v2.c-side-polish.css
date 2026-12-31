@@ -1,0 +1,98 @@
+/* C 端 5 主页面统一视觉打磨与动线收口（2026-12-31，非冻结独立样式片）
+ * 覆盖：/dashboard · /learning-paths · /knowledge-map · /learning-state · /library
+ */
+
+/* 1. /dashboard：日期与 <h1> 同行基线（切页零垂直跳动） + 深色弱对比度微提亮 */
+.v2-page.dash .greet__main {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.v2-page.dash .greet__date {
+  font-size: var(--mk-fs-micro);
+  color: var(--muted);
+  font-weight: 500;
+}
+html[data-theme='dark'] .v2-page.dash .week {
+  color: var(--muted);
+}
+html[data-theme='dark'] .v2-page.dash .week .week__col--empty,
+html[data-theme='dark'] .v2-page.dash .week__dash {
+  color: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+
+/* 2. /learning-state：去双层虚线框、空态紧凑化、去悬空分割线、双栏等高底边平齐 */
+.v2-page.state .chart__empty {
+  border: 0;
+  background: transparent;
+  padding: 16px 0;
+}
+.v2-page.state .advisory__sub:empty {
+  display: none;
+}
+@media (min-width: 1024px) {
+  .v2-page.state .state__adv {
+    align-self: stretch;
+    align-content: start;
+  }
+}
+
+/* 3. /learning-paths：工具栏 36px 等高对齐 + 排序下拉补轻描边 + 搜索加宽 + 卡片直达续学 */
+.v2-page.paths .paths__sort .mk-select__trigger {
+  height: 36px;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: var(--wf-radius-md);
+  padding: 0 10px;
+}
+@media (min-width: 1024px) {
+  .v2-page.paths .paths__search {
+    flex: 0 1 240px;
+    min-width: 200px;
+    max-width: 260px;
+  }
+}
+.v2-page.paths .pcard__resume {
+  margin-left: auto;
+  color: var(--blue);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.v2-page.paths .pcard__resume:hover {
+  text-decoration: underline;
+}
+
+/* 4. /knowledge-map：控制栏底边发丝线 + 深色模式下复选框与缩放按钮对比度微提亮 */
+.v2-page.km .mk-ge__bar {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+html[data-theme='dark'] .v2-page.km .mk-ge__zoom-btn {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--ink) 22%, transparent);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+}
+html[data-theme='dark'] .v2-page.km .mk-ge__zoom-btn:hover {
+  border-color: color-mix(in srgb, var(--blue) 55%, transparent);
+}
+html[data-theme='dark'] .v2-page.km .mk-ge__check .mk-checkbox__box,
+html[data-theme='dark'] .v2-page.km .mk-ge__check input[type='checkbox'] {
+  border-color: color-mix(in srgb, var(--ink) 38%, transparent);
+}
+
+/* 5. /library：已关联路径可点击强调 + 去规划主闭环按钮 */
+.v2-page.library .lib-card__usage a {
+  color: var(--blue);
+  text-decoration: none;
+  font-weight: 600;
+}
+.v2-page.library .lib-card__usage a:hover {
+  text-decoration: underline;
+}
+.v2-page.library .lib-action--primary {
+  color: var(--blue);
+  border-color: color-mix(in srgb, var(--blue) 35%, transparent);
+}

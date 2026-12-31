@@ -454,7 +454,6 @@ SYSTEM_DATABASE_URL=file:../system.db
 
 - 主库历史：`backend/prisma/migrations/`
 - System DB 历史：`backend/prisma/system/migrations/`
-- 旧混合 SQL 仅归档于 `backend/prisma/legacy-migrations/`，不能用于 deploy。
 - `npm run prisma:migrate:verify-clean` 会在临时空库上验证 deploy、幂等、无 drift、表归属和 SQLite 完整性；当前回放会创建主库、System 库与遥测库（三个库）。
 
 已有数据库不能直接运行 baseline migration。先备份并执行只读审计：

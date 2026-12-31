@@ -186,9 +186,12 @@ watch([visible, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px max(20px, calc((100% - 1200px) / 2));
+  padding: 10px max(28px, calc((100% - min(92vw, var(--vp-container, 1360px)) + 56px) / 2));
   font-size: calc(13px * var(--mk-fs-scale));
   border-bottom: 1px solid var(--mk-line);
+}
+@media (max-width: 1100px) {
+  .anb__row { padding-inline: 14px; }
 }
 /* 2026-12-03 视觉走查：浅色档 --brand-soft(#eef5ff) 与页面底(#f7f9fc) 几乎同色，
    吸顶信息条读成一行悬空文字。与暗色档同法，用画布底混 10% 主蓝，保留「浅蓝条」语义。 */

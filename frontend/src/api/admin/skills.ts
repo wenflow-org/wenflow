@@ -156,6 +156,10 @@ export const adminAgentTopologyApi = {
 /**
  * 平台 API 管理
  */
+import type { ModelPreflightReport } from './modelPreflight';
+
+export type { ModelPreflightTargetResult, ModelPreflightSkillResult, ModelPreflightReport } from './modelPreflight';
+
 export const adminApiConfigApi = {
   getConfig: async () => {
     return adminAxios.get('/admin/models/api-config');
@@ -188,6 +192,13 @@ export const adminApiConfigApi = {
    */
   getModelRegistry: async () => {
     return adminAxios.get('/admin/models/registry');
+  },
+
+  /**
+   * 全量 Skill 路由预检（只读探测，0 重试）：解析每个启用 Skill 的真实上游路由并按唯一 (endpoint, model) 去重实测。
+   */
+  runModelRegistryPreflight: async (): Promise<{ success: boolean; data: ModelPreflightReport }> => {
+    return adminAxios.post('/admin/models/registry/preflight');
   },
 
   /**

@@ -92,6 +92,23 @@ describe('R15 开场可视化抓手 · teaching-opening', () => {
     expect(opening.figure).toBeUndefined();
   });
 
+  it('D 段后的【教材界定】等独立小节标题不会被吞进最后一个卡片', () => {
+    const mat = [
+      'A：「这孩子真没教育。」',
+      'B：「现在的教育太卷了。」',
+      'C：「我昨天在教育我儿子。」',
+      'D：「动物园的科普展板也是一种教育。」',
+      '【教材界定】',
+      '教育是有目的地培养人的社会活动。',
+    ].join('\n');
+    const fig = buildOpeningMaterialFigure(mat);
+    const spec = fig?.spec as { frames: Array<{ label: string; items: string[] }> };
+    expect(spec.frames.map((f) => f.label)).toEqual(['A', 'B', 'C', 'D']);
+    const dItems = spec.frames[3].items.join('|');
+    expect(dItems).not.toContain('教材界定');
+    expect(dItems).not.toContain('社会活动');
+  });
+
   it('模型给出合法 figure 时保留，不被兜底覆盖', async () => {
     const given = { engine: 'svg', kind: 'matrix', caption: null, spec: { rowLabels: ['片段A', '片段B'], colLabels: ['乙怎么接', '话链'], cells: [{ r: 0, c: 0, t: '好吃吗？' }] } };
     mockExecuteSkillWithResult.mockResolvedValue({

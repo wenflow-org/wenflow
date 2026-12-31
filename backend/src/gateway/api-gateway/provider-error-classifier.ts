@@ -76,19 +76,34 @@ export function isQuotaOrBalanceError(status: number, body: string): boolean {
  * 被上游筛查间歇性拒绝（同内容重试即过、同分钟内多 skill 同时中招）——同样按瞬态
  * 处理，composer 在 maxAttempts 内立即重试一次。
  */
+/**
+ * 模型不存在 / 上游无可用渠道：属于确定性配置错误（不是瞬时故障），
+ * 重试不会成功，必须 0 重试立刻返回给调用方暴露配置问题。
+ */
+export function isModelNotFoundError(status: number, body: string): boolean {
+  if (status !== 400 && status !== 404 && status !== 503) return false;
+  const normalized = String(body || '').toLowerCase();
+  return normalized.includes('model_not_found')
+    || normalized.includes('model does not exist')
+    || normalized.includes('no available channel')
+    || normalized.includes('无可用渠道')
+    || (status === 404 && normalized.includes('model'));
+}
+
 export function throwHttpStatusError(params: HttpFailureParams): never {
   const { statusCode, body, requestUrl, contentType, retryAfterMs } = params;
   const quota = isQuotaOrBalanceError(statusCode, body);
   const transientForbidden = isTransientProviderRestriction(statusCode, body);
   const authentication = statusCode === 401 || (statusCode === 403 && !quota && !transientForbidden);
+  const modelNotFound = isModelNotFoundError(statusCode, body);
   const contentScreeningFlake = /content safety screening/i.test(String(body ?? ''));
-  const retryable = !quota && !authentication
+  const retryable = !quota && !authentication && !modelNotFound
     && (statusCode >= 500 || statusCode === 429 || statusCode === 408 || statusCode === 425 || statusCode === 410 || contentScreeningFlake || transientForbidden);
   throw new GatewayExecutionError(
     `API request failed with status ${statusCode}: ${truncate(body, 500)}`,
     {
-      category: quota ? 'quota' : authentication ? 'authentication' : (statusCode === 429 || transientForbidden) ? 'rate_limit' : 'provider_http',
-      code: quota ? 'QUOTA_EXHAUSTED' : authentication ? 'AUTH_INVALID' : (statusCode === 429 || transientForbidden) ? 'RATE_LIMITED' : `UPSTREAM_${statusCode}`,
+      category: quota ? 'quota' : authentication ? 'authentication' : modelNotFound ? 'configuration' : (statusCode === 429 || transientForbidden) ? 'rate_limit' : 'provider_http',
+      code: quota ? 'QUOTA_EXHAUSTED' : authentication ? 'AUTH_INVALID' : modelNotFound ? 'MODEL_NOT_FOUND' : (statusCode === 429 || transientForbidden) ? 'RATE_LIMITED' : `UPSTREAM_${statusCode}`,
       statusCode,
       requestUrl,
       contentType,

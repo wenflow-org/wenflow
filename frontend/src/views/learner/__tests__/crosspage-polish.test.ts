@@ -377,8 +377,8 @@ describe('学习路径页头（2026-11-07）：与知识图谱同构，空态上
 });
 
 describe('高分屏：连续容器上限 + 学习台纵向填充（2026-12-02）', () => {
-  it('1280+ 容器改用连续 clamp(1120px, 82vw, 1920px)，常规档仍保持 92vw', () => {
-    expect(v2css).toMatch(/@media \(min-width: 1280px\) \{[\s\S]*?--vp-container: clamp\(1120px, 82vw, 1920px\)/);
+  it('1280+ 容器改用连续 clamp(1120px, 82vw, 1600px)，常规档仍保持 92vw', () => {
+    expect(v2css).toMatch(/@media \(min-width: 1280px\) \{[\s\S]*?--vp-container: clamp\(1120px, 82vw, 1600px\)/);
     expect(v2css, '常规档 92vw 被大屏档覆盖了').toContain('max-width: min(92vw, var(--vp-container))');
   });
 
@@ -406,8 +406,9 @@ describe('高分屏：连续容器上限 + 学习台纵向填充（2026-12-02）
     expect(dash).toContain('grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr)');
   });
 
-  it('学习台 ≥2200 收口 1480 容器（导航/页脚/主列同轴），不跟全站 1920 拉散；周节奏不再被拉高', () => {
-    expect(v2css).toMatch(/@media \(min-width: 2200px\) \{[\s\S]*?\.v2-page\.dash \{ --vp-container: 1480px; \}/);
+  it('学习台与知识图谱不再单独覆写容器上限，与全站顶栏和其余页严格同宽', () => {
+    expect(v2css).not.toMatch(/\.v2-page\.dash \{ --vp-container:/);
+    expect(km).not.toContain('max-width: 1400px');
     expect(dash).toContain('.week { grid-column: 2; grid-row: 3; align-self: start; align-content: start; }');
   });
 

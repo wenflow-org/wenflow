@@ -18,8 +18,15 @@
                主次口径与窄屏吸底条一致：有「完成任务」时它是唯一主按钮，「继续练习」让位；
                已结算（没有再推进的动作）时「继续练习」顶上主按钮位。 -->
           <button
+            v-if="taskCompleted && nextTask"
             type="button"
-            :class="taskCompleted ? 'btn-primary evaluation-head__continue' : 'btn-ghost evaluation-head__continue'"
+            class="btn-primary evaluation-head__next"
+            :title="nextTask.title"
+            @click="goNextTask"
+          >下一节 ›</button>
+          <button
+            type="button"
+            :class="taskCompleted && !nextTask ? 'btn-primary evaluation-head__continue' : 'btn-ghost evaluation-head__continue'"
             :disabled="completeTaskBusy"
             @click="handleAction('continue-task')"
           >继续练习</button>
@@ -35,6 +42,7 @@
         <ImmersiveMenu v-if="!error">
           <button type="button" class="evaluation-head__pop-item" :disabled="exportingImage" @click="pickHeadMenu('image')">{{ exportingImage ? '导出中…' : '导出图片' }}</button>
           <button type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('pdf')">{{ EXPORT_PDF_LABEL }}</button>
+          <button v-if="taskCompleted && nextTask" type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('next')">下一节 ›</button>
           <button type="button" class="evaluation-head__pop-item" :disabled="completeTaskBusy" @click="pickHeadMenu('continue')">继续练习</button>
           <button v-if="!taskCompleted" type="button" class="evaluation-head__pop-item" :disabled="completeTaskBusy" @click="pickHeadMenu('complete')">{{ completeTaskBusy ? '提交中…' : '核验完成' }}</button>
           <button type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('back')">返回学习路径</button>
@@ -395,7 +403,7 @@ import { useEvaluationActions } from './learningEvaluation/useEvaluationActions'
 const state = useEvaluationState();
 const {
   route, router, taskId, sessionId, learningPathDetailBasePath, learningPathsPath, learnBasePath,
-  loading, error, taskCompleted, finalizationRetrying, sessionDetail, reportRef,
+  loading, error, taskCompleted, nextTask, finalizationRetrying, sessionDetail, reportRef,
   exportingImage, completeTaskBusy, settleBlocked, settleBlockedCopy, subjectiveDifficulty,
   wrapup, knowledgePoints, evaluationDegraded, isTimeoutFallback, wrapupSummaryDegraded,
   canRetryWrapup, terminalIncompleteSession, canSubmitSessionFeedback, mainDialogueMessages,
@@ -426,18 +434,18 @@ const {
 } = transcript;
 
 const polling = useEvaluationPolling({
-  sessionId, taskId, loading, error, taskCompleted, finalizationRetrying,
+  sessionId, taskId, pathId: evaluationPathId, loading, error, taskCompleted, nextTask, finalizationRetrying,
   sessionDetail, EVAL_NOT_FOUND_MSG, loadRetentionProbeSchedule,
 });
 const { regenBusy, regenPolling, regenNotice, retryWrapup, fetchEvaluation } = polling;
 
 const actions = useEvaluationActions({
-  route, router, taskId, sessionId, learningPathDetailBasePath, learningPathsPath, learnBasePath,
+  route, router, taskId, sessionId, nextTask, learningPathDetailBasePath, learningPathsPath, learnBasePath,
   sessionDetail, reportRef, exportingImage, completeTaskBusy, settleBlocked,
   subjectiveDifficulty, durationSeconds, transcriptExpanded, expandTranscriptForExport,
 });
 const {
-  exportTranscriptOmitted, goBackToPath, goAnswerLastQuestion, handleAction, handleAdvisoryAction,
+  exportTranscriptOmitted, goBackToPath, goNextTask, goAnswerLastQuestion, handleAction, handleAdvisoryAction,
   formatTime, exportImage, exportPdf, pickHeadMenu,
 } = actions;
 </script>

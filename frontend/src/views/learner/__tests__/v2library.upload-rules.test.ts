@@ -212,15 +212,17 @@ describe('accept / 文案 / 大小提示同一来源', () => {
 });
 
 describe('V2Library 页面：accept / 文案 / 大小提示', () => {
-  it('input accept 直接取同源常量，页面写清单文件上限与总计', async () => {
+  it('input accept 直接取同源常量，格式与上限收进上传按钮 title 悬停提示', async () => {
+    mockLibrary.mockResolvedValue(libraryOf([baseItem()]));
     const w = await mountLibrary();
     expect(w.find('input[type="file"]').attributes('accept')).toBe(MATERIAL_UPLOAD_ACCEPT);
-    const text = w.text();
-    expect(text).toContain('Word(.docx)');
-    expect(text).toContain('PPT(.pptx)');
-    expect(text).toContain('Excel(.xlsx)');
-    expect(text).toContain('单文件 ≤ 10 MB，总计 200 MB');
-    expect(text).toContain('旧版 .doc / .ppt / .xls 不支持');
+    expect(w.find('.library__rules-details').exists()).toBe(false);
+    const title = w.find('.library__upload').attributes('title') || '';
+    expect(title).toContain('Word(.docx)');
+    expect(title).toContain('PPT(.pptx)');
+    expect(title).toContain('Excel(.xlsx)');
+    expect(title).toContain('单文件 ≤ 10 MB，总计 200 MB');
+    expect(title).toContain('旧版 .doc / .ppt / .xls 不支持');
     w.unmount();
   });
 
@@ -247,20 +249,18 @@ describe('V2Library 页面：accept / 文案 / 大小提示', () => {
   });
 });
 
-describe('V2Library 页脚：三态均在页尾且只渲染一次', () => {
-  it('loading 态：规则可见、页脚在页尾；加载完成前不写「总计不限」', async () => {
+describe('V2Library 页脚与精简页头：三态均在页尾且不常驻格式折叠栏', () => {
+  it('loading 态：不渲染常驻格式折叠栏、页脚在页尾', async () => {
     let resolveLibrary: (value: unknown) => void = () => {};
     mockLibrary.mockReturnValue(new Promise((resolve) => { resolveLibrary = resolve; }));
     const w = mount(V2Library, { global: mountGlobal });
     await flushPromises();
     expect(w.find('.library__loading').exists()).toBe(true);
-    expect(w.text()).toContain('单文件 ≤ 10 MB');
-    expect(w.text()).not.toContain('总计不限');
+    expect(w.find('.library__rules-details').exists()).toBe(false);
     expectFooterAtPageEnd(w);
     resolveLibrary(libraryOf([]));
     await flushPromises();
     expect(w.text()).toContain('资料库还是空的');
-    expect(w.text()).toContain('单文件 ≤ 10 MB，总计 200 MB');
     expectFooterAtPageEnd(w);
     w.unmount();
   });
@@ -272,11 +272,12 @@ describe('V2Library 页脚：三态均在页尾且只渲染一次', () => {
     w.unmount();
   });
 
-  it('有内容：页脚在页尾', async () => {
+  it('有内容：不渲染常驻格式折叠栏，上传按钮 title 保留规则说明，页脚在页尾', async () => {
     mockLibrary.mockResolvedValue(libraryOf([baseItem()]));
     const w = await mountLibrary();
     expect(w.text()).toContain('公司合规手册.md');
-    expect(w.text()).toContain('单文件 ≤ 10 MB，总计 200 MB');
+    expect(w.find('.library__rules-details').exists()).toBe(false);
+    expect(w.find('.library__upload').attributes('title')).toContain('单文件 ≤ 10 MB，总计 200 MB');
     expectFooterAtPageEnd(w);
     w.unmount();
   });
@@ -285,7 +286,7 @@ describe('V2Library 页脚：三态均在页尾且只渲染一次', () => {
     mockLibrary.mockRejectedValue(new Error('boom'));
     const w = await mountLibrary();
     expect(w.text()).toContain('资料库加载失败');
-    expect(w.text()).toContain('单文件 ≤ 10 MB');
+    expect(w.find('.library__rules-details').exists()).toBe(false);
     expectFooterAtPageEnd(w);
     w.unmount();
   });

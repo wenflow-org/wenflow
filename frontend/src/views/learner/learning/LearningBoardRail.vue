@@ -38,7 +38,16 @@
         :role="isLongOpeningMaterial ? 'region' : undefined"
         :aria-label="isLongOpeningMaterial ? `${openingMaterial.title || '本课材料'}正文，可滚动阅读` : undefined"
       >
-        <pre class="boardrail__material-body">{{ openingMaterial.text }}</pre>
+        <div class="boardrail__material-body boardrail__material-doc">
+          <template v-for="(block, bi) in materialBlocks" :key="bi">
+            <h4 v-if="block.kind === 'heading'" class="boardrail__mat-heading">{{ block.text }}</h4>
+            <div v-else-if="block.kind === 'item'" class="boardrail__mat-item">
+              <span class="boardrail__mat-badge">{{ block.label }}</span>
+              <span class="boardrail__mat-text">{{ block.text }}</span>
+            </div>
+            <p v-else class="boardrail__mat-para">{{ block.text }}</p>
+          </template>
+        </div>
       </div>
     </div>
     <!-- 下方：常驻白板（仅宽屏 ≥1200 挂载：窄屏下 .boardrail 是 display:none，
@@ -66,10 +75,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import TeachingFigure from '@/components/TeachingFigure.vue';
 import type { TeachingFigure as TeachingFigurePayload } from '@/views/learner/learningChat';
 
-defineProps<{
+const props = defineProps<{
   hasSideRail: boolean;
   boardWide: boolean;
   currentBoard: TeachingFigurePayload | null;
@@ -86,4 +96,42 @@ const emit = defineEmits<{
   (e: 'update:boardQuizExpanded', value: boolean): void;
   (e: 'open-board'): void;
 }>();
+
+type MaterialBlock =
+  | { kind: 'heading'; text: string }
+  | { kind: 'item'; label: string; text: string }
+  | { kind: 'paragraph'; text: string };
+
+const materialBlocks = computed<MaterialBlock[]>(() => {
+  const raw = String(props.openingMaterial?.text ?? '');
+  if (!raw.trim()) return [];
+  const blocks: MaterialBlock[] = [];
+  for (const rawLine of raw.split(/\r?\n/)) {
+    let line = rawLine
+      .replace(/^【(?:示例单元|示例材料|练习材料)】\s*/g, '')
+      .replace(/^练习材料[：:]\s*/g, '')
+      .trim();
+    if (!line) continue;
+    if (line === '【当场练】') {
+      blocks.push({ kind: 'heading', text: '延伸案例' });
+      continue;
+    }
+    const labeled = line.match(/^((?:说法|方案|案例|情境|条目|示例|样本|观点)[一二三四五六七八九十\dA-Z]+)[：:]\s*(.+)$/);
+    if (labeled) {
+      blocks.push({ kind: 'item', label: labeled[1], text: labeled[2].trim() });
+      continue;
+    }
+    const numbered = line.match(/^(\d{1,2})[.)、]\s*(.+)$/);
+    if (numbered) {
+      blocks.push({ kind: 'item', label: numbered[1], text: numbered[2].trim() });
+      continue;
+    }
+    if (line.length <= 18 && /[：:]$/.test(line)) {
+      blocks.push({ kind: 'heading', text: line.replace(/[：:]$/, '') });
+      continue;
+    }
+    blocks.push({ kind: 'paragraph', text: line });
+  }
+  return blocks;
+});
 </script>

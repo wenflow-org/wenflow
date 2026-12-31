@@ -17,8 +17,11 @@ const MAX_FRAMES = 6;
 
 interface OpeningSegment { label: string; lines: string[] }
 
+const SECTION_BREAK_RE = /^(?:【[^】]+】|#{1,3}\s+|-{3,}$)/;
+
 function parseSegments(material: string): OpeningSegment[] {
   const out: OpeningSegment[] = [];
+  let closed = false;
   for (const rawLine of String(material || '').split(/\r?\n/)) {
     const line = rawLine.trim();
     if (!line) continue;
@@ -28,10 +31,15 @@ function parseSegments(material: string): OpeningSegment[] {
       if (label && label.length <= MAX_LABEL && out.length < MAX_FRAMES) {
         const rest = m[3].trim();
         out.push({ label, lines: rest ? [rest] : [] });
+        closed = false;
       }
       continue;
     }
-    if (out.length) out[out.length - 1].lines.push(line);
+    if (out.length && SECTION_BREAK_RE.test(line)) {
+      closed = true;
+      continue;
+    }
+    if (out.length && !closed) out[out.length - 1].lines.push(line);
   }
   return out;
 }

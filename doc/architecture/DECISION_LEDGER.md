@@ -27,6 +27,8 @@
 | D-08 | 结构冻结上锁（冻结现状 + 上锁） | 不拆 SCC/巨石；把结构棘轮与文档门禁收回阻断层：`.github/workflows/quality-check.yml` 的 `quality` job 在 `check:quality` 后执行 `npm run freeze:check`（= `audit:ratchets && audit:docs`），失败阻断合并；`advisory-audit` 仅保留 8 项重型 prompts 审计且不再把棘轮描述为 advisory；冻结债务与白名单受版本控制登记在 [FREEZE_BASELINE.md](FREEZE_BASELINE.md)，基线只减不增 | 已落地 | `f3a8c8f4f`；`.github/workflows/quality-check.yml`、`package.json` 的 `freeze:check`、[FREEZE_BASELINE.md](FREEZE_BASELINE.md)、本文档；收尾提交已把 `skills-services-coupling` 升级为目标集合差校验（防删旧加新绕过） |
 | D-09 | 发布运维 P1 收口 | ① 备份/校验/还原覆盖数据库与 `/app/data` 文件资产（资料、可写配置、Prompt 快照等；manifest 记录 sha256/大小/来源，兼容旧 v1 DB-only manifest）；② Docker runtime 镜像内可执行密钥审计/轮换（迁移逻辑进可编译 `dist/operations` CLI，保留原 npm 脚本兼容）；③ CI 镜像门禁：新增 `.github/workflows/docker-build.yml` 构建 backend 运行时镜像与 nginx 镜像、`nginx -t`、compose（含 operations overlay）配置校验，并 smoke 运维 CLI 与遥测卷路径 | 已落地 | `f3a8c8f4f`；`backend/src/operations/database-backup*.ts`、`backup-assets.ts` 与 `secrets-migration.cli.ts`、`DEPLOYMENT.md`、`.github/workflows/docker-build.yml` |
 | D-10 | 独立遥测库定位 | 默认仍为两库（main + system，telemetry 复用 main）；独立遥测库保留为可选运行形态，但 Docker 下 `TELEMETRY_DATABASE_URL` 相对路径必须落到 `/app/data` 卷内（迁移、运行时、备份/还原、vacuum 口径一致）；不强行把未启用遥测分库的既有部署切成三库 | 已落地 | `f3a8c8f4f`；`backend/src/config/telemetry-database.ts`、`backend/scripts/deploy-telemetry-schema.js`、`backend/prisma/telemetry/**`、备份/还原与 DEPLOYMENT |
+| D-11 | 全量 Skill 路由预检归位健康中心（Phase 2） | 新增一键只读预检接口（`POST /api/admin/models/registry/preflight`），按摘要去重后以 `max_tokens: 1`、默认超时 `20_000ms`、0 重试探测每个唯一上游目标；前端以原生 `ModelChainHealthCard.vue` 放入「健康中心」（按上游目标分组，正常折叠、异常展开），「模型与外部接入」仅保留配置与单模型/单通道连通性测试 | 已落地 | `backend/src/services/agents/model-preflight.service.ts`、`backend/src/routes/admin/model-registry.ts`、`frontend/src/api/admin/modelPreflight.ts`、`frontend/src/views/admin/health/ModelChainHealthCard.vue`、`frontend/src/views/admin/HealthCenter.vue` |
+| D-12 | 退役遗留别名覆盖层与纯 BYOK 收口（Phase 3） | 退役 `chatModels`/`reasoningModels`/`lightModels` DB 别名覆盖读取与 `SKILL_MODEL_SEED` 中的 `light` 别名绑定（均继承平台单一默认模型）；**保留 DB 列作遗留**，不做破坏性迁移；路由与总览不再对自定义 BYOK 具体模型 ID 报目录漂移告警，仅在仍残留 `chat`/`reasoning`/`light` 旧别名时发出弃用告警；平台 `defaultModel` 仍写旧别名时仅保留代码级兼容展开并告警 | 已落地 | `backend/src/gateway/api-gateway/router.ts`、`backend/src/services/skill-registry/seed-skill-model-configs.ts`、`backend/src/services/agents/model-registry.service.ts` 及对应单元测试 |
 
 ## 3. 历史决议作废与确认
 
@@ -66,6 +68,7 @@
 | 文档口径同步 | `doc/guides/DEV_SCRIPTS.md` 与 `CONTRIBUTING.md` 已把「棘轮/advisory」旧描述改为 `freeze:check` 阻断口径（与 D-07 只读校验同步更新）；历史报告不追溯改写 | 已随收口同步 |
 | 封板后收尾清理 | `skills-services-coupling` 升级为目标集合差校验并加 `--selftest`；清理 `.env.example` / `mcp.json` / `check-mcp-client.ts` 残留与两条脚本过期注释；刷新 `check-data-source.ts` 调用点锚点；修复 `check-quality-readonly.mjs` Windows `DEP0190` 警告（仅提交 `develop`，未动 `main` 与 `v0.4.0` tag） | 已完成（develop） |
 | 官方 API 活测 | 2026-12-30 已通过官方 DeepSeek API（`https://api.deepseek.com` + `deepseek-flash`）隔离活测：契约烟测 5/5 PASS、视觉探针 PASS（`reasoning_tokens` 正常返回）；测试 Key 未落盘 | 已完成 |
+| 纯 BYOK 默认模型与去静默兜底 | 2026-12-31 拍板：平台不区分官方/第三方，部署者填写的任意 OpenAI 兼容模型 ID 直接透传生效；`model-registry.service.ts` 不再对自定义具体模型 ID 误报「不在已注册目录」，并显式提示 DB `defaultModel` 覆盖 `.env` `AI_MODEL`；`backend/.env.example` 将 `AI_MODEL=` 留空由部署者按上游填；`teaching-opening` 失败时显式报错（fail-loud），不再静默降级机械模板 | 本轮收口 |
 
 ### 4.2 封板验收对照
 

@@ -15,7 +15,9 @@
         放大
       </button>
     </header>
+    <InteractiveBoardCanvas v-if="activeInteractiveBoard" :board="activeInteractiveBoard" :dark="dark" />
     <iframe
+      v-else
       :key="frameKey"
       ref="frameEl"
       class="wf-sandbox__frame"
@@ -30,17 +32,15 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import InteractiveBoardCanvas from '@/components/interactive-board/InteractiveBoardCanvas.vue';
+import { isInteractiveBoardV1, type InteractiveBoardV1 } from '@/utils/interactiveBoardMath';
+import { recordBoardInteraction } from '@/utils/boardTelemetry';
 
 const props = withDefaults(
-  defineProps<{
-    html: string;
-    title?: string;
-    dark?: boolean;
-    interactive?: boolean;
-    showExpand?: boolean;
-  }>(),
-  { title: '', dark: false, interactive: false, showExpand: false },
+  defineProps<{ html: string; title?: string; dark?: boolean; interactive?: boolean; interactiveBoard?: InteractiveBoardV1 | null; showExpand?: boolean }>(),
+  { title: '', dark: false, interactive: false, interactiveBoard: null, showExpand: false },
 );
+const activeInteractiveBoard = computed(() => (isInteractiveBoardV1(props.interactiveBoard) ? props.interactiveBoard : null));
 
 defineEmits<{
   (e: 'expand'): void;
@@ -312,18 +312,28 @@ const srcdoc = computed(() => {
     }
   }
   function init() {
-    try {
-      normalizeNarrowGrids();
-      fitSvgText();
-    } catch (e) {}
+    try { normalizeNarrowGrids(); fitSvgText(); } catch (e) {}
     report();
   }
-  window.addEventListener('resize', function () {
-    normalizeNarrowGrids();
-    setTimeout(report, 40);
-  });
-  if (typeof ResizeObserver !== 'undefined' && root) {
-    new ResizeObserver(report).observe(root);
+  window.addEventListener('resize', function () { normalizeNarrowGrids(); setTimeout(report, 40); });
+  if (typeof ResizeObserver !== 'undefined' && root) new ResizeObserver(report).observe(root);
+  var it = null;
+  function emitInteraction(tag) {
+    if (!root) return;
+    if (it) clearTimeout(it);
+    it = setTimeout(function () {
+      var parts = tag ? [tag] : [], ctrls = root.querySelectorAll('input[type="range"]'), outs = root.querySelectorAll('[data-wf-metric]');
+      for (var i = 0; i < ctrls.length && i < 3; i++) parts.push((ctrls[i].getAttribute('aria-label') || ctrls[i].getAttribute('data-wf-ctrl') || ('参数' + (i + 1))) + '=' + ctrls[i].value);
+      var ab = root.querySelector('button[aria-pressed="true"],button.active');
+      if (ab && ab.textContent) parts.push('情境=' + ab.textContent.trim().slice(0, 18));
+      for (var j = 0; j < outs.length && j < 3; j++) { var ml = outs[j].getAttribute('data-wf-metric'); if (ml && outs[j].textContent) parts.push(ml + ':' + outs[j].textContent.trim().slice(0, 18)); }
+      if (parts.length) { try { window.parent.postMessage({ type: 'wf-canvas-interaction', id: id, summary: parts.join('，').slice(0, 260) }, '*'); } catch (e) {} }
+    }, 250);
+  }
+  if (root) {
+    root.addEventListener('input', function () { emitInteraction('拖动'); });
+    root.addEventListener('change', function () { emitInteraction('调整'); });
+    root.addEventListener('click', function (e) { if (e.target && e.target.closest && e.target.closest('button')) emitInteraction('切换'); });
   }
   window.addEventListener('load', init);
   setTimeout(init, 40);
@@ -339,8 +349,13 @@ function onMessage(event: MessageEvent) {
   // 仅校验 data.id（可被猜中/伪造）不足以阻止其它窗口/脚本伪造高度消息。
   if (event.source !== frameEl.value?.contentWindow) return;
   if (event.origin !== 'null') return;
-  const data = event.data as { type?: unknown; id?: unknown; height?: unknown } | null;
-  if (!data || data.type !== 'wf-canvas-height' || data.id !== frameId) return;
+  const data = event.data as { type?: unknown; id?: unknown; height?: unknown; summary?: unknown } | null;
+  if (!data || data.id !== frameId) return;
+  if (data.type === 'wf-canvas-interaction') {
+    recordBoardInteraction(props.title, String(data.summary || ''));
+    return;
+  }
+  if (data.type !== 'wf-canvas-height') return;
   contentReported.value = true;
   clearWatchdog();
   const h = Number(data.height);
@@ -365,14 +380,19 @@ watch(
   },
 );
 
+let io: IntersectionObserver | null = null;
 onMounted(() => {
   window.addEventListener('message', onMessage);
   document.addEventListener('visibilitychange', onVisibilityChange);
+  if (typeof IntersectionObserver !== 'undefined' && rootEl.value) {
+    io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting) && !contentReported.value) remountFrame(); });
+    io.observe(rootEl.value);
+  }
   armWatchdog();
 });
-
 onBeforeUnmount(() => {
   clearWatchdog();
+  io?.disconnect(); io = null;
   window.removeEventListener('message', onMessage);
   document.removeEventListener('visibilitychange', onVisibilityChange);
 });

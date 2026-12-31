@@ -10,14 +10,12 @@
 import systemPrisma from '../../config/system-database';
 import telemetryPrisma from '../../config/telemetry-database';
 import {
-  AVAILABLE_MODELS, MODEL_ALIASES, MODEL_MAP, getModelAliasMembers,
-  getProviderCatalog, getLlmRegistryStatus, getModelDefaults, reloadLlmProvidersIfChanged,
-  resolvesToRegisteredModel
+  AVAILABLE_MODELS, MODEL_ALIASES, getModelAliasMembers,
+  getProviderCatalog, getLlmRegistryStatus, getModelDefaults, isModelAlias, reloadLlmProvidersIfChanged
 } from '../../config/models.config';
 import { selectModelForAlias } from '../../gateway/api-gateway/model-alias';
 import { resolveProviderApiKey } from '../security/provider-secrets.service';
 import { getInfraModelStatus } from '../embedding/infra-config.service';
-import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrides';
 
 export interface ModelRegistryOverview {
   generatedAt: string;
@@ -103,7 +101,7 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     .findFirst({ where: { id: 'platform' } })
     .catch(() => null);
 
-  const dbLists = parsePlatformAliasOverrides(platform);
+  // 2026-12-31：DB 别名覆盖列（chatModels/reasoningModels/lightModels）已退役，不再读取。
 
   // 密钥判定复用运行时解析（BYOK 密文 → apiKeyEnv，占位值按未配置），不再只看行是否存在；
   // 否则会出现「总览已配置、运行时因空/占位/解密失败报未配置」的口径分裂。
@@ -168,24 +166,16 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
     }
   }
 
-  // 别名：DB 覆盖优先，代码注册表兜底
+  // 别名读数仅保留代码注册表兼容视图；DB 覆盖列（chatModels/reasoningModels/lightModels）已退役。
   const aliases = Object.keys(MODEL_ALIASES).map((alias) => {
-    const dbMembers = dbLists[alias] ?? [];
-    const unknown = dbMembers.filter((id) => !MODEL_MAP.has(id));
-    if (unknown.length) {
-      warnings.push(`别名「${alias}」的 DB 覆盖含未注册模型（已忽略）：${unknown.join('、')}`);
-    }
-    const members = getModelAliasMembers(alias, dbLists);
-    const plain = selectModelForAlias(alias, { overrides: dbLists });
-    const thinking = selectModelForAlias(alias, { overrides: dbLists, requireThinking: true });
-    if (members.length === 0) {
-      warnings.push(`别名「${alias}」解析后没有可用成员，会退化为按字面量使用。`);
-    }
+    const members = getModelAliasMembers(alias);
+    const plain = selectModelForAlias(alias);
+    const thinking = selectModelForAlias(alias, { requireThinking: true });
     return {
       alias,
-      source: (dbMembers.length ? 'db-override' : 'code') as 'code' | 'db-override',
+      source: 'code' as const,
       members,
-      dbMembers: dbMembers.length ? dbMembers : null,
+      dbMembers: null,
       selected: plain?.model ?? null,
       selectedWhenRequiringThinking: thinking?.model ?? null,
       degradedWhenRequiringThinking: thinking?.degraded ?? false
@@ -196,14 +186,17 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
   // 总览只展示 platform 行上的已配置值，不做 env 兜底/伪造。
   // 2026-11-04：平台不再有「默认推理模型」——推理与否由 Skill 的思考模式 / 推理强度决定。
   // 2026-12-30（D-06）：也不再有不参与运行时的 defaultEvaluationModel 读数/告警；DB 列仅作遗留保留。
-  const chatSelection = defaultModel ? selectModelForAlias(defaultModel, { overrides: dbLists }) : null;
+  const chatSelection = defaultModel ? selectModelForAlias(defaultModel) : null;
 
-  // 平台默认必须落在已注册目录内（含别名展开）。指向目录外的模型（如历史遗留的评测专用 id）
-  // 在运行时无可用渠道、请求直接 transport 失败，且未单独配模型的 skill 会静默继承它。
-  // 这里把它变成可见的配置漂移告警——与别名告警同一面（管理端「模型注册表」页渲染）。
-  const resolvedDefaultModel = chatSelection?.model ?? defaultModel;
-  if (!resolvesToRegisteredModel(resolvedDefaultModel, dbLists)) {
-    warnings.push(`平台默认模型「${defaultModel}」不在已注册模型目录中（llm-providers.json）：运行时会因无可用渠道失败；未单独配置模型的 skill 会继承它。请改到目录内模型或用已注册别名。`);
+  // 平台默认模型（纯 BYOK 口径：任意具体模型 ID 直接透传给已配 OpenAI 兼容端点）：
+  // 1) 若 DB defaultModel 与 .env AI_MODEL 均非空且不一致，显式告警覆盖关系；
+  // 2) 若 defaultModel 仍为已废弃逻辑别名（chat/reasoning/light），告警建议改填具体模型 ID。
+  const envModel = (process.env.AI_MODEL || '').trim();
+  if (defaultModel && envModel && defaultModel !== envModel) {
+    warnings.push(`当前生效的平台默认模型来自管理端数据库配置「${defaultModel}」，已覆盖 .env 中的 AI_MODEL=「${envModel}」；若需改用 .env 配置，请在管理端同步修改或清空平台默认模型。`);
+  }
+  if (defaultModel && isModelAlias(defaultModel)) {
+    warnings.push(`平台默认模型「${defaultModel}」仍使用已废弃的逻辑别名：建议直接改填上游接口实际支持的具体模型 ID。`);
   }
 
   const models = await Promise.all(AVAILABLE_MODELS.map(async (model) => ({
@@ -234,18 +227,16 @@ export async function getModelRegistryOverview(): Promise<ModelRegistryOverview>
   // agent_model_configs 遗留提示已于 2026-12-08 删除：该表已摘出解析链（2026-10-08），
   // 现网恒 0 行，唯一"用途"是让这条告警和迁移脚本维护它自己。
 
-  // 启用的 skill_model_configs 若显式钉了目录外模型，同样会 transport 失败（#177：同一陷阱
-  // 此前已在 teaching-board-design 手工绕过一次）。未配模型（null/空）走「继承平台默认」，由上面的
-  // 平台默认告警覆盖，不在此重复告警。
+  // 纯 BYOK 口径：不对自定义具体模型 ID 报“目录外漂移”；仅在启用 skill 仍残留已废弃逻辑别名时告警。
   try {
     const skillRows = await systemPrisma.skill_model_configs.findMany({
       where: { enabled: true, NOT: [{ model: null }, { model: '' }] },
       select: { skillId: true, model: true }
     });
-    const drifted = skillRows.filter((row) => !resolvesToRegisteredModel(row.model, dbLists));
-    if (drifted.length) {
-      const detail = drifted.map((row) => `${row.skillId}→${row.model}`).join('、');
-      warnings.push(`有 ${drifted.length} 个启用 skill 绑定了已注册目录外的模型（运行时无可用渠道）：${detail}。请在「Skill 运行时」改到目录内模型或清空以继承平台默认。`);
+    const legacyAliasRows = skillRows.filter((row) => Boolean(row.model && isModelAlias(row.model)));
+    if (legacyAliasRows.length) {
+      const detail = legacyAliasRows.map((row) => `${row.skillId}→${row.model}`).join('、');
+      warnings.push(`有 ${legacyAliasRows.length} 个启用 skill 仍绑定已废弃的逻辑别名：${detail}。请在「Skill 运行时」清空以继承平台默认，或改填具体模型 ID。`);
     }
   } catch { /* 总览是诊断页:统计失败不阻塞其余信息 */ }
 

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { getModelRegistryOverview } from '../../services/agents/model-registry.service';
+import { runModelRegistryPreflight } from '../../services/agents/model-preflight.service';
 import { AppError, isAppError } from '../../core/app-error';
 
 const router = Router();
@@ -19,6 +20,22 @@ const router = Router();
 router.get('/', async (_req, res, next) => {
   try {
     const data = await getModelRegistryOverview();
+    res.json({ success: true, data });
+  } catch (error) {
+    if (isAppError(error)) {
+      next(error);
+      return;
+    }
+    next(new AppError(error instanceof Error ? error.message : String(error), { status: 500, expose: true }));
+  }
+});
+
+/**
+ * POST /api/admin/models/registry/preflight — 全量 Skill 路由预检（只读探测，0 重试）
+ */
+router.post('/preflight', async (_req, res, next) => {
+  try {
+    const data = await runModelRegistryPreflight();
     res.json({ success: true, data });
   } catch (error) {
     if (isAppError(error)) {

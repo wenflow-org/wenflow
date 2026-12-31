@@ -42,9 +42,10 @@ describe('reply 缺失：validator 照旧识别，spec 降为软失败', () => {
     expect(result.failureReason).toBe('TEACHING_TURN_REPLY_MISSING');
   });
 
-  it('硬校验不拦：不再整轮 500 吞掉学员消息', () => {
+  it('硬校验拦截：缺 reply 触发重试并显式失败（不再静默塞入机械假回复）', () => {
     const result = teachingTurnPromptSpec.validateParsedOutput!(parsedWithoutReply(), input);
-    expect(result.valid).toBe(true);
+    expect(result.valid).toBe(false);
+    expect(result.failureReason).toBe('TEACHING_TURN_REPLY_MISSING');
   });
 
   it('软校验仍拦一次：保留「带指令重试」这一轮', () => {

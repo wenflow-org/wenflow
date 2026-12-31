@@ -6,6 +6,7 @@ import { enforceMasteryPromotionLock } from '../../services/ai-teaching/teaching
 import { LOAD_BAND_INDEX, isLoadBand, resolveLoadBand } from '../../services/learning/load-band';
 import { recordDegradation } from '../degradation-telemetry';
 import { normalizeDiagram, normalizeFigureOrLog, normalizeSupplement, normalizeVisual, normalizeVisualIntent } from './figure-normalizer';
+import { validateInteractiveBoard } from '../../core/interactive-board';
 import { scrubAnswerBearingFigure } from './figure-normalizer.primitives';
 import { applyObservableEvidenceGate, detectObservableEvidence } from './observable-evidence';
 import { ALLOWED_HELP_SEEKING_TYPES, ALLOWED_STUDENT_NEEDS, type TeachingHelpSeekingType, type TeachingTurnInput, type TeachingTurnKnowledgePoint, type TeachingTurnOutput } from './types';
@@ -279,6 +280,10 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
   // 曲线/数据点本身保留（学生仍需自己读图），只去掉直接指认答案的标注。
   const normalizedFigure = normalizeFigureOrLog(parsed.figure)?.figure ?? null;
   const answerSafeFigure = scrubAnswerBearingFigure(normalizedFigure, Boolean(screenedCheckpoint));
+  const interactiveWidgetResult = !screenedCheckpoint && parsed.interactiveWidget != null
+    ? validateInteractiveBoard(parsed.interactiveWidget)
+    : null;
+  const interactiveWidget = interactiveWidgetResult?.ok ? interactiveWidgetResult.board : null;
 
   return {
     reply,
@@ -365,6 +370,7 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
     ...(normalizeDiagram(parsed.diagram) ?? {}),
     ...(answerSafeFigure ? { figure: answerSafeFigure } : {}),
     ...(normalizeVisualIntent(parsed.visualIntent) ?? {}),
+    ...(interactiveWidget ? { interactiveWidget } : {}),
   };
 }
 

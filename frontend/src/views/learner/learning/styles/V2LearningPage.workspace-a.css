@@ -1,0 +1,380 @@
+/* 方案 A 精调版：1920px 舒适画布 + 20:58:22 紧凑比例 + 输入框外侧同行独立伴学按钮
+ * + 三栏顶栏 46px 连续细线 + 左侧材料去框嵌套 + 修复操作条孤立 + 静音滚动条 */
+
+/* 修复 AI 气泡操作条错位裁切：原 2 列网格把操作条塞到 1fr 之外的第 2 列，宽气泡时整条被右缘裁成只剩 👍 */
+.v2-page.learn .msg__content--actions {
+  grid-template-columns: minmax(0, 1fr);
+}
+.v2-page.learn .msg__content--actions > * { grid-column: 1 / -1; }
+.v2-page.learn .msg__content--actions > .msg__meta { grid-column: 1; }
+.v2-page.learn .msg__content--actions > .msg-actions {
+  grid-column: 1;
+  justify-self: end;
+}
+/* 开场系统卡不显示操作条，避免与紧跟其后的快选按钮（.opening-line）重叠 */
+.v2-page.learn .tutor__scroll--intro .msg-actions { display: none; }
+.v2-page.learn .opening-line { margin-top: 2px; }
+
+/* 隐藏滚动条可视化（与目标对话页/移动端一致；滚轮、触控与键盘滚动不受影响） */
+.v2-page.learn .tutor__scroll,
+.v2-page.learn .boardrail__material-scroll,
+.v2-page.learn .boardrail__body,
+.v2-page.learn .peerdock__scroll {
+  scrollbar-width: none;
+}
+.v2-page.learn .tutor__scroll::-webkit-scrollbar,
+.v2-page.learn .boardrail__material-scroll::-webkit-scrollbar,
+.v2-page.learn .boardrail__body::-webkit-scrollbar,
+.v2-page.learn .peerdock__scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* 输入区同行布局：输入框与独立「伴学」按钮并排（伴学不在框内、不单独起一行、不在右上角） */
+.v2-page.learn .composer .composer__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  max-width: var(--learn-reading-w, 760px);
+  margin: 0 auto;
+}
+.v2-page.learn .composer .composer__row .composer__box {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+}
+.v2-page.learn .composer .composer__peer-side {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  height: 54px;
+  padding: 0 15px;
+  border-radius: var(--wf-radius-xl);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font: inherit;
+  font-size: calc(13px * var(--mk-fs-scale, 1));
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--wf-duration-fast) var(--wf-ease-out), border-color var(--wf-duration-fast) var(--wf-ease-out), background var(--wf-duration-fast) var(--wf-ease-out);
+}
+.v2-page.learn .composer .composer__peer-side:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--blue) 40%, var(--line));
+  background: color-mix(in srgb, var(--blue) 6%, var(--surface));
+}
+.v2-page.learn .composer .composer__peer-side.is-active,
+.v2-page.learn .composer .composer__peer-side.is-unread {
+  color: var(--blue-deep);
+  border-color: color-mix(in srgb, var(--blue) 48%, var(--line));
+  background: color-mix(in srgb, var(--blue) 12%, var(--surface));
+}
+.composer__peer-side-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+  flex: none;
+}
+
+/* 唯一底部 AI 声明细分隔线（确保不裁切） */
+.v2-page.learn .learn__foot {
+  flex: 0 0 auto;
+  min-height: 28px;
+  line-height: 1.5;
+  border-top: 1px solid var(--line);
+  padding: 4px 16px calc(6px + env(safe-area-inset-bottom, 0px));
+  font-size: calc(11.5px * var(--mk-fs-scale));
+}
+
+/* 宽屏舒适画布（1200–1919 留 16px 呼吸边距；2K 收敛 1920；4K 收敛 2160） */
+@media (min-width: 1200px) {
+  .v2-page.learn { --learn-reading-w: 920px; }
+
+  .v2-page.learn .learn__head,
+  .v2-page.learn .learn__head.learn__head--with-board {
+    padding: 10px 20px;
+  }
+
+  .v2-page.learn .learn__body {
+    max-width: 100%;
+    padding: 0 16px;
+    gap: 0;
+  }
+
+  .v2-page.learn .learn__body.learn__body--with-board {
+    max-width: 100%;
+    padding: 0 16px;
+    column-gap: 0;
+    grid-template-columns: clamp(320px, 24vw, 420px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .v2-page.learn .learn__body.learn__body--with-board.learn__body--with-peer {
+    grid-template-columns: clamp(300px, 20vw, 380px) minmax(0, 1fr) clamp(340px, 22vw, 420px);
+  }
+
+  .v2-page.learn .learn__body:not(.learn__body--with-board).learn__body--with-peer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 22vw, 420px);
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  /* 边线收口 + 三栏顶栏统一 46px 连续细线 + 材料区去嵌套方框 */
+  .v2-page.learn .learn__body.learn__body--with-board .boardrail {
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+    height: 100%;
+    max-height: none;
+    position: static;
+    top: auto;
+    padding: 0;
+    gap: 0;
+  }
+  .v2-page.learn .learn__body.learn__body--with-board .boardrail__head {
+    flex: 0 0 auto;
+    height: 46px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--line);
+    box-sizing: border-box;
+  }
+  .v2-page.learn .learn__body.learn__body--with-board .boardrail__material {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: 14px 16px;
+    flex: 1 1 auto;
+  }
+  .v2-page.learn .learn__body.learn__body--with-board .boardrail__material.boardrail__material--compact {
+    flex: 0 1 42%;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+  }
+  .v2-page.learn .learn__body.learn__body--with-board .boardrail__material.boardrail__material--compact:empty {
+    display: none;
+    padding: 0;
+    border: 0;
+    flex: 0 0 0;
+  }
+  .v2-page.learn .learn__body.learn__body--with-board .boardrail__body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 14px 16px;
+  }
+
+  .v2-page.learn .learn__body .tutor {
+    border: 0;
+    border-radius: 0;
+    background: var(--canvas);
+    height: 100%;
+    min-height: 0;
+  }
+  .v2-page.learn .learn__body:not(.learn__body--with-board) .tutor {
+    border-left: 1px solid var(--line);
+  }
+  .v2-page.learn .learn__body:not(.learn__body--with-peer) .tutor {
+    border-right: 1px solid var(--line);
+  }
+
+  .v2-page.learn .learn__body .composer {
+    border-top: 0;
+    background: var(--canvas);
+    padding: 8px 28px 12px;
+  }
+
+  /* 统一阅读列与 --tutor-pad-x（确保 .lessonbar 负外边距满宽贴边无 8px 缝） */
+  .v2-page.learn .tutor__scroll {
+    --tutor-pad-x: 28px;
+    padding: 20px var(--tutor-pad-x);
+  }
+  .v2-page.learn .tutor__scroll:has(> .lessonbar) {
+    padding-top: 0;
+  }
+  .v2-page.learn .tutor__scroll > .lessonbar {
+    max-width: none;
+    height: 46px;
+    min-height: 46px;
+    padding: 0 var(--tutor-pad-x);
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    box-sizing: border-box;
+  }
+  .v2-page.learn .tutor__scroll > *:not(.lessonbar),
+  .v2-page.learn .tutor__scroll--intro .msg--ai,
+  .v2-page.learn .tutor__scroll--intro .replies,
+  .v2-page.learn .tutor__scroll--intro .opening-line,
+  .v2-page.learn .tutor__scroll .msg--ai,
+  .v2-page.learn .tutor__scroll .msg--me,
+  .v2-page.learn .tutor > .replies,
+  .v2-page.learn .tutor > .gate,
+  .v2-page.learn .tutor > .ready,
+  .v2-page.learn .tutor > .checkpoint,
+  .v2-page.learn .composer .composer__row,
+  .v2-page.learn .composer .composer__board-pill,
+  .v2-page.learn .composer .composer__pending {
+    width: 100%;
+    max-width: var(--learn-reading-w);
+    margin-left: auto;
+    margin-right: auto;
+  }
+  .v2-page.learn .tutor__scroll .msg--ai .msg__content { width: 100%; }
+  .v2-page.learn .tutor__scroll .msg--ai .msg__bubble { max-width: 100%; }
+
+  /* 右侧停靠伴学抽屉（静态网格列，0% 遮挡主课堂；顶栏同 46px） */
+  .v2-page.learn .learn__body .peerdock {
+    position: static;
+    inset: auto;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    max-height: none;
+    border: 0;
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    border-radius: 0;
+    box-shadow: none;
+    z-index: auto;
+  }
+  .v2-page.learn .learn__body .peerdock .peerdock__head {
+    height: 46px;
+    padding: 0 14px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+    box-sizing: border-box;
+  }
+  .v2-page.learn .peer-backdrop { display: none; }
+}
+
+@media (min-width: 1920px) {
+  .v2-page.learn { --learn-reading-w: 1040px; }
+  .v2-page.learn .learn__head,
+  .v2-page.learn .learn__head.learn__head--with-board {
+    padding: 10px max(20px, calc((100% - 1920px) / 2 + 16px));
+  }
+  .v2-page.learn .learn__body,
+  .v2-page.learn .learn__body.learn__body--with-board {
+    max-width: 1920px;
+    margin: 0 auto;
+    padding: 0;
+  }
+  .v2-page.learn .learn__body.learn__body--with-board {
+    grid-template-columns: 420px minmax(0, 1fr);
+  }
+  .v2-page.learn .learn__body.learn__body--with-board.learn__body--with-peer {
+    grid-template-columns: 380px minmax(0, 1fr) 420px;
+  }
+}
+
+@media (min-width: 3400px) {
+  .v2-page.learn { --learn-reading-w: 1120px; }
+  .v2-page.learn .learn__head,
+  .v2-page.learn .learn__head.learn__head--with-board {
+    padding: 10px max(20px, calc((100% - 2160px) / 2 + 16px));
+  }
+  .v2-page.learn .learn__body,
+  .v2-page.learn .learn__body.learn__body--with-board {
+    max-width: 2160px;
+  }
+  .v2-page.learn .learn__body.learn__body--with-board {
+    grid-template-columns: 460px minmax(0, 1fr);
+  }
+  .v2-page.learn .learn__body.learn__body--with-board.learn__body--with-peer {
+    grid-template-columns: 420px minmax(0, 1fr) 460px;
+  }
+}
+
+@media (max-width: 640px) {
+  .v2-page.learn .composer .composer__peer-side {
+    height: 48px;
+    padding: 0 11px;
+    font-size: calc(12px * var(--mk-fs-scale, 1));
+  }
+}
+
+/* 区分「原文引用 blockquote」与「末尾提问 p.wf-turn-ask」：避免两者撞造型 */
+.v2-page.learn .msg__bubble--html blockquote {
+  margin: 12px 0;
+  padding: 2px 0 2px 14px;
+  border: 0;
+  border-left: 2px solid color-mix(in srgb, var(--ink) 24%, transparent);
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+}
+[data-theme='dark'] .v2-page.learn .msg__bubble--html blockquote {
+  border-left-color: rgba(148, 163, 184, 0.34);
+  background: transparent;
+  color: var(--muted);
+}
+.v2-page.learn .msg__bubble--html p.wf-turn-ask {
+  margin-top: 16px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 28%, var(--line));
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--blue) 7%, transparent);
+  color: var(--ink);
+  font-weight: 500;
+}
+[data-theme='dark'] .v2-page.learn .msg__bubble--html p.wf-turn-ask {
+  border-color: rgba(96, 165, 250, 0.30);
+  background: rgba(59, 130, 246, 0.11);
+  color: #f1f5f9;
+}
+
+/* 左栏「本课材料」结构化阅读排版（告别裸 <pre> 数据库字段观感） */
+.v2-page.learn .boardrail__material-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: calc(13.5px * var(--mk-fs-scale));
+  line-height: 1.72;
+  color: var(--ink);
+}
+.v2-page.learn .boardrail__mat-heading {
+  margin: 6px 0 0;
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--blue-deep);
+}
+.v2-page.learn .boardrail__mat-heading:first-child { margin-top: 0; }
+.v2-page.learn .boardrail__mat-para {
+  margin: 0;
+  color: var(--ink);
+  word-break: break-word;
+}
+.v2-page.learn .boardrail__mat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: var(--wf-radius-md);
+  background: color-mix(in srgb, var(--ink) 3%, transparent);
+  border-left: 2px solid color-mix(in srgb, var(--line) 80%, var(--muted));
+}
+.v2-page.learn .boardrail__mat-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  font-size: calc(11px * var(--mk-fs-scale));
+  font-weight: 700;
+  line-height: 1.3;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  color: var(--blue-deep);
+}
+.v2-page.learn .boardrail__mat-text {
+  color: var(--ink);
+  word-break: break-word;
+}

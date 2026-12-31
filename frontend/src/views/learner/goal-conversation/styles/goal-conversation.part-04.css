@@ -183,7 +183,7 @@
    坞里原先没有去路径的入口（旧 AI 气泡却还让点「查看并确认」）。终态且路径已创建时
    在输入区上方给一条常驻入口；版式沿用 .proposal-invite（同宽、同对齐、同 36px 按钮档）。 */
 .goal .path-ready {
-  flex: 0 0 auto; width: 100%; max-width: 760px; margin: 0 auto;
+  flex: 0 0 auto; width: calc(100% - 32px); max-width: 760px; margin: 0 auto;
   padding: 6px 10px 6px 12px; display: flex; align-items: center; gap: 10px;
   border: 1px solid color-mix(in srgb, var(--blue) 34%, transparent);
   border-radius: var(--wf-radius-lg);
@@ -192,6 +192,9 @@
 @media (min-width: 1800px) { .goal .path-ready { max-width: 900px; } }
 @media (min-width: 2200px) { .goal .path-ready { max-width: 960px; } }
 @media (min-width: 2800px) { .goal .path-ready { max-width: 1040px; } }
+@media (min-width: 1800px) { .goal .composer__box, .goal .composer__hint { max-width: 900px; } }
+@media (min-width: 2200px) { .goal .composer__box, .goal .composer__hint { max-width: 960px; } }
+@media (min-width: 2800px) { .goal .composer__box, .goal .composer__hint { max-width: 1040px; } }
 .goal .path-ready__doc {
   flex: none; display: grid; place-items: center; width: 32px; height: 32px;
   border-radius: var(--wf-radius-md);

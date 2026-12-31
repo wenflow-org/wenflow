@@ -163,8 +163,8 @@
                 <div class="pcard__bar"><i :style="{ width: card.percent + '%' }"></i></div>
                 <div class="pcard__nums">
                   <span>整体 {{ card.percent }}%</span>
-                  <!-- stages=0（后端未给阶段数）时不渲染「第 1 / 0」这种破数 -->
                   <span v-if="card.stages">第 {{ Math.max(1, Math.min(card.stageDone + 1, card.stages)) }} / {{ card.stages }} 阶段</span>
+                  <router-link v-if="card.kind === 'ready'" :to="`/learning-path/${card.id}`" class="pcard__resume" @click.stop>继续 →</router-link>
                 </div>
               </div>
             </template>
