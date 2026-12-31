@@ -42,6 +42,17 @@ vi.mock('@/api/adminApi', () => ({
             coreHash: 'core-hash-abcdef',
             publishedHash: 'pub-hash',
             status: 'synced'
+          },
+          {
+            skillId: 'draft-skill',
+            fields: 1,
+            channels: ['dialogue'],
+            stateAdvance: false,
+            deltaOutput: false,
+            outputMedia: 'json',
+            coreHash: 'new-core-hash',
+            publishedHash: 'old-pub-hash',
+            status: 'pending-compile'
           }
         ]
       }
@@ -90,6 +101,14 @@ describe('Skill 工作台冒烟（轻运营定位）', () => {
     expect(wrapper.text()).toContain('existing-skill');
     expect(wrapper.text()).toContain('2 字段 · 1 通道');
     expect(wrapper.text()).toContain('已同步');
+    // H-01：pending-compile 只表示「有改动未发布」；编辑与发布已不在管理台，入口只能写「查看」。
+    expect(wrapper.text()).toContain('有改动未发布 1');
+    expect(wrapper.text()).toContain('有改动未发布');
+    expect(wrapper.text()).not.toContain('待编译发布');
+    const action = wrapper.findAll('button').find((b) => b.text().includes('查看指令与字段'))!;
+    expect(action).toBeTruthy();
+    expect(action.attributes('aria-label')).toBe('查看指令与字段：existing-skill');
+    expect(wrapper.text()).not.toContain('指令与字段 / 发布');
     wrapper.unmount();
   });
 

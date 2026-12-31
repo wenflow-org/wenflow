@@ -10,9 +10,17 @@ const mocks = vi.hoisted(() => ({
   listMcpTools: vi.fn(),
 }))
 
+const confirmMocks = vi.hoisted(() => ({
+  askConfirm: vi.fn(),
+  doneConfirm: vi.fn(),
+  failConfirm: vi.fn(),
+}))
+
 vi.mock('../../../api/admin/ops', () => ({
   adminMcpApi: mocks,
 }))
+
+vi.mock('../useConfirm', () => confirmMocks)
 
 import McpServersSection from '../McpServersSection.vue'
 
@@ -83,6 +91,10 @@ async function submitForm(wrapper: VueWrapper) {
 describe('McpServersSection', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    confirmMocks.askConfirm.mockReset()
+    confirmMocks.doneConfirm.mockReset()
+    confirmMocks.failConfirm.mockReset()
+    confirmMocks.askConfirm.mockResolvedValue(true)
     mocks.list.mockResolvedValue({ data: { success: true, data: { tools: [toolFixture({ hasApiKey: true })] } } })
     mocks.createTool.mockResolvedValue({ data: { success: true, data: {} } })
     mocks.updateTool.mockResolvedValue({ data: { success: true, data: {} } })
@@ -109,16 +121,58 @@ describe('McpServersSection', () => {
     expect(wrapper.text()).toContain('docs-mcp:searchDocs')
   })
 
-  it('deletes a tool after confirmation and refreshes the list', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+  it('deletes a tool after askConfirm and states every irreversible consequence in the confirm copy', async () => {
     const wrapper = await mountSection()
     await wrapper.findAll('button').find((item) => item.text() === '删除')!.trigger('click')
     await flushPromises()
 
-    expect(confirmSpy).toHaveBeenCalled()
+    expect(confirmMocks.askConfirm).toHaveBeenCalledTimes(1)
+    const opts = confirmMocks.askConfirm.mock.calls[0][0] as {
+      title: string
+      message: string
+      confirmText: string
+      danger: boolean
+      busy: boolean
+    }
+    expect(opts).toMatchObject({ title: '删除 MCP 工具「文档检索」（docs-mcp）', confirmText: '删除工具', danger: true, busy: true })
+    expect(opts.message).toContain('删除即写入 mcp.json 并生效')
+    expect(opts.message).toContain('已允许用户不能再调用')
+    expect(opts.message).toContain('引用该工具 ID 的 Skill 会失败')
+    expect(opts.message).toContain('API Key、OAuth 凭据与环境变量一并删除，无法恢复')
+    expect(opts.message).not.toContain('确认删除')
+
     expect(mocks.removeTool).toHaveBeenCalledWith('docs-mcp')
+    expect(confirmMocks.doneConfirm).toHaveBeenCalledTimes(1)
+    expect(confirmMocks.failConfirm).not.toHaveBeenCalled()
     expect(mocks.list).toHaveBeenCalledTimes(2)
-    confirmSpy.mockRestore()
+  })
+
+  it('does not call the delete API when the confirmation is cancelled', async () => {
+    confirmMocks.askConfirm.mockResolvedValueOnce(false)
+    const wrapper = await mountSection()
+    await wrapper.findAll('button').find((item) => item.text() === '删除')!.trigger('click')
+    await flushPromises()
+
+    expect(confirmMocks.askConfirm).toHaveBeenCalledTimes(1)
+    expect(mocks.removeTool).not.toHaveBeenCalled()
+    expect(mocks.list).toHaveBeenCalledTimes(1)
+    expect(confirmMocks.doneConfirm).not.toHaveBeenCalled()
+    expect(confirmMocks.failConfirm).not.toHaveBeenCalled()
+  })
+
+  it('keeps the delete failure message and closes the busy confirm when the API fails', async () => {
+    mocks.removeTool.mockRejectedValueOnce(new Error('工具正被引用，无法删除'))
+    const wrapper = await mountSection()
+    await wrapper.findAll('button').find((item) => item.text() === '删除')!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.removeTool).toHaveBeenCalledWith('docs-mcp')
+    expect(confirmMocks.failConfirm).toHaveBeenCalledTimes(1)
+    expect(confirmMocks.doneConfirm).not.toHaveBeenCalled()
+    const probe = wrapper.find('.mcp-sec__probe')
+    expect(probe.classes()).toContain('is-bad')
+    expect(probe.text()).toContain('工具正被引用，无法删除')
+    expect(mocks.list).toHaveBeenCalledTimes(1)
   })
 
   it('shows preview and latency when the connectivity test succeeds', async () => {

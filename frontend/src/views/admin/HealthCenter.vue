@@ -99,25 +99,16 @@
             {{ onlyAbnormal ? '显示全部检查项' : '只看异常' }}
           </button>
         </div>
-        <!-- 最近修复：修复后的证据就地留在本卡一行，不再整卡插到页顶 -->
         <div v-if="recentFixes.length" id="hc-fixlog" class="hc-fixlog">
-          <span class="hc-fixlog__label">最近修复</span>
+          <span class="hc-fixlog__label">最近修复记录</span>
           <div v-for="f in recentFixes" :key="f.key" class="hc-fixlog__row">
             <span class="hc-fixlog__time">{{ f.time }}</span>
             <span class="hc-fixlog__item">{{ f.label }}</span>
-            <span v-if="f.backupDir" class="hc-fixlog__path">{{ f.backupDir }}</span>
-            <span
-              v-else
-              class="hc-fixlog__path hc-fixlog__path--none"
-              title="该修复只写数据库、不产生文件产物，审计记录已保留"
-            >无需文件备份</span>
+            <span class="hc-fixlog__result" :class="f.fixed ? 'hc-fixlog__result--ok' : 'hc-fixlog__result--warn'">{{ f.fixed ? '复检通过' : '仍需人工处理' }}</span>
+            <span v-if="f.backupDir" class="hc-fixlog__path" title="修复前相关文件的备份目录">{{ f.backupDir }}</span><span v-else class="hc-fixlog__path hc-fixlog__path--none" :title="f.backupNote">{{ f.backupNote }}</span>
             <button v-if="f.backupDir" type="button" class="mk-link" @click="copyBackupDir(f.backupDir)">复制</button>
-            <button
-              v-if="f.auditId"
-              type="button"
-              class="mk-link"
-              @click="goAuditFix(f.auditId)"
-            >审计 #{{ f.auditId }}</button>
+            <button v-if="f.auditId" type="button" class="mk-link" @click="goAuditFix(f.auditId)">审计 #{{ f.auditId }}</button>
+            <span v-if="f.detail" class="hc-fixlog__detail">{{ f.detail }}</span>
           </div>
         </div>
         <div class="hc-checks">
@@ -847,15 +838,20 @@ function jump(id: HealthCenterItemId) {
   }
 }
 
-/* ---------- 最近修复（会话内证据）----------
-   修复成功结果（时间/检查项/备份目录/审计 id）落在检查明细卡内一行；刷新即清，
-   权威记录在审计日志与后端备份目录。 */
-interface SessionFixRecord {
-  key: number
-  label: string
-  time: string
-  backupDir: string | null
-  auditId?: string
+/* ---------- 最近修复记录（会话内证据）----------
+   只记录本次会话真实执行过的修复；备份方式/复检结论按后端分支与 fixed 展示。刷新即清。 */
+interface SessionFixRecord { key: number; label: string; time: string; backupDir: string | null; backupNote: string; auditId?: string; fixed: boolean; detail: string }
+function fixConfirmMessage(id: HealthCenterItemId): string {
+  if (id === 'w4-corehash') return '先备份 core 配置文件，再从 core.yaml 同步数据库；core.yaml 不改动，结果写入审计日志。'
+  if (id === 'snapshots') return '先备份 agent-snapshots.md 再重新生成；修复即线上生效，未提交前下次部署可能回退。'
+  if (id === 'field-routing' || id === 'field-routing-contract') return `仅重新对账数据库（${id === 'field-routing' ? '以编排文件为准' : '按契约基准'}），不产生文件备份、不改 git 跟踪文件；结果写入审计日志。`
+  return '未登记备份方式，以实际结果为准；结果写入审计日志。'
+}
+function fixRecheckText(after: HealthCenterItem | null | undefined): string {
+  if (!after || after.status === 'unavailable') return after ? '复检读取失败，暂时无法确认是否已修复' : '后端未返回复检结果，请以页面最新报告为准'
+  const cause = String(after.cause || '').trim(); const count = Number(after.count) > 0 ? Number(after.count) : 0
+  if (cause) return cause
+  return count ? `复检仍发现 ${count} 项` : '复检仍异常，请展开检查项查看明细'
 }
 const recentFixes = ref<SessionFixRecord[]>([])
 
@@ -870,28 +866,29 @@ async function copyBackupDir(dir: string) {
 
 async function fix(id: HealthCenterItemId) {
   const item = displayReport.value?.health.items.find((i) => i.id === id)
-  // 确认框只留后果：修复即刻在线上生效，产物固化进代码库由工程同学提交收尾。
-  const ok = await askConfirm({
-    title: '一键修复',
-    message: `将执行「${item?.label || id}」的自动修复。\n修复前自动备份，结果写入审计日志。\n产物若是代码库跟踪文件：修复即刻在线上生效，未提交前下次部署可能回退。`,
-    confirmText: '执行修复',
-    danger: true,
-  })
+  const ok = await askConfirm({ title: `修复「${item?.label || id}」`, message: fixConfirmMessage(id), confirmText: '执行修复', danger: true })
   if (!ok) return
   fixingId.value = id
   try {
     const res = await adminHealthCenterApi.fix(id)
     const data = res.data?.data
     if (!data) throw new Error('修复响应为空')
+    const fixed = data.fixed === true
+    const backupDir = data.backupDir ?? null
     recentFixes.value.unshift({
-      key: Date.now(),
-      label: item?.label || id,
-      time: hhmm(new Date().toISOString()),
-      backupDir: data.backupDir,
-      auditId: data.auditId,
+      key: Date.now(), label: item?.label || id, time: hhmm(new Date().toISOString()),
+      backupDir, backupNote: backupDir ? '' : (id === 'field-routing' || id === 'field-routing-contract' ? '仅对账数据库，无文件备份' : '未返回备份目录'),
+      auditId: data.auditId, fixed,
+      detail: fixed ? '' : `已执行：${data.gitCommitHint || '后端已执行修复'}；复检仍异常：${fixRecheckText(data.after)}`,
     })
     if (recentFixes.value.length > 5) recentFixes.value.length = 5
-    toast.success(data.gitCommitHint)
+    if (fixed) {
+      toast.success(data.gitCommitHint || '修复完成，复检通过')
+    } else {
+      // 已执行但复检仍异常：不得报成功；审计与备份信息随告警与记录保留
+      const details = [data.auditId ? `审计 #${data.auditId}` : '', backupDir ? '备份已留存' : '本次无文件备份'].filter(Boolean).join('，')
+      toast.warning(`修复已执行，复检仍异常：${fixRecheckText(data.after)}${details ? `（${details}）` : ''}`)
+    }
     // 修复后强制复检并刷新（后端已写审计，缓存已失效）
     await refresh(true)
   } catch (e: any) {
@@ -1044,7 +1041,7 @@ defineExpose({ refresh })
 /* 动作列与标题行首行对齐（同 .hc-check__metrics 的 padding-top，理由见 .hc-check） */
 .hc-check__actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--wf-space-1) var(--wf-space-2); min-width: 0; padding-top: 10px; }
 
-/* 最近修复：卡头下方一行，修复后只增一行 */
+/* 最近修复记录：卡头下方一行；失败记录会再折一行展示已执行事实与复检原因 */
 .hc-fixlog {
   display: flex;
   flex-wrap: wrap;
@@ -1055,11 +1052,14 @@ defineExpose({ refresh })
   font-size: var(--mk-fs-micro);
 }
 .hc-fixlog__label { font-weight: 700; color: var(--mk-ink); }
-.hc-fixlog__row { display: flex; align-items: baseline; gap: var(--wf-space-2); min-width: 0; }
+.hc-fixlog__row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--wf-space-1) var(--wf-space-2); min-width: 0; }
 .hc-fixlog__time { flex: none; color: var(--mk-faint); font-family: var(--mk-mono); font-variant-numeric: tabular-nums; }
 .hc-fixlog__item { flex: none; color: var(--mk-ink); }
+.hc-fixlog__result--ok { flex: none; font-weight: 700; color: var(--mk-green); }
+.hc-fixlog__result--warn { flex: none; font-weight: 700; color: var(--mk-amber); }
 .hc-fixlog__path { min-width: 0; overflow-wrap: anywhere; color: var(--mk-muted); font-family: var(--mk-mono); }
 .hc-fixlog__path--none { color: var(--mk-faint); font-family: inherit; }
+.hc-fixlog__detail { flex-basis: 100%; min-width: 0; overflow-wrap: anywhere; color: var(--mk-amber); line-height: 1.5; }
 .hc-check__detail { grid-column: 1 / -1; padding: 0 0 10px 18px; display: grid; gap: var(--wf-space-1); }
 /* 检查明细是中文说明 + 数值混排，走正文无衬线（等宽只给 id/代码类机器串） */
 .hc-check__detail p { margin: 0; font-size: var(--mk-fs-micro); line-height: 1.5; color: var(--mk-muted); overflow-wrap: anywhere; }

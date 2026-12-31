@@ -10,23 +10,27 @@ import { nextTick } from 'vue'
 import ModelProvidersPanel from '../ModelProvidersPanel.vue'
 
 const {
-  getMock, addModelMock, addModelsMock, updateModelMock, testMock, getModelRegistryMock, getCoverageMock, getSkillsMock,
-  toastSuccessMock
+  getMock, addModelMock, addModelsMock, updateModelMock, testMock, removeModelMock, getModelRegistryMock, getCoverageMock, getSkillsMock,
+  toastSuccessMock, askConfirmMock
 } = vi.hoisted(() => ({
   getMock: vi.fn(),
   addModelMock: vi.fn(),
   addModelsMock: vi.fn(),
   updateModelMock: vi.fn(),
   testMock: vi.fn(),
+  removeModelMock: vi.fn(),
   getModelRegistryMock: vi.fn(),
   getCoverageMock: vi.fn(),
   getSkillsMock: vi.fn(),
-  toastSuccessMock: vi.fn()
+  toastSuccessMock: vi.fn(),
+  askConfirmMock: vi.fn(async (_opts: { title?: string; message?: string; confirmText?: string }) => true)
 }))
 
 vi.mock('@/utils/toast', () => ({
   toast: { success: toastSuccessMock, error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 }))
+
+vi.mock('../useConfirm', () => ({ askConfirm: askConfirmMock }))
 
 vi.mock('@/api/adminApi', () => ({
   adminModelProvidersApi: {
@@ -34,7 +38,8 @@ vi.mock('@/api/adminApi', () => ({
     addModel: addModelMock,
     addModels: addModelsMock,
     updateModel: updateModelMock,
-    test: testMock
+    test: testMock,
+    removeModel: removeModelMock
   },
   adminApiConfigApi: { getModelRegistry: getModelRegistryMock },
   adminSkillsApi: { getSkillModelCoverage: getCoverageMock, getSkills: getSkillsMock }
@@ -139,6 +144,9 @@ describe('ModelProvidersPanel', () => {
     addModelsMock.mockReset()
     updateModelMock.mockReset()
     testMock.mockReset()
+    removeModelMock.mockReset()
+    askConfirmMock.mockReset()
+    askConfirmMock.mockResolvedValue(true)
     toastSuccessMock.mockReset()
     getModelRegistryMock.mockReset()
     getModelRegistryMock.mockResolvedValue({ data: { data: { models: [], warnings: [] } } })
@@ -589,6 +597,28 @@ describe('ModelProvidersPanel', () => {
       const del2 = dbDefaultRow.find('.mk-menu__item--danger')
       expect(del2.attributes('disabled')).toBeDefined()
       expect(del2.attributes('title')).toContain('平台当前默认模型')
+    })
+
+    it('删除非默认模型：确认说明别名只告警、指定它的 Skill 会失败；确认后才调用删除', async () => {
+      removeModelMock.mockResolvedValue({ data: { data: { ...view, warnings: [] }, warnings: [] } })
+      const w = await mountPanel({ defaultModel: 'deepseek-v4-flash' })
+      const row = modelRows(w).find((r) => r.text().includes('agnes-3.0-flash'))!
+      await row.find('.mk-menu__btn').trigger('click')
+      await nextTick()
+      const del = row.find('.mk-menu__item--danger')
+      expect(del.attributes('disabled')).toBeUndefined()
+      await del.trigger('click')
+      await flushPromises()
+
+      expect(askConfirmMock).toHaveBeenCalledTimes(1)
+      const opts = askConfirmMock.mock.calls[0][0] as { title: string; message: string; confirmText: string }
+      expect(opts.title).toBe('删除模型「agnes-3.0-flash」')
+      expect(opts.confirmText).toBe('删除模型')
+      expect(opts.message).toContain('不会阻止删除')
+      expect(opts.message).toContain('只会告警')
+      expect(opts.message).toContain('单独指定它的 Skill 会调用失败')
+      expect(removeModelMock).toHaveBeenCalledWith('platform', 'agnes-3.0-flash')
+      expect(w.emitted('removeModel')).toEqual([['agnes-3.0-flash']])
     })
 
     it('非默认行点「设为默认」只发意图（不带档位参数）', async () => {

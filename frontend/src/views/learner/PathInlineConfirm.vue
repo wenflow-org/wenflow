@@ -18,7 +18,10 @@
         @keydown="onKeydown"
       >
         <h2 class="pcard__confirm-heading">{{ headingText }}</h2>
-        <p class="pcard__confirm-msg"><template v-if="kind === 'delete'">确认删除这条路径<span class="pcard__confirm-name">「<strong class="pcard__confirm-title" :title="title">{{ title }}</strong>」</span>？<template v-if="scaleText">含 {{ scaleText }}。</template>删除后不可自行恢复。</template><template v-else>归档路径<span class="pcard__confirm-name">「<strong class="pcard__confirm-title" :title="title">{{ title }}</strong>」</span>？{{ message }}</template></p>
+        <p class="pcard__confirm-msg">
+          <template v-if="kind === 'delete'">删除<span class="pcard__confirm-name">「<strong class="pcard__confirm-title" :title="title">{{ title }}</strong>」</span>？<template v-if="scaleText">含 {{ scaleText }}。</template>这条路径及学习进度、掌握记录、知识图谱关联将永久删除，无法恢复；历史课堂记录保留在学习历史。</template>
+          <template v-else>归档路径<span class="pcard__confirm-name">「<strong class="pcard__confirm-title" :title="title">{{ title }}</strong>」</span>？{{ message }}</template>
+        </p>
         <div class="pcard__confirm-actions">
           <button ref="cancelEl" type="button" class="pcard__confirm-no" :disabled="busy" @click="onCancel">取消</button>
           <button
@@ -63,7 +66,7 @@ const cancelEl = ref<HTMLButtonElement | null>(null);
 const scaleText = computed(() => buildDeletePathScaleText({ lessons: props.lessons, stages: props.stages }));
 const headingText = computed(() => (props.kind === 'delete' ? '删除学习路径' : '归档学习路径'));
 const ariaLabel = computed(() => `${props.kind === 'delete' ? '确认删除路径' : '确认归档路径'}：${props.title}`);
-const confirmText = computed(() => (props.kind === 'delete' ? '删除' : '归档'));
+const confirmText = computed(() => (props.kind === 'delete' ? '永久删除' : '归档'));
 const busyText = computed(() => (props.kind === 'delete' ? '删除中…' : '归档中…'));
 
 function focusCancel() {

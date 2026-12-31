@@ -7,12 +7,13 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import { nextTick } from 'vue';
-import { load as loadYaml } from 'js-yaml';
+import { dump as dumpYaml, load as loadYaml } from 'js-yaml';
 import ApiConfig from '../ApiConfig.vue';
 import ModelProvidersPanel from '../ModelProvidersPanel.vue';
 import { dataSource } from '../store';
 import { liveApiConfig } from '../live';
 import { confirmState, settleConfirm } from '../useConfirm';
+import { toast } from '@/utils/toast';
 
 type YamlModel = {
   id: string
@@ -30,6 +31,15 @@ type YamlDoc = {
   embedding: { batchSize?: number } & Record<string, unknown>
   rerank: Record<string, unknown>
   connection?: unknown
+};
+/** YAML 预览编辑用例里可写的文档形状：连接 / 模型 / 基础设施都按普通对象改值 */
+type EditableYamlDoc = {
+  models: Array<Record<string, unknown>>
+  defaultModel?: string
+  connection: Record<string, unknown>
+  embedding: Record<string, unknown>
+  rerank: Record<string, unknown>
+  decision: Record<string, unknown>
 };
 
 const { getConfigMock, getReliabilityMock, updateReliabilityMock, getModelRegistryMock, getModelProvidersMock, getInfraModelsMock, testConnectionMock, updateConfigMock, resetConfigMock, createProviderMock, updateProviderMock, addModelsMock, updateModelMock, removeModelMock, updateInfraModelsMock } = vi.hoisted(() => ({
@@ -892,12 +902,24 @@ describe('ApiConfig P1 修复批', () => {
     await openConnSettings(wrapper)
     const btn = wrapper.findAll('.ac-conn-dlg .mk-modal__foot button').find((b) => b.text() === '重置此通道');
     expect(btn, '连接卡里应有重置入口').toBeTruthy();
+    // 入口悬停写清动作范围；细节在确认框展开
+    expect(btn!.attributes('title')).toContain('清空接入配置与网络访问策略');
+    expect(btn!.attributes('title')).toContain('已挂载的对话模型保留');
 
     // 取消 → 不触发
     await btn!.trigger('click');
     await nextTick();
     expect(confirmState.open).toBe(true);
+    // H-02：精简后仍保留关键删除范围与后果
     expect(confirmState.title).toContain('重置');
+    expect(confirmState.confirmText).toBe('重置接入配置');
+    expect(confirmState.message).toContain('模型清单');
+    expect(confirmState.message).toContain('平台默认模型与别名');
+    expect(confirmState.message).toContain('已挂载的对话模型保留');
+    expect(confirmState.message).toContain('向量 / 重排模型会失去连接');
+    expect(confirmState.message).toContain('环境变量默认值（未设时需重设默认模型）');
+    expect(confirmState.message).toContain('网络访问策略（重启后按环境默认生效）');
+    expect(confirmState.message).toContain('不可撤销');
     settleConfirm(false);
     await flushPromises();
     expect(resetConfigMock).not.toHaveBeenCalled();
@@ -1163,8 +1185,27 @@ describe('YAML 快速配置（可编辑 + 校验 + 应用）', () => {
 
   beforeEach(() => {
     seedLive()
+    // 每条用例重置写入类 mock，避免上一条的调用次数 / 拒绝实现串到下一条
+    updateConfigMock.mockReset()
+    updateConfigMock.mockResolvedValue({ data: { data: {} } })
+    updateReliabilityMock.mockReset()
+    updateReliabilityMock.mockResolvedValue({ data: { data: {} } })
+    addModelsMock.mockReset()
+    addModelsMock.mockResolvedValue({ data: { data: {} } })
+    updateModelMock.mockReset()
+    updateModelMock.mockResolvedValue({ data: { data: {} } })
+    removeModelMock.mockReset()
+    removeModelMock.mockResolvedValue({ data: { data: {} } })
+    updateInfraModelsMock.mockReset()
+    updateInfraModelsMock.mockResolvedValue({ data: { data: infraView() } })
+    getModelProvidersMock.mockReset()
     getModelProvidersMock.mockResolvedValue({ data: { data: providersView() } })
+    getInfraModelsMock.mockReset()
     getInfraModelsMock.mockResolvedValue({ data: { data: infraView() } })
+    getReliabilityMock.mockReset()
+    getReliabilityMock.mockResolvedValue({
+      data: { data: { settings: { maxUpstreamAttempts: 3, maxTransportRetries: 1, maxLogicalRetries: 1, defaultRequestTimeoutMs: 600000, retryBaseDelayMs: 2000, maxRetryAfterMs: 30000, jitterEnabled: true } } }
+    })
   })
 
   it('回显完整可编辑 YAML（含 connection / models / embedding / rerank）且严格不含密钥', async () => {
@@ -1215,10 +1256,155 @@ describe('YAML 快速配置（可编辑 + 校验 + 应用）', () => {
     const applyBtn = w.findAll('button').find((b) => b.text() === '应用配置')!
     expect(applyBtn.attributes('disabled')).toBeUndefined()
     await applyBtn.trigger('click')
+    await nextTick()
+    // H-05：应用前先走统一确认框；确认后才写入
+    expect(confirmState.open).toBe(true)
+    expect(confirmState.title).toBe('应用 YAML 配置')
+    expect(confirmState.message).toContain('基础设施：向量模型配置')
+    expect(confirmState.message).toContain('逐项生效，失败不回滚')
+    expect(confirmState.message).toContain('语法校验不代表上游可调用')
+    settleConfirm(true)
     await settle()
     expect(updateInfraModelsMock).toHaveBeenCalledWith(expect.objectContaining({
       embedding: expect.objectContaining({ batchSize: 64 }),
     }))
+    w.unmount()
+  })
+
+  it('确认框列出模型增/改/删与连接、默认模型、调用策略、基础设施；取消不写入，确认后逐项写入', async () => {
+    const w = await openYaml()
+    const area = w.find<HTMLTextAreaElement>('.ac-text-area')
+    const doc = loadYaml(area.element.value) as EditableYamlDoc
+    doc.models = [
+      { ...doc.models[0], label: 'DeepSeek V4 Flash 改' },
+      { id: 'new-model', tier: 'chat', supportsThinking: false, vision: false },
+    ]
+    doc.defaultModel = 'new-model'
+    doc.connection.baseUrl = 'https://api.changed.example/v1'
+    doc.connection.apiKey = 'sk-new-key'
+    doc.connection.maxUpstreamAttempts = 5
+    doc.embedding.batchSize = 64
+    await area.setValue(dumpYaml(doc, { lineWidth: 88, noRefs: true }))
+    await nextTick()
+    expect(w.find('.ac-yaml-status--dirty').exists()).toBe(true)
+
+    const applyBtn = w.findAll('button').find((b) => b.text() === '应用配置')!
+    expect(applyBtn.attributes('disabled')).toBeUndefined()
+    await applyBtn.trigger('click')
+    await nextTick()
+    expect(confirmState.open).toBe(true)
+    expect(confirmState.title).toBe('应用 YAML 配置')
+    expect(confirmState.confirmText).toBe('应用配置')
+    const message = confirmState.message
+    expect(message).toContain('模型：新增 1（new-model）；修改 1（deepseek-v4-flash）；删除 1（agnes-3.0-flash）')
+    expect(message).toContain('服务地址：https://api.example.com/v1 → https://api.changed.example/v1')
+    expect(message).toContain('更新 API Key')
+    expect(message).toContain('默认模型：deepseek-v4-flash → new-model')
+    expect(message).toContain('调用策略：最大尝试 3 → 5')
+    expect(message).toContain('基础设施：向量模型配置')
+    expect(message).toContain('删除的模型需重新添加')
+    expect(message).toContain('语法校验不代表上游可调用')
+
+    // 取消：一个写接口都不调，草稿仍是已修改状态
+    settleConfirm(false)
+    await settle()
+    expect(addModelsMock).not.toHaveBeenCalled()
+    expect(updateModelMock).not.toHaveBeenCalled()
+    expect(removeModelMock).not.toHaveBeenCalled()
+    expect(updateConfigMock).not.toHaveBeenCalled()
+    expect(updateReliabilityMock).not.toHaveBeenCalled()
+    expect(updateInfraModelsMock).not.toHaveBeenCalled()
+    expect(w.find('.ac-yaml-status--dirty').exists()).toBe(true)
+
+    // 再次点击并确认：逐项写入
+    await applyBtn.trigger('click')
+    await nextTick()
+    expect(confirmState.open).toBe(true)
+    settleConfirm(true)
+    await settle()
+    expect(addModelsMock).toHaveBeenCalledWith('platform', [expect.objectContaining({ id: 'new-model' })])
+    expect(updateModelMock).toHaveBeenCalledWith('platform', 'deepseek-v4-flash', expect.objectContaining({ label: 'DeepSeek V4 Flash 改' }))
+    expect(removeModelMock).toHaveBeenCalledWith('platform', 'agnes-3.0-flash')
+    expect(updateConfigMock).toHaveBeenCalledWith(expect.objectContaining({
+      apiUrl: 'https://api.changed.example/v1',
+      apiKey: 'sk-new-key',
+      defaultModel: 'new-model',
+    }))
+    expect(updateReliabilityMock).toHaveBeenCalledWith(expect.objectContaining({ maxUpstreamAttempts: 5 }))
+    expect(updateInfraModelsMock).toHaveBeenCalledWith(expect.objectContaining({
+      embedding: expect.objectContaining({ batchSize: 64 }),
+    }))
+    w.unmount()
+  })
+
+  it('应用中途失败：错误区与 toast 列出已生效项，并说明其余未写入、未回滚', async () => {
+    const w = await openYaml()
+    const area = w.find<HTMLTextAreaElement>('.ac-text-area')
+    const doc = loadYaml(area.element.value) as EditableYamlDoc
+    doc.connection.baseUrl = 'https://api.changed.example/v1'
+    doc.embedding.batchSize = 64
+    await area.setValue(dumpYaml(doc, { lineWidth: 88, noRefs: true }))
+    await nextTick()
+    updateInfraModelsMock.mockRejectedValueOnce(new Error('infra update boom'))
+    await w.findAll('button').find((b) => b.text() === '应用配置')!.trigger('click')
+    await nextTick()
+    expect(confirmState.open).toBe(true)
+    settleConfirm(true)
+    await settle()
+
+    const text = w.text()
+    expect(text).toContain('应用失败')
+    expect(text).toContain('infra update boom')
+    expect(text).toContain('已生效：主通道连接')
+    expect(text).toContain('其余未写入，未回滚')
+    // toast 同一句：已生效范围不只在页面错误区，也会随短暂提示出现
+    expect(toast.toasts.some((t) => t.type === 'error'
+      && t.message.includes('已生效：主通道连接')
+      && t.message.includes('其余未写入，未回滚'))).toBe(true)
+    w.unmount()
+  })
+
+  it('第一个写入就失败：明确未写入任何改动，不谎称已生效', async () => {
+    const w = await openYaml()
+    const area = w.find<HTMLTextAreaElement>('.ac-text-area')
+    const doc = loadYaml(area.element.value) as EditableYamlDoc
+    doc.connection.baseUrl = 'https://api.changed.example/v1'
+    await area.setValue(dumpYaml(doc, { lineWidth: 88, noRefs: true }))
+    await nextTick()
+    updateConfigMock.mockRejectedValueOnce(new Error('config update boom'))
+    await w.findAll('button').find((b) => b.text() === '应用配置')!.trigger('click')
+    await nextTick()
+    expect(confirmState.open).toBe(true)
+    settleConfirm(true)
+    await settle()
+
+    const text = w.text()
+    expect(text).toContain('应用失败')
+    expect(text).toContain('config update boom')
+    expect(text).toContain('未写入任何改动，配置保持原样')
+    expect(text).not.toContain('已生效：')
+    w.unmount()
+  })
+
+  it('只改注释或空白：确认框如实说明不会写入任何配置', async () => {
+    const w = await openYaml()
+    const area = w.find<HTMLTextAreaElement>('.ac-text-area')
+    await area.setValue(area.element.value + '\n# 只加一行注释\n')
+    await nextTick()
+    expect(w.find('.ac-yaml-status--dirty').exists()).toBe(true)
+    await w.findAll('button').find((b) => b.text() === '应用配置')!.trigger('click')
+    await nextTick()
+    expect(confirmState.open).toBe(true)
+    expect(confirmState.message).toContain('未检测到实际差异')
+    expect(confirmState.message).toContain('不会写入')
+    settleConfirm(true)
+    await settle()
+    expect(addModelsMock).not.toHaveBeenCalled()
+    expect(updateModelMock).not.toHaveBeenCalled()
+    expect(removeModelMock).not.toHaveBeenCalled()
+    expect(updateConfigMock).not.toHaveBeenCalled()
+    expect(updateReliabilityMock).not.toHaveBeenCalled()
+    expect(updateInfraModelsMock).not.toHaveBeenCalled()
     w.unmount()
   })
 })

@@ -276,7 +276,7 @@ import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathP
 import { focusAfterPathRemoved, focusPathActionsTrigger } from './pathInlineConfirm';
 
 /* 复读单源化：生成结果 toast 在轮询/手动刷新两条路径各一份；归档确认文案由确认条组件渲染 */
-const CONFIRM_ARCHIVE_PATH_MSG = '归档后将从列表隐藏（暂不支持自助恢复），学习记录会保留。';
+const CONFIRM_ARCHIVE_PATH_MSG = '归档后将从你的路径列表移除，无法继续学习；学习记录会保留，暂不支持自助恢复，如需恢复请联系管理员。';
 const GEN_DONE_TAIL = '已生成，可以开始了';
 
 const route = useRoute();
@@ -561,7 +561,7 @@ async function doArchive(card: PathCard) {
   focusAfterPathRemoved(index);
   try {
     await updateLearningPath(card.id, { archived: true });
-    toast.success(`已归档「${card.title}」，已从列表隐藏`);
+    toast.success(`已归档「${card.title}」，已移出列表且无法继续学习；如需恢复请联系管理员`);
     if (!(await refreshCards())) toast.warning('归档已保存，但列表刷新失败，请稍后刷新页面');
   } catch (error) {
     if (!(await refreshCards())) cards.value = before;

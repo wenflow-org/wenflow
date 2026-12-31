@@ -187,9 +187,7 @@
             <input v-model="form.title" class="mk-field__input" placeholder="例如：系统维护通知" :maxlength="NOTICE_TITLE_MAX" />
             <span v-if="errors.title" class="mk-field__err">{{ errors.title }}</span>
           </label>
-          <!-- 级别 / 受众同行双列（2026-12-05 走查）：两维各只有 3 个选项、占不到三分之一宽，
-               原先上下各占一整行，表单被拉长两行。左右并排后仍保持「一维一行内自洽」，
-               窄屏（<560px）回落单列。 -->
+          <!-- 级别 / 受众同行双列（2026-12-05 走查）：两维各只有 3 个选项、占不到三分之一宽；窄屏（<560px）回落单列。 -->
           <div class="an-pair">
             <label class="mk-field">
               <span class="mk-field__label">级别</span>
@@ -224,7 +222,8 @@
                   {{ a.label }}
                 </button>
               </div>
-              <span v-if="form.audience === 'admin'" class="mk-field__hint" title="学习者端横幅不会展示这条">仅管理员可见</span>
+              <span v-if="form.audience === 'admin'" class="mk-field__hint" title="仅记录在管理端公告列表，任何前台都不展示">仅管理端列表记录，前台不展示</span>
+              <span v-else class="mk-field__hint" title="用户端横幅按发布时间倒序展示，最多 3 条最新且未过期公告">用户端最多展示 3 条最新未过期公告；更早的仅留列表</span>
             </label>
           </div>
           <label class="mk-field" :class="{ 'mk-field--error': errors.body }">
@@ -625,11 +624,11 @@ const severities = [
   { id: 'critical' as const, label: '紧急' }
 ]
 
-/** 受众（2026-11-26）：运维巡检类公告不该出现在学习者顶部横幅 */
+/** 受众：admin 仅管理端列表记录、前台不展示；learner/all 进入用户端横幅（最多 3 条最新未过期） */
 const audiences: Array<{ id: AnnouncementAudience; label: string }> = [
   { id: 'all', label: '全部用户' },
   { id: 'learner', label: '仅学习者' },
-  { id: 'admin', label: '仅管理员' }
+  { id: 'admin', label: '仅管理端' }
 ]
 
 function openCreate() {
@@ -744,8 +743,8 @@ async function create(publishNow: boolean) {
 
 const severityText = (s: string) => ({ info: '通知', warning: '提醒', critical: '紧急' }[s] || s)
 const severityBadge = (s: string) => (s === 'critical' ? 'mk-badge--bad' : s === 'warning' ? 'mk-badge--warn' : 'mk-badge--info')
-/** 受众标签（2026-11-26）：仅管理员=运维内部公告，学习者端看不到 */
-const audienceText = (a: AnnouncementAudience) => ({ all: '全部', learner: '学习者', admin: '仅管理员' }[a] || '全部')
+/** 受众标签：仅管理端记录=仅入管理端列表、前台不展示 */
+const audienceText = (a: AnnouncementAudience) => ({ all: '全部', learner: '学习者', admin: '仅管理端' }[a] || '全部')
 const audienceBadge = (a: AnnouncementAudience) => (a === 'admin' ? 'mk-badge--warn' : a === 'learner' ? 'mk-badge--info' : 'mk-badge--muted')
 const statusText = (r: Row) => (r.status === 'published' ? (r.expiresAt && new Date(r.expiresAt).getTime() <= Date.now() ? '已过期' : '生效中') : r.status === 'draft' ? '草稿' : '已下线')
 const statusBadge = (r: Row) => (statusText(r) === '生效中' ? 'mk-badge--ok' : statusText(r) === '已过期' ? 'mk-badge--muted' : r.status === 'draft' ? 'mk-badge--info' : 'mk-badge--muted')
@@ -808,7 +807,7 @@ function expiresLabel(iso: string): string {
 .an-author { font-size: var(--mk-fs-micro); color: var(--mk-muted); }
 /* 级别 / 受众同行双列（2026-12-05 走查）：两维各 3 个选项，原先各占一整行。
    窄屏回落单列（选项仍可换行，不挤压）。
-   弹窗同时加宽到 560px：受众三颗（「全部用户 / 仅学习者 / 仅管理员」）在 480px 的两等分里
+   弹窗同时加宽到 560px：受众三颗（「全部用户 / 仅学习者 / 仅管理端」）在 480px 的两等分里
    会折成两行，反而比原单列更高——双列要成立，得先给出足够宽度。 */
 .an-modal { --mk-modal-w: 560px; }
 .an-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--wf-space-3); align-items: start; }

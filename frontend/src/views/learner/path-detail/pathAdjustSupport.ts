@@ -46,8 +46,8 @@ export interface AbandonResult {
 
 /** 调整闭环里的失败/清理提示多处复用，收成单源避免改一处漏一处 */
 export const ADJUST_FAIL_MSG = '调整失败，请稍后再试';
-export const LESSON_END_FAIL_MSG = '结束课堂失败，请稍后再试';
-export const LESSON_CLEANED_MSG = '课堂已清理，正在重新提交调整…';
+export const LESSON_END_FAIL_MSG = '放弃课堂失败，请稍后再试';
+export const LESSON_CLEANED_MSG = '已放弃未完成课堂，正在继续调整…';
 
 export function apiErrorMessage(err: unknown, fallback: string): string {
   if (typeof err !== 'object' || err === null) return fallback;

@@ -294,6 +294,9 @@ describe('Skill 详情页·设计能力平铺冒烟', () => {
     // 只剩变体段（权重列 + 无基线时的明确空态；建对照臂依赖线上基线，mock 里没有）
     expect(versionsBloc!.text()).toContain('权重');
     expect(versionsBloc!.text()).toContain('该 skill 暂无线上生效版本');
+    // H-01：发布已不在「指令与字段」页签，空态不得再指去那里发布。
+    expect(versionsBloc!.text()).toContain('发布由仓库 / 流水线完成');
+    expect(versionsBloc!.text()).not.toContain('先在「指令与字段」页签发布');
     expect(versionsBloc!.text()).not.toContain('回滚');
     expect(versionsBloc!.text()).not.toContain('对比生效版');
     wrapper.unmount();

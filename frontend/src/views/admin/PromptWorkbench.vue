@@ -5,11 +5,11 @@
       <span class="mk-status__dot"></span>
       <strong class="mk-status__title">Skill 工作台</strong>
       <span class="mk-status__sep"></span>
-      <!-- 三态合计口径：此前全量 no-prompt 时只显示「同步 0 / 待编译发布 0」，
+      <!-- 三态合计口径：此前全量 no-prompt 时只显示「同步 0 / 有改动未发布 0」，
            与「核心文件 N」对不上，用户以为数据没加载 -->
       <span class="mk-status__meta">核心文件 {{ cores.length }}</span>
       <span class="mk-status__meta pw-ok">同步 {{ syncedCount }}</span>
-      <span class="mk-status__meta pw-warn">待编译发布 {{ pendingCount }}</span>
+      <span class="mk-status__meta pw-warn">有改动未发布 {{ pendingCount }}</span>
       <span v-if="noPromptCount" class="mk-status__meta pw-na">无 Prompt {{ noPromptCount }}</span>
       <!-- 2026-10-23：顶栏已有刷新（liveRefreshSeq → loadList），状态条不再重复一颗；
            取数失败时行内 alert 与空态仍带「重试」 -->
@@ -60,7 +60,7 @@
             </td>
             <td>
               <div class="mk-actions">
-                <button type="button" class="mk-link" :aria-label="`指令与字段 / 发布：${item.skillId}`" @click.stop="openDesign(item.skillId)">指令与字段 / 发布 →</button>
+                <button type="button" class="mk-link" :aria-label="`查看指令与字段：${item.skillId}`" @click.stop="openDesign(item.skillId)">查看指令与字段 →</button>
               </div>
             </td>
           </tr>
@@ -136,7 +136,7 @@ function shortHash(hash?: string | null) {
 
 function statusLabel(status: string) {
   if (status === 'synced') return '已同步';
-  if (status === 'pending-compile') return '待编译发布';
+  if (status === 'pending-compile') return '有改动未发布';
   return '无 Prompt';
 }
 
@@ -146,7 +146,7 @@ function statusBadge(status: string) {
   return 'mk-badge--muted';
 }
 
-/** 编辑统一入口：Skill 详情页「协议」页签（2026-10-15 设计页平铺进详情页，落详情路径 + ?skdTab=protocol） */
+/** 查看统一入口：Skill 详情页「协议」页签（只读 Inspector；发布由仓库 / 流水线完成，不在本页） */
 function openDesign(skillId: string) {
   void router.push({ path: detailPathOf('skills', 'skill', skillId), query: { skdTab: 'protocol' } });
 }
@@ -170,7 +170,7 @@ async function loadList() {
 }
 
 // ============ 新建 Skill（scaffold）已迁出管理台 ============
-// 定位收敛（2026-09 拍板）：管理台只做轻运营调整（改已有 prompt/参数/发布/回滚/试跑）；
+// 定位收敛（2026-09 拍板）：管理台只读检视既有 prompt/参数/版本；修改与发布落仓库 / 流水线；
 // 从 0 新建是代码级动作（scaffold 只出片段，还需 manifest/skills/index.ts/coordinator
 // 三处手工接线），统一走 CLI：backend/scripts/scaffold-skill.ts（同一服务层 scaffoldSkill）。
 

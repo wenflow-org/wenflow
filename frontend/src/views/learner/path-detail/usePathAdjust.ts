@@ -328,7 +328,7 @@ export function usePathAdjust(deps: AdjustDeps) {
       clearedSessionIds.value = [];
       blockingSessions.value = sessions;
       pendingAdjustRetry.value = retry;
-      toast.info(`还有 ${sessions.length} 个未结束课堂，结束它们即可继续调整`);
+      toast.info(`还有 ${sessions.length} 个未完成课堂，放弃后可继续调整`);
       return true;
     }
     return false;
@@ -395,7 +395,7 @@ export function usePathAdjust(deps: AdjustDeps) {
       const res = await learningAPI.abandonOpenSessions(pathId.value, { sessionIds: sessionId ? [sessionId] : undefined }) as AbandonResult;
       recordClearedSessions(res);
       if (res?.success !== false) {
-        toast.success(res?.message || '已结束该课堂');
+        toast.success(res?.message || '已放弃该课堂');
       } else {
         toast.error(res?.error?.message || LESSON_END_FAIL_MSG);
       }
@@ -428,7 +428,7 @@ export function usePathAdjust(deps: AdjustDeps) {
       const res = await learningAPI.abandonOpenSessions(pathId.value) as AbandonResult;
       recordClearedSessions(res);
       if (res?.success !== false) {
-        toast.success(res?.message || '已结束未完成课堂');
+        toast.success(res?.message || '已放弃未完成课堂');
       }
       const leftover = res?.data?.remaining || [];
       if (leftover.length === 0) {
@@ -438,7 +438,7 @@ export function usePathAdjust(deps: AdjustDeps) {
         await pendingAdjustRetry.value();
       } else {
         blockingSessions.value = leftover;
-        toast.error(`还有 ${leftover.length} 个课堂未能结束，请稍后重试`);
+        toast.error(`还有 ${leftover.length} 个课堂未能放弃，请稍后重试`);
       }
     } catch (err) {
       toast.error(apiErrorMessage(err, LESSON_END_FAIL_MSG));

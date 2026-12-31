@@ -152,7 +152,7 @@ router.put('/network-policy', validateBody(networkPolicySchema), async (req, res
   try {
     const parsed = req.body as z.infer<typeof networkPolicySchema>;
     if (process.env.NODE_ENV === 'production' && parsed.adminAccessMode === OPEN_ACCESS_MODE) {
-      throw new BadRequestError(`生产环境禁止将 Admin 访问范围设为 ${OPEN_ACCESS_MODE}；如需远程管理请用 private + ADMIN_ALLOWED_IPS 精确放行`);
+      throw new BadRequestError('生产环境禁止「公网开放」；远程管理请改用「本机与局域网」并填写额外放行 IP');
     }
     /* 防锁死（2026-11-29）：新档位必须仍能覆盖「当前正在操作的来源」。
        否则一次保存就把自己（以及所有同类来源）关在管理端之外，只能改 env / 重启恢复。 */

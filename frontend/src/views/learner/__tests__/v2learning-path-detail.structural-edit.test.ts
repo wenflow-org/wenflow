@@ -152,6 +152,12 @@ describe('V2LearningPathDetail 任务微调', () => {
     await dangerButton.trigger('click');
     await flushPromises();
     expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: '删除任务',
+      message: '删除后，「待开始的任务」会从本阶段永久移除，无法恢复；后面的任务顺序会前移。',
+      confirmText: '永久删除',
+      danger: true,
+    }));
     expect(applyStructuralEdit).toHaveBeenCalledWith('lp_test', { op: 'delete_task', taskId: 't2' });
   });
 

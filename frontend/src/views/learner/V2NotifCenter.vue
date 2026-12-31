@@ -76,7 +76,7 @@
               </div>
               <div class="nc__foot">
                 <button v-if="notifTotal > notifItems.length" type="button" class="nc__more" @click="notifLoadMore">加载更多</button>
-                <button v-if="unread > 0" type="button" class="nc__readall" @click="notifReadAll">全部已读</button>
+                <button v-if="unread > 0" type="button" class="nc__readall" :disabled="readAllBusy" @click="notifReadAll">{{ readAllBusy ? '标记已读中…' : '全部已读' }}</button>
               </div>
             </template>
             <!-- 加载失败：显示错误行（区别于空态） -->
@@ -242,6 +242,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useNotifReadState } from './v2NotifCenter.read';
 import api from '@/utils/api';
 import { timeAgo } from '@/views/admin/live';
 import { learningAPI } from '@/api/learning';
@@ -335,19 +336,9 @@ async function refreshUnread() {
   } catch { /* 静默：角标失败不干扰 AI 任务轮询 */ }
 }
 function notifLoadMore() { notifPage.value += 1; void notifLoad(false); }
-async function notifReadAll() {
-  try {
-    await api.post('/notifications/read-all');
-    notifItems.value = notifItems.value.map((n) => ({ ...n, isRead: true }));
-    unreadCount.value = 0;
-  } catch { /* 静默 */ }
-}
-function onNotifClick(n: NotifItem) {
-  if (!n.isRead) {
-    void api.post(`/notifications/${encodeURIComponent(n.id)}/read`);
-    n.isRead = true;
-    unreadCount.value = Math.max(0, unreadCount.value - 1);
-  }
+const { readAllBusy, notifReadAll, markNotifRead } = useNotifReadState(notifItems, unreadCount);
+async function onNotifClick(n: NotifItem) {
+  await markNotifRead(n);
   const link = n.link;
   if (!link) return;
   // 仅放行 http(s) 与站内相对路径；javascript:/data: 等危险 scheme 一律丢弃。
@@ -801,6 +792,8 @@ onBeforeUnmount(() => {
   transition: background var(--wf-duration-fast, 120ms) ease, color var(--wf-duration-fast, 120ms) ease;
 }
 .nc__more:hover, .nc__readall:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.nc__readall:disabled { opacity: .6; cursor: default; }
+.nc__readall:disabled:hover { background: transparent; }
 
 /* AI 任务 */
 .nc__section { padding: 10px 8px; }

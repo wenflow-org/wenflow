@@ -93,7 +93,7 @@
               <span v-if="pwdErrors.confirm" id="pwd-confirm-error" class="uc-field__error" role="alert">{{ pwdErrors.confirm }}</span>
             </label>
           </div>
-          <p id="pwd-rule" class="pwd-rule">新密码至少 8 位，并同时包含字母和数字。</p>
+          <p id="pwd-rule" class="pwd-rule">新密码至少 8 位，并同时包含字母和数字；修改后所有设备（含当前设备）会退出登录，需用新密码重新登录。</p>
           <p v-if="pwdErrors.general" class="uc-field__error" role="alert">{{ pwdErrors.general }}</p>
           <div class="uc-card__foot">
             <button
@@ -112,7 +112,7 @@
           <div class="uc-card__head">
             <div>
               <h3 id="danger-title">停用账号 <span class="danger-tag">可联系管理员恢复</span></h3>
-              <p id="danger-desc">停用后无法登录，数据保留；恢复请联系平台管理员。</p>
+              <p id="danger-desc">停用后当前账号会立即退出登录，数据保留；恢复请联系平台管理员。</p>
             </div>
           </div>
           <div class="danger-form">
@@ -234,11 +234,11 @@ const handleChangePassword = async () => {
       oldPassword: pwdForm.oldPassword,
       newPassword: pwdForm.newPassword,
     });
-    toast.success('密码已更新，下次登录请使用新密码');
-    pwdForm.oldPassword = '';
-    pwdForm.newPassword = '';
-    pwdForm.confirmPassword = '';
+    toast.success('密码已更新，所有设备已退出登录，请用新密码重新登录');
+    pwdForm.oldPassword = pwdForm.newPassword = pwdForm.confirmPassword = '';
     showPwd.old = showPwd.new = showPwd.confirm = false;
+    await useUserStore().logout();
+    await router.replace('/login');
   } catch (error: any) {
     // 服务端原因（当前密码错误 / 网络）无法定位到具体字符，但保留在卡内可见，并给读屏播报
     pwdErrors.general = secErrorText(error, '修改失败，请稍后再试');
@@ -260,7 +260,7 @@ const handleDeactivate = async () => {
     // 与后端一致：/users/me/deactivate 是软删除（deletedAt + deletedBy），管理员可 restore。
     // 此前写「不可撤销」同时又提示「联系管理员恢复」，两句话互相打脸。
     // 页面卡里已经讲过恢复路径，弹窗只确认这一步，不复读同一句。
-    message: '确认停用当前账号？停用后需要管理员操作才能恢复。',
+    message: '停用后当前账号会立即退出登录；数据保留，需要管理员操作才能恢复。',
     confirmText: '停用',
     danger: true,
     busy: true,

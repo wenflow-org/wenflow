@@ -150,7 +150,7 @@
                 type="button"
                 class="mk-btn mk-btn--danger-ghost ac-conn__danger"
                 :disabled="resetting"
-                title="只清本条通道的地址、密钥与模型清单"
+                title="清空接入配置与网络访问策略；已挂载的对话模型保留"
                 @click="resetConfig"
               >{{ resetting ? '重置中…' : '重置此通道' }}</button>
               <!-- 2026-12-10 走查：填完地址/密钥后要关弹窗、到页头点「测试连通」才知道能不能用。
@@ -192,7 +192,7 @@
           <span class="ac-drawer-eyebrow">纯文本配置</span>
         </template>
         <template #subtitle>
-          <span class="ac-yaml-sub">编辑或粘贴整套模型与连接配置，校验通过后一键生效</span>
+          <span class="ac-yaml-sub">编辑或粘贴整套模型与连接配置；语法校验后可确认应用，逐项生效、失败不回滚</span>
         </template>
 
         <div class="ac-yaml-wrap">
@@ -1116,15 +1116,15 @@ async function saveGroups(groups: string[], opts: { silent?: boolean } = {}): Pr
   }
 }
 
-/* 重置接入配置：后端 POST /admin/api-config/reset 只删 platform_api_configs 一行
-   （服务地址 / 密钥 / 模型清单 / 平台默认生成参数），不动全站策略与访问策略。高风险不可撤销，走二次确认。 */
+/* 重置接入配置：后端 POST /admin/api-config/reset 删除整条 platform_api_configs 行（服务地址 / 密钥 / 上游模型清单 / 平台默认模型 / 别名覆盖 chat·reasoning·light / 平台默认生成参数 / 同表保存的网络访问策略）；不动全站策略（另一张表）与模型注册表文件（已挂载对话模型保留）。高风险不可撤销，确认框写全真实删除范围。 */
 const resetting = ref(false)
 async function resetConfig() {
   if (resetting.value) return
   const ok = await askConfirm({
     title: '重置平台通道的接入配置',
-    message: '将删除平台通道已保存的服务地址、API Key、模型清单与平台默认生成参数。此操作不可撤销。',
-    confirmText: '重置'
+    message: '将清空平台接入配置：地址与 API Key、模型清单、平台默认模型与别名、生成参数、网络访问策略（重启后按环境默认生效）。\n'
+      + '已挂载的对话模型保留；向量 / 重排模型会失去连接；重置后回退环境变量默认值（未设时需重设默认模型）。\n此操作不可撤销。',
+    confirmText: '重置接入配置',
   })
   if (!ok) return
   resetting.value = true

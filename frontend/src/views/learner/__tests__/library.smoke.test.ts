@@ -215,9 +215,11 @@ describe('V2Library', () => {
     await flushPromises();
 
     await w.findAll('button').find((button) => button.text().includes('删除'))!.trigger('click');
+    expect(w.text()).toContain('删除资料');
+    expect(w.text()).toContain('原文、解析内容与检索索引将永久删除，无法恢复');
     expect(w.text()).toContain('这份资料已被 5 条路径引用');
     expect(w.text()).toContain('健康管理师备考路径、营养师基础路径、心理咨询入门路径 等 5 条');
-    expect(w.text()).toContain('删除后相关路径不会重建');
+    expect(w.text()).toContain('这些路径中引用它的原文将无法再打开，路径也不会自动重建');
     expect(w.text()).not.toContain('第四条路径');
 
     await w.findAll('button').find((button) => button.text() === '取消')!.trigger('click');

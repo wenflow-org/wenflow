@@ -107,6 +107,7 @@
 import { onMounted, ref } from 'vue'
 import { adminMcpApi } from '../../api/admin/ops'
 import type { McpDiscoveredTool, McpToolItem, McpToolTestData, McpToolWritePayload } from '@wenflow/contracts'
+import { askConfirm, doneConfirm, failConfirm } from './useConfirm'
 import McpToolEditorModal from './McpToolEditorModal.vue'
 
 const tools = ref<McpToolItem[]>([])
@@ -179,17 +180,31 @@ async function handleSubmit(payload: McpToolWritePayload, id: string): Promise<v
   }
 }
 
+/** 删除确认：把删除后会立刻发生的事、会连带消失的凭据一次说清（后端 deleteTool 直接改 mcp.json）。 */
+function deleteToolConfirmMessage(): string {
+  return '删除即写入 mcp.json 并生效：已允许用户不能再调用，引用该工具 ID 的 Skill 会失败；已保存的 API Key、OAuth 凭据与环境变量一并删除，无法恢复。'
+}
+
 async function removeTool(tool: McpToolItem): Promise<void> {
-  if (!window.confirm('确认删除工具「' + tool.name + '（' + tool.id + '）」？')) return
+  const ok = await askConfirm({
+    title: `删除 MCP 工具「${tool.name}」（${tool.id}）`,
+    message: deleteToolConfirmMessage(),
+    confirmText: '删除工具',
+    danger: true,
+    busy: true,
+  })
+  if (!ok) return
   deletingId.value = tool.id
   try {
     await adminMcpApi.removeTool(tool.id)
+    doneConfirm()
     await refresh()
   } catch (error) {
     probeMap.value = {
       ...probeMap.value,
       [tool.id]: { ok: false, text: extractError(error, '删除失败') },
     }
+    failConfirm()
   } finally {
     deletingId.value = ''
   }

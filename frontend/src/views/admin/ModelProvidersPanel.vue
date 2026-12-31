@@ -596,7 +596,7 @@ function adopt(payload: unknown, warnings: string[]): void {
 async function removeModel(m: ModelLike): Promise<void> {
   const ok = await askConfirm({
     title: `删除模型「${m.id}」`,
-    message: '删除后它不再参与模型调用。若它仍被别名引用，系统会拦下并提示。',
+    message: '删除后从注册表移除。单独指定它的 Skill 会调用失败；别名只会告警，不会阻止删除。',
     confirmText: '删除模型'
   })
   if (ok !== true) return

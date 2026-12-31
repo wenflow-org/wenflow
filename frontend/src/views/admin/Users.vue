@@ -108,7 +108,7 @@
         </div>
         <div v-else class="mk-card__head-right">
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
-          <MkFilterSearch v-model="keyword" placeholder="搜索昵称 / 邮箱 / ID" />
+          <MkFilterSearch v-model="keyword" placeholder="搜索用户名 / 邮箱 / ID" />
           <!-- 2026-11-08 用户走查（图1「已选 0 人 空弹条 / 操作列空白」）：
                ① 删掉卡头「批量操作 / 退出批量」按钮——勾选列 ☐ 现在常驻，无需切换模式；
                ② 选中 ≥1 行时底部命令栏才挂出（已选 0 时彻底隐藏），见下方 .mk-batchbar 的 v-if；

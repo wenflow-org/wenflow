@@ -389,15 +389,16 @@ function confirmButtonByText(text: string): HTMLButtonElement {
 }
 
 describe('归档', () => {
-  it('确认弹窗如实说明后果（从列表隐藏、暂不支持自助恢复、数据保留）', async () => {
+  it('确认弹窗如实说明后果（移出列表且无法继续学习、暂不支持自助恢复、数据保留）', async () => {
     const w = await mountPage();
     await openMenu(w, 2);
     await menuItemByText(w, '归档').trigger('click');
     await settle();
     const confirm = confirmModal();
     expect(confirm).not.toBeNull();
-    expect(confirm!.textContent).toContain('归档后将从列表隐藏');
+    expect(confirm!.textContent).toContain('归档后将从你的路径列表移除，无法继续学习');
     expect(confirm!.textContent).toContain('暂不支持自助恢复');
+    expect(confirm!.textContent).toContain('如需恢复请联系管理员');
     expect(confirm!.textContent).toContain('学习记录会保留');
     // 防误触：确认前不调用 API；取消后弹窗消失
     expect(apiPatch).not.toHaveBeenCalled();
@@ -418,9 +419,9 @@ describe('归档', () => {
     expect(apiPatch).toHaveBeenCalledWith('/learning/paths/p3', { archived: true });
     expect(w.findAll('.pcard')).toHaveLength(2);
     expect(cardTitles(w)).toEqual(['路径一', '路径二']);
-    expect(toast.success).toHaveBeenCalledWith('已归档「路径三」，已从列表隐藏');
+    expect(toast.success).toHaveBeenCalledWith('已归档「路径三」，已移出列表且无法继续学习；如需恢复请联系管理员');
     expect(apiGet.mock.calls.filter(([url]) => url === '/learning/paths').length).toBeGreaterThanOrEqual(2);
-    // 数据保留（仅从列表隐藏）
+    // 归档保留数据，但学习者侧无法继续学习
     expect(serverRows.find((r) => r.id === 'p3')?.status).toBe('archived');
     expect(confirmModal()).toBeNull();
   });
@@ -489,9 +490,11 @@ describe('菜单键盘可达 / 防误触 / 删除回归', () => {
     await openMenu(w, 0);
     await menuItemByText(w, '删除路径').trigger('click');
     await settle();
-    expect(confirmModal()?.textContent).toContain('确认删除这条路径');
+    expect(confirmModal()?.textContent).toContain('删除「路径一」？');
+    expect(confirmModal()?.textContent).toContain('学习进度、掌握记录、知识图谱关联将永久删除，无法恢复');
+    expect(confirmModal()?.textContent).toContain('历史课堂记录保留在学习历史');
     expect(apiDelete).not.toHaveBeenCalled();
-    confirmButtonByText('删除').click();
+    confirmButtonByText('永久删除').click();
     await settle();
     expect(apiDelete).toHaveBeenCalledWith('/learning/paths/p1', { timeout: 300000 });
     expect(cardTitles(w)).toEqual(['路径二', '路径三']);
@@ -527,7 +530,7 @@ describe('移动端与可访问静态契约', () => {
     expect(dialog).toContain('@mousedown.self="onCancel"');
   });
 
-  it('归档确认文案不含「可恢复」误导；明确从列表隐藏 + 暂不支持自助恢复', () => {
-    expect(page).toContain('归档后将从列表隐藏（暂不支持自助恢复），学习记录会保留。');
+  it('归档确认文案不含「可恢复」误导；明确移出列表且无法继续学习 + 联系管理员恢复', () => {
+    expect(page).toContain('归档后将从你的路径列表移除，无法继续学习；学习记录会保留，暂不支持自助恢复，如需恢复请联系管理员。');
   });
 });

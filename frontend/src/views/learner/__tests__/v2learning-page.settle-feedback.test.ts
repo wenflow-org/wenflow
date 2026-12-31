@@ -15,6 +15,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 const api = vi.hoisted(() => ({
   requestGet: vi.fn(),
   startSession: vi.fn(),
+  startReviewSession: vi.fn(),
   getSessionDetail: vi.fn(),
   getLatestTaskEvaluation: vi.fn(),
   streamSendMessage: vi.fn(),
@@ -24,6 +25,7 @@ const api = vi.hoisted(() => ({
 }));
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const askConfirm = vi.hoisted(() => vi.fn(async () => true));
+const routeQuery = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
 
 vi.mock('@/utils/api', () => ({
   default: { get: api.requestGet, post: vi.fn() },
@@ -34,7 +36,7 @@ vi.mock('@/api/aiTeaching', () => ({
   createTeachingIdempotencyKey: (scope: string) => `${scope}:test-key`,
   aiTeachingAPI: {
     startSession: api.startSession,
-    startReviewSession: vi.fn(),
+    startReviewSession: api.startReviewSession,
     startExtensionSession: vi.fn(),
     getSessionDetail: api.getSessionDetail,
     getLatestTaskEvaluation: api.getLatestTaskEvaluation,
@@ -53,7 +55,7 @@ vi.mock('@/api/aiTeaching', () => ({
 }));
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { taskId: 'task_1' }, query: {} }),
+  useRoute: () => ({ params: { taskId: 'task_1' }, query: routeQuery.value }),
   useRouter: () => router,
 }));
 
@@ -90,6 +92,7 @@ describe('#115 结算进度与成功后的反馈入口', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
+    routeQuery.value = {};
     api.requestGet.mockResolvedValue({ title: '理解函数作用域', pathTitle: 'Python 入门路径', learningPathId: 'lp_1' });
     api.getLatestTaskEvaluation.mockResolvedValue({});
     api.getSessionDetail.mockResolvedValue({ revision: 1, messages: [] });
@@ -200,6 +203,12 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     await item!.trigger('click');
     await flushPromises();
 
+    expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: '提前结束（不计完成）',
+      message: '不计入完成；结束后任务回到「未开始」，之后可以重新学习。本次对话和学习总结会保留。',
+      confirmText: '结束学习',
+    }));
+
     const card = w.find('.settle__card');
     expect(card.exists()).toBe(true);
     expect(card.text()).toContain('关闭课堂并生成本次总结');
@@ -213,6 +222,59 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     expect(w.find('.finish__auto').exists()).toBe(true);
     expect(w.find('.finish__auto').text()).toContain('秒后自动进入学习反馈');
 
+    w.unmount();
+  });
+
+  it('复习课提前结束：不承诺主任务回到未开始', async () => {
+    routeQuery.value = { mode: 'review' };
+    api.startReviewSession.mockResolvedValue({
+      sessionId: 's_review',
+      revision: 1,
+      mode: 'review',
+      opening: { message: '开始复习。' },
+    });
+    const w = await mountPage();
+    await w.find('.imm-menu__btn').trigger('click');
+    await w.findAll('.learn__menu-item').find((b) => b.text().includes('提前结束'))!.trigger('click');
+    await flushPromises();
+
+    expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: '提前结束（不计完成）',
+      message: '不计入完成；主任务状态不受影响，之后可以重新学习。本次对话和学习总结会保留。',
+      confirmText: '结束学习',
+    }));
+    w.unmount();
+  });
+
+  it('结算失败：弹框带真实原因和再次点击入口，按钮为「查看学习反馈 / 关闭」', async () => {
+    api.finalizeSessionReliably.mockRejectedValueOnce({ message: '模型服务暂时不可用' });
+    const w = await mountPage();
+    await clickCompleteAndSettle(w);
+
+    expect(askConfirm).toHaveBeenLastCalledWith(expect.objectContaining({
+      title: '结算未完成',
+      message: '本次课堂尚未完成结算：模型服务暂时不可用。关闭后可再次点击「完成本节」重试，或直接查看学习反馈（反馈可能仍在生成中）。',
+      confirmText: '查看学习反馈',
+      cancelText: '关闭',
+      danger: false,
+    }));
+    w.unmount();
+  });
+
+  it('提前结束失败：重试入口指向「提前结束」', async () => {
+    api.finalizeSessionReliably.mockRejectedValueOnce({ message: '结算超时' });
+    const w = await mountPage();
+    await w.find('.imm-menu__btn').trigger('click');
+    await w.findAll('.learn__menu-item').find((b) => b.text().includes('提前结束'))!.trigger('click');
+    await flushPromises();
+
+    expect(askConfirm).toHaveBeenNthCalledWith(1, expect.objectContaining({ title: '提前结束（不计完成）' }));
+    expect(askConfirm).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      title: '结算未完成',
+      message: '本次课堂尚未完成结算：结算超时。关闭后可再次点击「提前结束」重试，或直接查看学习反馈（反馈可能仍在生成中）。',
+      confirmText: '查看学习反馈',
+      cancelText: '关闭',
+    }));
     w.unmount();
   });
 

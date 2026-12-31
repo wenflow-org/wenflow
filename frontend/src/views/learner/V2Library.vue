@@ -177,13 +177,13 @@
 
     <div v-if="pendingDelete" class="lib-modal" @click.self="closeDelete">
       <section class="lib-modal__card lib-modal__card--confirm" role="alertdialog" aria-modal="true" aria-labelledby="lib-delete-title">
-        <h2 id="lib-delete-title">删除这份资料？</h2>
-        <p>「{{ pendingDelete.name }}」删除后不可恢复。</p>
+        <h2 id="lib-delete-title">删除资料</h2>
+        <p>「{{ pendingDelete.name }}」的原文、解析内容与检索索引将永久删除，无法恢复。</p>
         <p v-if="deleteUsageWarn" class="lib-modal__usage-warn">{{ deleteUsageWarn }}</p>
         <div class="lib-modal__actions">
           <button type="button" class="lib-action" :disabled="deleting" @click="closeDelete">取消</button>
           <button type="button" class="lib-action lib-action--danger" :disabled="deleting" @click="confirmDelete">
-            {{ deleting ? '删除中…' : '删除' }}
+            {{ deleting ? '删除中…' : '永久删除' }}
           </button>
         </div>
       </section>
@@ -343,8 +343,8 @@ const deleteUsageWarn = computed<string>(() => {
         : titles.join('、')
       : '';
   return listed
-    ? `这份资料已被 ${usage.pathCount} 条路径引用：${listed}，删除后相关路径不会重建。`
-    : `这份资料已被 ${usage.pathCount} 条路径引用，删除后相关路径不会重建。`;
+    ? `这份资料已被 ${usage.pathCount} 条路径引用：${listed}；这些路径中引用它的原文将无法再打开，路径也不会自动重建。`
+    : `这份资料已被 ${usage.pathCount} 条路径引用；这些路径中引用它的原文将无法再打开，路径也不会自动重建。`;
 });
 
 /* 上传前校验（旧版/不支持格式、空文件、单文件 10 MB 上限、剩余配额）在 utils/materialUpload，
