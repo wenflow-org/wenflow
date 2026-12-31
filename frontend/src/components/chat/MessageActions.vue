@@ -200,6 +200,12 @@ function handleFeedback(thumbsUp: boolean) {
 
 /* 触屏设备（无 hover）：操作按钮常显，避免「看不到操作」；
    位置改到气泡下方，避免遮挡消息内容 */
+@media (hover: hover) {
+  .msg-actions { position: absolute; top: calc(100% + 2px); left: 0; z-index: 2; margin-top: 0; }
+}
+@media (max-width: 640px) {
+  .msg-actions { position: static; justify-content: flex-start; flex-wrap: wrap; max-width: 100%; margin-top: 4px; gap: 2px; }
+}
 @media (hover: none) {
   .msg-actions {
     position: static;

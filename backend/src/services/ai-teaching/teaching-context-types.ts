@@ -318,6 +318,8 @@ export interface InteractionMetaRecord {
   editingCount?: number;
   deleteCount?: number;
   charsPerSentence?: number;
+  /** 学生上一轮在交互白板上最近一次操作的轻量摘要（≤280 字） */
+  boardState?: string;
 }
 
 /** 近轮消息的交互特征对比条目（供 LLM 判断相对异动，替代统计基线） */

@@ -268,6 +268,7 @@
 /* 用户消息编辑按钮（hover 显示；触屏常显） */
 /* 编辑入口收进 meta 行：你 · 时间（左）… 铅笔（右），hover 消息显现 */
 .learn .msg--user .msg__meta { display: inline-flex; align-items: center; gap: 7px; }
+@media (hover: hover) { .learn .msg--user .msg__meta { position: absolute; top: calc(100% + 2px); right: 0; z-index: 2; } }
 .learn .msg--user .msg__edit-btn {
   /* 热区（2026-12-05 视觉复核）：与 V2GoalConversation 对齐到同一口径——桌面档
      20×20 低于本仓 36px 硬线（lt36 预算一律 0），抬到 36 并用负 margin 抵消占位，
@@ -362,7 +363,7 @@
 /* 气泡与紧随其后的「发现卡点」chip 之间 8px（2026-12-05 课堂走查）：chip 是对这一轮的注解，
    不是下一轮，所以要贴得比轮次间距更近——原来 5px 偏挤，chip 像被粘在气泡上，
    看不出它属于哪一轮。 */
-.learn .msg--ai .msg__content { display: grid; gap: var(--wf-space-2); min-width: 0; }
+.learn .msg--ai .msg__content { position: relative; display: grid; gap: var(--wf-space-2); min-width: 0; }
 /* 教学配图（owner 口径 2026-09-23：图片是一种特殊的文字）——内联在老师回复里的图；
    图只是辅助：文本仍自洽，不看图也能继续。 */
 .learn .msg__visuals { display: grid; gap: var(--wf-space-2); }

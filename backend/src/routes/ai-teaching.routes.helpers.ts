@@ -70,10 +70,11 @@ export const requireExpectedRevision = (value: unknown): number => {
 };
 
 const META_KEYS = ['draftMs', 'idleMsBefore', 'lastIdleMs', 'editingCount', 'deleteCount', 'charsPerSentence'] as const;
+const BOARD_STATE_MAX_CHARS = 280;
 
 /**
  * 清洗前端交互特征（认知负荷量测 · 前端情报层）。
- * 只保留合法数值字段；meta 缺失/非法时返回 undefined（走 absent 降级路径）。
+ * 只保留合法数值字段及可选白板操作态摘要；meta 缺失/非法时返回 undefined（走 absent 降级路径）。
  */
 export function sanitizeInteractionMeta(raw: unknown): InteractionMetaRecord | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
@@ -83,6 +84,17 @@ export function sanitizeInteractionMeta(raw: unknown): InteractionMetaRecord | u
     const value = (raw as Record<string, unknown>)[key];
     if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
       (meta as Record<string, number>)[key] = value;
+      valid = true;
+    }
+  }
+  const rawBoardState = (raw as Record<string, unknown>).boardState;
+  if (typeof rawBoardState === 'string') {
+    const cleaned = Array.from(rawBoardState, (ch) => {
+      const code = ch.charCodeAt(0);
+      return code <= 0x1f || code === 0x7f ? ' ' : ch;
+    }).join('').replace(/\s+/g, ' ').trim().slice(0, BOARD_STATE_MAX_CHARS);
+    if (cleaned) {
+      meta.boardState = cleaned;
       valid = true;
     }
   }

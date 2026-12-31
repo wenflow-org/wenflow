@@ -6,8 +6,7 @@ import { getAgentRequestTimeoutInfo } from '../../services/agents/agent-request-
 import { decryptSecret, SecretCryptoError } from '../../utils/secret-crypto';
 import { endpointsMatch } from '../../utils/endpoint-identity';
 import { resolveConfiguredModel, selectModelForAlias } from './model-alias';
-import { reloadLlmProvidersIfChanged, resolveModelRef, supportsVision, getModelGenerationDefaults } from '../../config/models.config';
-import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrides';
+import { isModelAlias, reloadLlmProvidersIfChanged, resolveModelRef, supportsVision, getModelGenerationDefaults } from '../../config/models.config';
 import { resolveProviderApiKey } from '../../services/security/provider-secrets.service';
 import { getSkillReliabilityProfile } from '../../config/skill-reliability-profiles';
 import { shouldPreferUserModel } from '../../config/routing-policy';
@@ -135,29 +134,21 @@ export class APIRouter {
     };
   }
 
-  private resolveModel(configModel?: string | null, aliasOverrides?: Record<string, string[]> | null): string {
+  private resolveModel(configModel?: string | null): string {
     const model = (configModel || process.env.AI_MODEL || '').trim();
     if (!model) {
       throw new Error('AI model is not configured. Set admin defaultModel or AI_MODEL.');
     }
-    // 逻辑别名（chat / light …）展开为具体部署；具体模型 id 原样返回
-    return selectModelForAlias(model, { overrides: aliasOverrides })?.model ?? model;
+    // 2026-12-31：DB 别名覆盖已退役；旧别名仅保留代码级兼容展开并告警。
+    if (isModelAlias(model)) {
+      const expanded = selectModelForAlias(model)?.model ?? model;
+      logger.warn('[api-gateway] 平台默认模型仍使用已废弃的逻辑别名，请改填具体模型 ID', { configuredModel: model, expandedModel: expanded });
+      return expanded;
+    }
+    return model;
   }
 
-  /* 2026-11-04 用户「为什么还在区分默认推理和对话，没有这个了。所谓的推理，是取决于使用者
-     开启的思考强度」：撤掉 resolveReasoningModel 与 resolveSkillReasoningDefault。
-     平台只有一个默认模型；某个 Skill 要不要长思考由它的 thinkingMode / reasoningEffort 决定，
-     而不是「推理档换一个模型」。此前 tier=reasoning 且未配模型的 Skill 会改走平台推理默认，
-     那是「两档模型」的遗留——现在一律走基础路由模型。 */
-
-  /** platform_api_configs 的别名覆盖（此前为只回显的死字段，现作为别名映射的动态来源）。 */
-  private platformAliasOverrides(config: {
-    chatModels?: string | null;
-    reasoningModels?: string | null;
-    lightModels?: string | null;
-  }): Record<string, string[]> {
-    return parsePlatformAliasOverrides(config);
-  }
+  /* 2026-11-04：平台只有一个默认模型；2026-12-31：DB 别名覆盖层（chatModels/reasoningModels/lightModels）退役。 */
 
   async resolve(caller: CallerInfo, userId?: string): Promise<ResolvedRoute> {
     // File-as-Truth 目录热重载：mtime 变了就地换注册表；坏文件保留上一次好目录，只记日志
@@ -280,15 +271,24 @@ export class APIRouter {
         platformCache.loaded = true;
         platformCache.value = platformRecord;
       }
-      const overrides = platformRecord ? this.platformAliasOverrides(platformRecord) : null;
       const userModelWins = inheritedUserEndpoint && shouldPreferUserModel(skillId);
-      /* 2026-11-04：模型选择不再分档。Skill 自己写了模型就用它，没写就沿用基础路由
-         （最终落到平台那一个默认模型）；要不要长思考由 thinkingMode / reasoningEffort 决定。
-         此前这里还有一条「tier=reasoning 且未配模型 → 走平台推理默认」的继承分支，已随
-         「默认推理模型」这个概念一并撤除。 */
-      const resolution = resolveConfiguredModel(userModelWins ? null : config.model, inheritedRoute.model, overrides);
+      const rawSkillModel = userModelWins ? null : config.model;
+      const isDeprecatedAlias = Boolean(rawSkillModel && isModelAlias(rawSkillModel));
+      const resolution = resolveConfiguredModel(isDeprecatedAlias ? null : rawSkillModel, inheritedRoute.model);
       const model = resolution.model;
-      if (resolution.unresolvedAlias) logger.warn('[api-gateway] Skill 模型别名无法解析，已回落当前默认路由', { skillId, configuredModel: resolution.unresolvedAlias, fallbackModel: model });
+      if (isDeprecatedAlias) {
+        logger.warn('[api-gateway] Skill 配置了已废弃的逻辑别名，已继承平台默认模型', {
+          skillId,
+          configuredModel: rawSkillModel,
+          fallbackModel: model,
+        });
+      } else if (resolution.unresolvedAlias) {
+        logger.warn('[api-gateway] Skill 模型别名无法解析，已回落当前默认路由', {
+          skillId,
+          configuredModel: resolution.unresolvedAlias,
+          fallbackModel: model,
+        });
+      }
       // 生成参数优先级（2026-10-24）：Skill 显式配置 > 最终模型的模型默认 > 平台默认。
       // 平台默认这里直接读平台行，不再用 inheritedRoute——后者可能带着「平台默认模型」的
       // 模型级默认，技能换过模型时会张冠李戴。
@@ -360,10 +360,7 @@ export class APIRouter {
         ? decryptSecret(config.apiKey, USER_AGENT_KEY_CONTEXT) || ''
         : '';
 
-      const model = this.resolveModel(
-        config.model || platformConfig?.defaultModel,
-        platformConfig ? this.platformAliasOverrides(platformConfig) : null
-      );
+      const model = this.resolveModel(config.model || platformConfig?.defaultModel);
 
       return {
         providerId: `user-agent:${userId}:${agentId}`,
@@ -466,9 +463,6 @@ export class APIRouter {
         defaultMaxTokens: true,
         reasoningEndpoint: true,
         lightEndpoint: true,
-        chatModels: true,
-        reasoningModels: true,
-        lightModels: true,
         defaultThinkingMode: true,
         defaultReasoningEffort: true,
         defaultResponseFormat: true,
@@ -547,7 +541,7 @@ export class APIRouter {
         return this.getFallbackConfig();
       }
 
-      const platformModel = this.resolveModel(config.defaultModel, this.platformAliasOverrides(config));
+      const platformModel = this.resolveModel(config.defaultModel);
       // 模型级生成默认优先于平台默认（2026-10-24）：模型编辑里显式设过就用它，
       // 未设（'default'/缺省）仍走平台 defaultThinkingMode / defaultReasoningEffort / defaultResponseFormat。
       const modelDefaults = getModelGenerationDefaults(platformModel);

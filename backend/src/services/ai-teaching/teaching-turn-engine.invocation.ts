@@ -33,6 +33,7 @@ import {
 } from './teaching-classroom-flow';
 
 import { boardPromptInputForTeacher } from './board-state';
+import { isInteractiveBoardEnabled } from './teaching-board-design.service';
 import { shouldDeferWholeStructureFigure } from './visual-planner';
 import {
   buildTeachingTurnInput,
@@ -195,6 +196,16 @@ export async function invokeTeachingSkill(ctx: TeachingTurnPhaseState): Promise<
   // 语义不翻转：figure/diagram 丢弃闸看的是 `board` 真值；提示词侧已按内容判（2026-11-03，rule15）；
   // #244 起文案与校验器信号同源（boardReachesStudent：degenerate 首版板永不下发，不得声称有板）。
   Object.assign(turnInput, boardPromptInputForTeacher(boardForTurn));
+  if (isInteractiveBoardEnabled()) {
+    (turnInput as unknown as Record<string, unknown>).boardCapabilities = '左侧白板系统已支持声明式交互原语（参数滑块、情境切换、分步推演、条件开关），并会在本轮回复后自动由板书绘图员异步更新或升级；严禁回复「给不了交互面板/不支持滑块/无法提供互动控件」，应自然引导学生在左侧白板操作并观察变化。';
+  }
+  const learnerBoardState = options.interactionMeta?.boardState?.trim();
+  if (boardForTurn && learnerBoardState) {
+    (turnInput as unknown as Record<string, unknown>).learnerBoardAction = fenceUntrustedValue({
+      note: '学生在发言前刚在交互白板上做了以下操作，可自然引用其当前参数或切换的情境来接着讲解/追问',
+      summary: learnerBoardState,
+    });
+  }
   // —— 学生贴链接·回合前预抓（2026-11-23，DeepSeek 调研 ③ 修正落法）——
   // URL 在调用模型前就能用正则确定性抽出：预抓（SSE reading-link 状态行）→ 注入本轮输入 →
   // **只调一次** teaching-turn（与 control.supplement 的二次调用不同路——那条路必须先答一轮

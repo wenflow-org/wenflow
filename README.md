@@ -155,6 +155,7 @@ npm run dev
 - **设计文档总索引**：[doc/README.md](doc/README.md)（含分类导航、仓库目录地图及前后台页面清单）
 - **部署与安全**：[DEPLOYMENT.md](DEPLOYMENT.md) · [SECURITY.md](SECURITY.md)
 - **开发规范**：[CONTRIBUTING.md](CONTRIBUTING.md)
+- **AI 协作与二开导航**：[AGENTS.md](AGENTS.md)
 - **更新日志**：[CHANGELOG.md](CHANGELOG.md)
 
 ---

@@ -18,16 +18,18 @@ const REGEN_POLL_TIMEOUT_MS = 15 * 60 * 1000;
 export function useEvaluationPolling(options: {
   sessionId: ComputedRef<string>;
   taskId: ComputedRef<string>;
+  pathId?: ComputedRef<string>;
   loading: Ref<boolean>;
   error: Ref<string>;
   taskCompleted: Ref<boolean>;
+  nextTask?: Ref<{ id: string; title: string; pathId: string } | null>;
   finalizationRetrying: Ref<boolean>;
   sessionDetail: Ref<SessionDetail | null>;
   EVAL_NOT_FOUND_MSG: string;
   loadRetentionProbeSchedule: () => Promise<void>;
 }) {
   const {
-    sessionId, taskId, loading, error, taskCompleted, finalizationRetrying,
+    sessionId, taskId, pathId, loading, error, taskCompleted, nextTask, finalizationRetrying,
     sessionDetail, EVAL_NOT_FOUND_MSG, loadRetentionProbeSchedule,
   } = options;
 
@@ -102,8 +104,25 @@ export function useEvaluationPolling(options: {
     if (taskProbeDone) return;
     taskProbeDone = true;
     try {
-      const task = unwrap<{ status?: string } | null>(await api.get(`/learning/tasks/${taskId.value}`));
+      const task = unwrap<{ status?: string; learningPathId?: string; milestone?: { learningPathId?: string } } | null>(await api.get(`/learning/tasks/${taskId.value}`));
       taskCompleted.value = task?.status === 'completed';
+      if (taskCompleted.value && nextTask) {
+        const pid = String(pathId?.value || task?.learningPathId || task?.milestone?.learningPathId || '').trim();
+        if (pid) {
+          try {
+            const pathData = unwrap<{ milestones?: Array<{ subtasks?: Array<{ id?: string; title?: string; status?: string }>; tasks?: Array<{ id?: string; title?: string; status?: string }> }> } | null>(await api.get(`/learning/paths/${pid}`));
+            const flat = (pathData?.milestones || []).flatMap((m) => (m.subtasks || m.tasks || [])).filter((t) => t && t.id);
+            const curIdx = flat.findIndex((t) => t.id === taskId.value);
+            if (curIdx >= 0 && curIdx + 1 < flat.length) {
+              const after = flat.slice(curIdx + 1);
+              const target = after.find((t) => t.status !== 'completed') || after[0];
+              if (target?.id) {
+                nextTask.value = { id: target.id, title: String(target.title || '下一节'), pathId: pid };
+              }
+            }
+          } catch { /* fail-open: no nextTask button */ }
+        }
+      }
     } catch { /* 探测失败：按未结算处理，不改变既有入口 */ }
   }
 

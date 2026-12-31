@@ -11,8 +11,15 @@ import { learningAPI } from '@/api/learning';
 import type { StudentBoardPayload, TeachingFigurePayload, LessonPhaseSummary } from '@/api/aiTeaching';
 import type { MkGraphEdge, MkGraphNode } from '@/components/mk/MkGraph.vue';
 import { onTabRowKeydown } from '@/utils/rovingTablist';
+import { isInteractiveBoardV1 } from '@/utils/interactiveBoardMath';
 import { resolveVisualScale } from '@/utils/zoom';
 import type { ChatMsg, TeachingFigure } from '@/views/learner/learningChat';
+
+function isInlineInteractiveFigure(fig: TeachingFigure | null | undefined): boolean {
+  if (!fig || fig.kind !== 'visual-canvas') return false;
+  const spec = fig.spec as Record<string, unknown> | undefined;
+  return isInteractiveBoardV1(spec?.interactiveBoard);
+}
 
 export interface ClassroomBoardDeps {
   msgs: Ref<ChatMsg[]>;
@@ -71,11 +78,20 @@ export function useClassroomBoard(deps: ClassroomBoardDeps) {
     }
     return -1;
   });
-  const currentBoard = computed(() => {
+  const rawBoard = computed(() => {
     if (currentBoardState.value) return currentBoardState.value;
     const index = currentBoardIndex.value;
     if (index < 0) return null;
     return msgs.value[index].figures?.find((f) => f.board === true) ?? null;
+  });
+  const currentBoard = computed(() =>
+    isInlineInteractiveFigure(rawBoard.value) ? null : rawBoard.value
+  );
+  const lastAiIndex = computed(() => {
+    for (let i = msgs.value.length - 1; i >= 0; i -= 1) {
+      if (msgs.value[i].role === 'ai') return i;
+    }
+    return -1;
   });
 
   /** 开场材料卡（2026-11-27）：材料从老师气泡里拆出来，作为独立引用卡渲染。 */
@@ -88,11 +104,33 @@ export function useClassroomBoard(deps: ClassroomBoardDeps) {
   const isLongOpeningMaterial = computed(() => !isShortOpeningMaterial.value);
   const hasSideRail = computed(() => !!(currentBoard.value || openingMaterial.value));
 
-  /** 内联到消息下的图：板书只留最新一块，其它图（一次性配图）照常 */
+  /** 内联到消息下的图：板书只留最新一块；interactive-board/v1 归入对话流（挂在最后一条 AI 消息下） */
   function inlineFigures(m: ChatMsg, mi: number): TeachingFigurePayload[] {
     const figures = Array.isArray(m.figures) ? m.figures : [];
-    if (currentBoardIndex.value < 0 || mi === currentBoardIndex.value) return figures;
-    return figures.filter((f) => f.board !== true);
+    const base = (
+      currentBoardIndex.value < 0 || mi === currentBoardIndex.value
+        ? figures
+        : figures.filter((f) => f.board !== true)
+    ).filter((f) => !(f.board === true && isInlineInteractiveFigure(f as TeachingFigure)));
+    if (!isInlineInteractiveFigure(rawBoard.value) || mi !== lastAiIndex.value || !rawBoard.value) {
+      return base;
+    }
+    const board = rawBoard.value;
+    const boardSpec = board.spec as Record<string, unknown> | undefined;
+    const boardInteractive = boardSpec?.interactiveBoard as Record<string, unknown> | undefined;
+    const targetKind = String(boardInteractive?.kind || '');
+    const targetTitle = String(boardInteractive?.title || board.caption || '');
+    const alreadyPresent = base.some((f) => {
+      if (!isInlineInteractiveFigure(f as TeachingFigure)) return false;
+      const spec = f.spec as Record<string, unknown> | undefined;
+      const interactive = spec?.interactiveBoard as Record<string, unknown> | undefined;
+      return (
+        String(interactive?.kind || '') === targetKind &&
+        String(interactive?.title || f.caption || '') === targetTitle
+      );
+    });
+    if (alreadyPresent) return base;
+    return [...base, { ...board, board: false }];
   }
 
   /** 左栏此刻是否真的在显示「本课材料」（宽屏 ≥1200 时 .boardrail 才 display:flex）。

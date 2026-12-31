@@ -53,7 +53,7 @@
       @back="goBack"
     />
 
-    <div v-else class="learn__body" :class="{ 'learn__body--with-board': hasSideRail }">
+    <div v-else class="learn__body" :class="{ 'learn__body--with-board': hasSideRail, 'learn__body--with-peer': peerOpen }">
       <!-- 中：导师对话。知识点浮窗相对页头定位，绝对定位不占用对话区高度。 -->
       <LearningTutorStage
         :action-busy="actionBusy" :all-kp-mastered="allKpMastered" v-model:answer-text="answerText"
@@ -139,27 +139,30 @@
         @update:board-quiz-expanded="boardQuizExpanded = $event"
         @open-board="boardOpen = true"
       />
+      <LearningPeerDock
+        v-model:peer-input="peerInput"
+        :peer-open="peerOpen"
+        :peer-items="peerItems"
+        :peer-sending="peerSending"
+        :peer-headline="peerHeadline"
+        :peer-unread="peerUnread"
+        :session-active="!!session"
+        :completed="completed"
+        :checkpoint-active="!!checkpoint"
+        :settle-active="!!settleBlock"
+        :ready-active="lessonReadyToFinish || showFinishBlocked"
+        :format-message="formatMessage"
+        :register-scroll-el="registerPeerScrollEl"
+        @minimize="minimizePeer"
+        @open="openPeerByUser"
+        @send="sendPeer"
+        @send-direct="sendPeerDirect"
+      />
     </div>
 
-    <LearningPeerDock
-      v-model:peer-input="peerInput"
-      :peer-open="peerOpen"
-      :peer-items="peerItems"
-      :peer-sending="peerSending"
-      :peer-headline="peerHeadline"
-      :peer-unread="peerUnread"
-      :session-active="!!session"
-      :completed="completed"
-      :checkpoint-active="!!checkpoint"
-      :settle-active="!!settleBlock"
-      :ready-active="lessonReadyToFinish || showFinishBlocked"
-      :format-message="formatMessage"
-      :register-scroll-el="registerPeerScrollEl"
-      @minimize="minimizePeer"
-      @open="openPeerByUser"
-      @send="sendPeer"
-      @send-direct="sendPeerDirect"
-    />
+    <footer v-if="!initing && !initError" class="learn__foot">
+      <AiContentNote />
+    </footer>
     <!-- 教师补充材料弹层（批次 E） -->
     <SupplementPreviewModal
       v-if="supplementPreview.open"
@@ -203,6 +206,7 @@
 import { useRoute, useRouter } from 'vue-router';
 import { useOnline } from '@/composables/useOnline';
 import { localStorageSafe } from '@/utils/storage';
+import AiContentNote from '@/components/AiContentNote.vue';
 import LearningHeader from './learning/LearningHeader.vue';
 import LearningTutorStage from './LearningTutorStage.vue';
 import LearningBootLoading from './learning/LearningBootLoading.vue';

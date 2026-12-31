@@ -243,11 +243,11 @@ export const aiTeachingAPI = {
     sessionId: string,
     message: string,
     revision: number,
-    options?: { timeout?: number; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[] }
+    options?: { timeout?: number; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[]; meta?: Record<string, unknown> }
   ): Promise<MessageResult> {
     const result = await api.post(
       `/ai-teaching/sessions/${sessionId}/messages`,
-      { message, revision, ...(options?.images?.length ? { images: options.images } : {}) },
+      { message, revision, ...(options?.images?.length ? { images: options.images } : {}), ...(options?.meta ? { meta: options.meta } : {}) },
       {
         timeout: options?.timeout ?? AI_REQUEST_TIMEOUT,
         ...(options?.signal ? { signal: options.signal } : {}),
@@ -266,11 +266,11 @@ export const aiTeachingAPI = {
    */
   async streamSendMessage(
     sessionId: string, message: string, revision: number,
-    handlers: { onDelta: (text: string) => void; onRestart?: () => void; onProgress?: (stage: string, topic: string) => void; onBoard?: (board: unknown) => void; onActivity?: () => void; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[] }
+    handlers: { onDelta: (text: string) => void; onRestart?: () => void; onProgress?: (stage: string, topic: string) => void; onBoard?: (board: unknown) => void; onActivity?: () => void; signal?: AbortSignal; idempotencyKey?: string; images?: TeachingMessageImage[]; meta?: Record<string, unknown> }
   ): Promise<MessageResult> {
     return streamRequest<MessageResult>(
       `/ai-teaching/sessions/${sessionId}/messages`,
-      { message, revision, ...(handlers.images?.length ? { images: handlers.images } : {}) }, handlers,
+      { message, revision, ...(handlers.images?.length ? { images: handlers.images } : {}), ...(handlers.meta ? { meta: handlers.meta } : {}) }, handlers,
       { mode: 'message', errorFallback: '生成失败',
         headers: { 'Idempotency-Key': handlers.idempotencyKey || createTeachingIdempotencyKey('msg') } }
     );

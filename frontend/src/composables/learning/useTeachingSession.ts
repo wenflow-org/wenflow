@@ -7,7 +7,7 @@
  * 会话启动（boot）、恢复续讲（continueFromScene）与结算动作（finish）因页面级门禁
  * 与契约测试仍留在主 SFC；本文件只通过参数接收它们的回调/ref，不改变任何请求时序。
  */
-import { ref, type Ref } from 'vue';
+import { onScopeDispose, ref, type Ref } from 'vue';
 import type { Router } from 'vue-router';
 import {
   aiTeachingAPI,
@@ -21,6 +21,7 @@ import { teachingTurnStageHintOf } from './teachingTurnStageHint';
 import { awaitServerReconcile } from '@/composables/learning/sendFailureReconcile';
 import { markInflight, clearInflight, readInflight } from './teachingInflight';
 import { toast } from '@/utils/toast';
+import { consumeBoardInteraction, onBoardSubmitRequest } from '@/utils/boardTelemetry';
 import {
   isAutoRetryableSendError,
   nowTime,
@@ -340,15 +341,13 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
         if (nearBottom.value) void scrollDown();
       }
     });
+    const boardState = consumeBoardInteraction();
+    const metaOpt = boardState ? { meta: { boardState } } : {};
     try {
-      const streamCtrl = new AbortController();
-      setStreamAbort(streamCtrl);
+      const streamCtrl = new AbortController(); setStreamAbort(streamCtrl);
       const result = await aiTeachingAPI.streamSendMessage(session.value.sessionId, text, session.value.revision, {
-        signal: streamCtrl.signal,
-        idempotencyKey,
-        // 视觉通道：随消息发给老师的图片（压缩后的 data URL）；为空不携带，body 与旧契约一致
+        signal: streamCtrl.signal, idempotencyKey, ...metaOpt,
         ...(images.length ? { images } : {}),
-        // 服务端心跳注释行也喂看门狗：JSON 输出的健康慢回合（无 delta 但连接活着）不再被误杀
         onActivity: () => onActivity(),
         onDelta: (delta) => {
           // 空文本 delta 不算可见进展：不建气泡、不喂看门狗（#111——若链路上出现空 delta，
@@ -403,13 +402,9 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
       if (streamingBubbleIndex.value >= 0) msgs.value.splice(streamingBubbleIndex.value, 1);
       streamingBubbleIndex.value = -1;
       // 回退请求单独持控制器：停止键在回退阶段也必须有效
-      const fallbackCtrl = new AbortController();
-      setStreamAbort(fallbackCtrl);
+      const fallbackCtrl = new AbortController(); setStreamAbort(fallbackCtrl);
       return await aiTeachingAPI.sendMessage(session.value.sessionId, text, session.value.revision, {
-        timeout: SEND_FALLBACK_TIMEOUT_MS,
-        signal: fallbackCtrl.signal,
-        idempotencyKey,
-        ...(images.length ? { images } : {}),
+        timeout: SEND_FALLBACK_TIMEOUT_MS, signal: fallbackCtrl.signal, idempotencyKey, ...metaOpt, ...(images.length ? { images } : {}),
       });
     } finally {
       deltaBatcher.reset();
@@ -646,6 +641,11 @@ export function useTeachingSession(deps: TeachingSessionDeps) {
       if (evaluationUrl.value) router.replace(evaluationUrl.value);
     }, 1000);
   }
+
+  const offBoardSubmit = onBoardSubmitRequest((prompt) => {
+    if (!typing.value && !completed.value && !finalizing.value && !checkpointPending.value) void doSend(prompt);
+  });
+  onScopeDispose(offBoardSubmit);
 
   return {
     // 发送链路

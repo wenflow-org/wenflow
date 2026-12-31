@@ -83,9 +83,11 @@ interface ClarificationContract {
     question: string | null        // 具体张力/问题，不是主题词
     evidence: string[]             // 用户原话/术语
   }
+  motivation: string | null        // 用户为何现在想学/解决
+  painPoints: string[]             // 已知卡点与痛点
   baseline: {
     known: string[]                // 有证据的已知（术语、经历、作品、判断）
-    unknown: string[]              // 明确未知；propose 回合必须为空
+    unknown: string[]              // 明确未知；提案轮可保留，不参与门控
     misconceptions: string[]       // 有证据的误解
     evidence: string[]             // 基线证据：用户原话/具体经历，不写等级标签
   }
@@ -96,6 +98,7 @@ interface ClarificationContract {
     statement: string | null       // 什么证据出现算「通了/解决了」
   }
   constraints: {
+    availableTime?: string
     timePerSessionMin?: number
     totalBudgetHours?: number
     deadline?: string
@@ -233,8 +236,8 @@ open ──► probe ──► propose ──► confirm
 
 - `stage` / `phase` → `understanding`，`isCompleted` → false；
 - `confirmedProposal` → null（前端不再出确认卡）；
-- `reply` → 「在给你排方案前，我还需要确认一件事：<最高优先级的 unknown>」；没有可问的 unknown 时按缺口给兜底问句（问核心问题 / 问什么算通了 / 追问基线里那条未决项）；
-- `nextQuestions` / `quickReplies` 同步替换，`runtimeEnvelope.contextUpdate.nextState` 同步改写，防止持久化层把 proposing 写回去。
+- `reply` → 「在给你排方案前，我还需要确认一件事：<最高优先级的 unknown>」；没有可问的 unknown 时按缺口给兜底问句（`core.question` / `stopping.statement` / `baseline.evidence`）；
+- `nextQuestions` 设为 `[prompt]`，`quickReplies` 清空为 `[]`，`runtimeEnvelope.contextUpdate.nextState` 同步改写，防止持久化层把 proposing 写回去。
 
 ### 5.4 分诊
 
@@ -280,7 +283,7 @@ interface MilestoneRationale {
 }
 ```
 
-最后一个里程碑必须 `serves = stopping`，否则路径终点不产出停机证据。只服务「学科完整性」而不服务核心问题的里程碑要删掉或合并。
+非 `subject` 拓扑下最后一个里程碑必须 `serves = stopping`（由 `resolvePathTopologyPolicy(topology).requiresStoppingRationale` 控制，`subject` 教材/多单元平行拓扑豁免），否则路径终点不产出停机证据。只服务「学科完整性」而不服务核心问题的里程碑要删掉或合并。
 
 执行口径（2026-12-27 起）：**非阻断观测（flagged-only）**。
 

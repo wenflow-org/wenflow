@@ -4,23 +4,10 @@
 
     <!-- dash--empty：新手态（无任何路径）的语义钩子；两栏等高在 ≥1024 档对所有状态生效。 -->
     <main class="dash__main" :class="{ 'dash--empty': pageState === 'empty' }">
-      <!-- 问候栏：日期行 + 页面名（2026-11-29 用户定稿）。
-           页头不再把服务端 headline（常是单门课的阶段名）当整页主标题——同一个页面上
-           会和「今日行动」「进行中路径」把同一门课强调多遍；这里只做标准页名，
-           具体学什么收进「今日行动」卡片。 -->
       <div v-if="!loadError" class="greet">
-        <!-- 眉题行（2026-11-29 定稿）：只留日期。原先右上角挂「状态」与「连续 N 天」
-             两颗彩色胶囊，与整页灰白+主蓝的克制配色相比反而成了视觉噪点：
-             连续天数并进「近 7 天节奏」汇总行，状态收成卡片底部的浅灰文字链接。 -->
-        <div class="greet__eyebrow">
-          <span class="greet__date">{{ dateText }}</span>
-        </div>
         <div class="greet__main">
-          <!-- P3-39（设计评审）：视觉主标题原是无语义 strong，h1 挂在今日行动卡 14px 任务标题上
-               （大纲与视觉权重倒挂）——页头升 h1（读屏大纲恢复页面结构）。
-               2026-11-29 用户定稿：主标题固定为「学习台」，不再用服务端 headline
-               （它常是单门课的阶段名，会和行动卡/路径条把同一门课强调三遍）。 -->
           <h1 class="greet__headline">学习台</h1>
+          <span class="greet__date">{{ dateText }}</span>
         </div>
       </div>
 
@@ -645,7 +632,7 @@ const todayProgressText = computed(() => {
   const learned = `今日已学 ${done} 分钟`;
   if (!todayTask.value) return learned;
   if (todayTaskDone.value) return `今天这个任务已完成 · ${learned}`;
-  if (todayTaskStatus.value === 'in_progress') return `${learned} · 继续上次进度`;
+  if (todayTaskStatus.value === 'in_progress') return learned;
   return `${learned} · 这个任务还没开始`;
 });
 const todayProgressTitle = computed(() => todayProgressText.value);

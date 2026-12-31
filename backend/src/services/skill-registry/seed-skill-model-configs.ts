@@ -18,16 +18,11 @@
  */
 
 import { logger } from '../../utils/logger';
-import { getModelDefaults, getProviderCatalog, resolvesToRegisteredModel } from '../../config/models.config';
-import { parsePlatformAliasOverrides } from '../../config/platform-alias-overrides';
+import { getModelDefaults, getProviderCatalog, isModelAlias, resolvesToRegisteredModel } from '../../config/models.config';
 
 
 interface PlatformApiConfigSeedRow {
   defaultModel: string | null;
-  defaultReasoningModel: string | null;
-  chatModels?: string | null;
-  reasoningModels?: string | null;
-  lightModels?: string | null;
   defaultThinkingMode?: string | null;
 }
 
@@ -44,10 +39,6 @@ export interface SkillModelSeedPrisma {
       where: { id: string };
       select: {
         defaultModel?: true;
-        defaultReasoningModel?: true;
-        chatModels?: true;
-        reasoningModels?: true;
-        lightModels?: true;
         defaultThinkingMode?: true;
       };
     }): Promise<PlatformApiConfigSeedRow | null>;
@@ -57,7 +48,7 @@ export interface SkillModelSeedPrisma {
 
 interface SkillModelSeedEntry {
   skillId: string;
-  /** 空串 = 继承平台默认模型；也可写逻辑别名（chat / reasoning / light），不要写具体模型 id */
+  /** 空串 = 继承平台默认模型；2026-12-31 起不再写入遗留别名（chat / reasoning / light） */
   model: string;
   thinkingMode: 'disabled' | 'default'; // disabled: 思考档关；default: 跟随上游
 }
@@ -66,8 +57,7 @@ interface SkillModelSeedEntry {
  * 「行为差异」定稿（2026-09-05 双模型×流式实测结论）
  *
  * thinkingMode 全 disabled：实测思考档是纯负担（TTFT 30-120s / 524 限流 / 输出更短）。
- * 除下方明确绑定 light 别名的后台抽取节点外，模型一律留空（继承平台默认）：
- * 要换模型应在「Skill 运行时」里显式选择（覆盖矩阵会标成「技能覆盖」）。
+ * 模型一律留空（继承平台单一默认模型）：要换模型应在「Skill 运行时」里显式选择具体模型 ID。
  *
  * - aux/handler-only skill 不在此表（未在此配置即沿用平台默认）
  */
@@ -76,19 +66,9 @@ export const SKILL_MODEL_SEED: SkillModelSeedEntry[] = [
   { skillId: 'path-kc-mapping',                        model: '', thinkingMode: 'disabled' },
   { skillId: 'path-reviewer',                    model: '', thinkingMode: 'disabled' },
   { skillId: 'path-task-design',                   model: '', thinkingMode: 'disabled' },
-  /**
-   * 资料预处理两节点（2026-12-07）：只做 JSON 抽取/语义摘要，不参与对话与教学判断。
-   * 绑定逻辑别名 `light`（由模型层展开为具体部署，见 gateway/api-gateway/model-alias.ts），
-   * 不写死模型 id——换供应商/换模型只改 llm-providers.json 的别名成员即可；
-   * 别名在当前目录缺失时路由层会回落到平台默认模型。
-   */
-  { skillId: 'path-material-brief',              model: 'light', thinkingMode: 'disabled' },
-  { skillId: 'path-material-collect',            model: 'light', thinkingMode: 'disabled' },
-  /**
-   * 课后知识增强（2026-12-07）：纯后台异步结构化抽取，不参与对话/教学判断。
-   * 绑定 `light` 别名以走部署方选择的轻量成员；目录未声明 light 时回落平台默认模型。
-   */
-  { skillId: 'profile-lesson-enrich',            model: 'light', thinkingMode: 'disabled' },
+  { skillId: 'path-material-brief',              model: '', thinkingMode: 'disabled' },
+  { skillId: 'path-material-collect',            model: '', thinkingMode: 'disabled' },
+  { skillId: 'profile-lesson-enrich',            model: '', thinkingMode: 'disabled' },
   { skillId: 'simulation-persona-designer', model: '', thinkingMode: 'disabled' },
   { skillId: 'teaching-turn',                    model: '', thinkingMode: 'disabled' },
   { skillId: 'teaching-board-design',            model: '', thinkingMode: 'disabled' },
@@ -97,7 +77,7 @@ export const SKILL_MODEL_SEED: SkillModelSeedEntry[] = [
   { skillId: 'teaching-peer-reinforcement',               model: '', thinkingMode: 'disabled' },
   { skillId: 'profile-adaptive-copy',           model: '', thinkingMode: 'disabled' },
   { skillId: 'teaching-wrapup',                   model: '', thinkingMode: 'disabled' },
-  { skillId: 'profile-learning-predict',               model: 'light', thinkingMode: 'disabled' },
+  { skillId: 'profile-learning-predict',               model: '', thinkingMode: 'disabled' },
   { skillId: 'simulation-goal-dialogue',    model: '', thinkingMode: 'disabled' },
   { skillId: 'simulation-learn-turn',       model: '', thinkingMode: 'disabled' },
   { skillId: 'simulation-memory-curate',             model: '', thinkingMode: 'disabled' },
@@ -198,25 +178,10 @@ export async function seedSkillModelConfigsIfEmpty(
 }
 
 /**
- * 目录内首个可用模型（优先 tier 命中，否则退回第一个）——文件 `defaults` 自身也可能被手改到
- * 目录外（`parseLlmProvidersConfig` 只校验结构、不校验 defaults 是否注册），归一化目标必须是
- * 目录内模型，否则会把 DB 默认改成一个同样无可用渠道的 id。
- */
-function firstRegisteredModelId(tier: 'chat' | 'reasoning'): string | null {
-  const models = getProviderCatalog().filter((p) => p.enabled).flatMap((p) => p.models);
-  return (models.find((m) => m.tier === tier) ?? models[0])?.id ?? null;
-}
-
-/**
- * #177：平台默认模型字段（defaultModel / defaultReasoningModel）必须能解析到 llm-providers.json 注册目录。
- * 解析不到（值非空、且不是已注册别名/裸 id/限定式引用）时按 File-as-Truth 归一化回目录声明的
- * 默认（{chat, reasoning}）并告警——这是消除故障本身（否则这些模型会被当作字面 id 发给上游，
- * 无可用渠道 → transport 失败 → skill 静默规则兜底）。空值不算漂移（交给 env/下游兜底）。
- * 只改「确实解析不到目录」的字段，不覆盖合法配置。
- * 2026-12-30（D-06）：defaultEvaluationModel 已退出生效面，不再读取/归一化/回写；DB 列仅作遗留保留。
- *
- * 仅在启动 seed 时调用；目录热重载后 api-gateway 只刷新注册表，不会重跑本归一化。
- * （#177 下线目录外默认门禁后，DB 默认值原样参与路由；本函数只负责启动期修复。）
+ * 平台默认模型只读启动检查（BYOK 优先）：
+ * 不再自动改写 DB 中的 defaultModel / defaultReasoningModel；
+ * 若指向公开 llm-providers.json 目录之外，仅记录 info 日志，运行期按用户/部署配置原样生效。
+ * 2026-12-30（D-06）：defaultEvaluationModel 已退出生效面，不再读取或回写。
  */
 export async function normalizePlatformModelDefaults(systemPrisma: SkillModelSeedPrisma): Promise<number> {
   try {
@@ -224,55 +189,37 @@ export async function normalizePlatformModelDefaults(systemPrisma: SkillModelSee
       where: { id: 'platform' },
       select: {
         defaultModel: true,
-        defaultReasoningModel: true,
-        chatModels: true,
-        reasoningModels: true,
-        lightModels: true,
       },
     });
     if (!platform) return 0;
 
-    const overrides = parsePlatformAliasOverrides(platform);
-    const { chat, reasoning } = getModelDefaults();
-    const chatTarget = resolvesToRegisteredModel(chat, overrides)
-      ? chat
-      : (firstRegisteredModelId('chat') ?? chat);
-    const reasoningTarget = resolvesToRegisteredModel(reasoning, overrides)
-      ? reasoning
-      : (firstRegisteredModelId('reasoning') ?? chatTarget);
-
-    // #177 已下线：env 兜底（DB 未配默认时的最后来源）指向目录外时仅启动期告警；
-    // 运行期 env 值即使不在目录内也原样生效（不再回落到文件默认）。
-    for (const [envKey, tier] of [['AI_MODEL', 'chat'], ['AI_MODEL_REASONING', 'reasoning']] as const) {
-      const value = String(process.env[envKey] || '').trim();
-      if (value && !resolvesToRegisteredModel(value, overrides)) {
-        logger.warn('[seed-skill-model] env 默认模型不在已注册目录（运行期仍会原样生效）', {
-          envKey,
-          value,
-          tier,
-        });
-      }
+    const envModel = String(process.env.AI_MODEL || '').trim();
+    if (envModel && isModelAlias(envModel)) {
+      logger.warn('[seed-skill-model] AI_MODEL 仍使用已废弃的逻辑别名，建议改为上游实际支持的具体模型 ID', {
+        envKey: 'AI_MODEL',
+        value: envModel,
+      });
+    } else if (envModel && !resolvesToRegisteredModel(envModel)) {
+      logger.info('[seed-skill-model] env 默认模型不在公开目录内，按自定义 BYOK 配置原样生效', {
+        envKey: 'AI_MODEL',
+        value: envModel,
+      });
     }
 
-    const fixes: Record<string, string> = {};
-    if (!resolvesToRegisteredModel(platform.defaultModel, overrides)) fixes.defaultModel = chatTarget;
-    if (!resolvesToRegisteredModel(platform.defaultReasoningModel, overrides)) fixes.defaultReasoningModel = reasoningTarget;
-    if (!Object.keys(fixes).length) return 0;
-
-    await systemPrisma.platform_api_configs.update({
-      where: { id: 'platform' },
-      data: { ...fixes, updatedAt: new Date() },
-    });
-    logger.warn('[seed-skill-model] 平台默认模型指向注册目录外，已按 llm-providers.json 声明默认归一化', {
-      before: {
-        defaultModel: platform.defaultModel,
-        defaultReasoningModel: platform.defaultReasoningModel,
-      },
-      after: fixes,
-    });
-    return Object.keys(fixes).length;
+    const dbDefault = String(platform.defaultModel || '').trim();
+    if (dbDefault && isModelAlias(dbDefault)) {
+      logger.warn('[seed-skill-model] 平台 defaultModel 仍使用已废弃的逻辑别名，建议改为上游实际支持的具体模型 ID', {
+        field: 'defaultModel',
+        value: dbDefault,
+      });
+    } else if (dbDefault && !resolvesToRegisteredModel(dbDefault)) {
+      logger.info('[seed-skill-model] 平台默认模型不在公开目录内，按 BYOK 配置原样保留（不覆写 DB）', {
+        kept: { defaultModel: dbDefault },
+      });
+    }
+    return 0;
   } catch (err) {
-    logger.warn('[seed-skill-model] 平台默认模型归一化失败（不阻断启动）', {
+    logger.warn('[seed-skill-model] 平台默认模型只读检查失败（不阻断启动）', {
       error: err instanceof Error ? err.message : String(err),
     });
     return 0;

@@ -72,12 +72,9 @@
     <!-- 生成式知识可视化画布（2026-12-10）：隔离沙箱 iframe 渲染，支持语义 SVG 与克制微交互。 -->
     <VisualCanvasSandbox
       v-else-if="isVisualCanvas && visualCanvasSpec"
-      :html="visualCanvasSpec.html"
-      :title="visualCanvasSpec.title"
-      :interactive="visualCanvasSpec.interactive"
-      :dark="isDark"
-      :show-expand="!noZoom"
-      @expand="zoomed = true"
+      :html="visualCanvasSpec.html" :title="visualCanvasSpec.title"
+      :interactive="visualCanvasSpec.interactive" :interactive-board="visualCanvasSpec.interactiveBoard"
+      :dark="isDark" :show-expand="!noZoom" @expand="zoomed = true"
     />
     <!-- 二维图型（grid/matrix/compare/quadrant/bipartite/board）：确定性渲染器直接产出 SVG 字符串。
          所有文字都已转义、颜色/虚线都过白名单（后端 + 渲染器两道），可以安全内联。 -->
@@ -100,10 +97,8 @@
       <div v-if="zoomed" class="figure-zoom" :class="{ 'figure-zoom--dark': isDark }" role="dialog" aria-modal="true" aria-label="教学图放大" @click="zoomed = false">
         <div v-if="isVisualCanvas && visualCanvasSpec" class="figure-zoom__canvas figure-zoom__canvas--visual" @click.stop>
           <VisualCanvasSandbox
-            :html="visualCanvasSpec.html"
-            :title="visualCanvasSpec.title"
-            :interactive="visualCanvasSpec.interactive"
-            :dark="isDark"
+            :html="visualCanvasSpec.html" :title="visualCanvasSpec.title"
+            :interactive="visualCanvasSpec.interactive" :interactive-board="visualCanvasSpec.interactiveBoard" :dark="isDark"
           />
         </div>
         <div v-else-if="!isPositionLine && zoomRendered" class="figure-zoom__canvas" @click.stop v-html="zoomRendered.svg" />
@@ -226,12 +221,9 @@ const visualCanvasSpec = computed(() => {
   if (!isVisualCanvas.value) return null;
   const spec = (props.figure?.spec ?? {}) as Record<string, unknown>;
   const html = typeof spec.html === 'string' ? spec.html : '';
-  if (!html) return null;
-  return {
-    title: typeof spec.title === 'string' ? spec.title : '',
-    html,
-    interactive: spec.interactive === true,
-  };
+  const ib = spec.interactiveBoard && typeof spec.interactiveBoard === 'object' ? (spec.interactiveBoard as never) : null;
+  if (!html && !ib) return null;
+  return { title: typeof spec.title === 'string' ? spec.title : '', html, interactive: spec.interactive === true || Boolean(ib), interactiveBoard: ib };
 });
 const specRendered = computed(() => {
   if (isPositionLine.value || isVisualCanvas.value) return null;

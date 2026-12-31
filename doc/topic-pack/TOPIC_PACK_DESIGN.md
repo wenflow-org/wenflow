@@ -125,8 +125,7 @@ model topic_pack_validation_runs {
   验课 canary 也以此判 G1。
 - 归一化：单条 ≤ 200 字、最多 20 条、去重保序；存库时空列表写 `null`，读库损坏一律回落 `[]`。
   不校验「exclude 必须与 include 不重叠」——运营可以先划大范围再排除子项。
-- 状态机：`draft` 进入 `active` 后进入 `archived`；`active` 与 `archived` 都可回退 `draft` 重新编辑；
-  非法跃迁返回中文原因。入口开放条件固定为 `status === 'active' && entryEnabled === true`（`isEntryOpen`）。
+- 状态机：`draft` 可直接进入 `active` 或 `archived`；`active` 可进入 `archived`；`active` 与 `archived` 都可回退 `draft` 重新编辑；非法跃迁返回中文原因。入口开放条件固定为 `status === 'active' && entryEnabled === true`（`isEntryOpen`）。
 - 口令：≥ 4 位，`bcrypt` 存哈希；显式 `topicPackId` 与入口链接都校验口令，部署默认专题不校验（见 §6.3）；后台不经手明文。
 
 ---
@@ -148,14 +147,13 @@ model topic_pack_validation_runs {
 
 - 白名单根 `TOPIC_PACK_ALLOWED_ROOTS`（优先 `path.delimiter` 分隔，非 Windows 下支持 POSIX `:`，同时兼容 `;`）；未配置则**该来源不可用**（fail-closed）。
 - 运营填白名单内的子目录；`realpath` + 前缀校验防穿越，单次 ≤ `LOCAL_DIR_MAX_FILES = 120` 个文件。
-- 重扫按 `contentHash`（抽取后 Markdown 的 sha256）做三态 diff：新增入库、内容变化更新、
-  源文件消失移除。未变化零写入，可反复点。
+- 重扫按 `contentHash`（抽取后 Markdown 的 sha256）做三态 diff：新增入库、内容变化更新、源文件消失时**软归档**（`archiveMaterial` + 删索引行，保留历史磁盘正文防在学渐进路径 404）。未变化零写入，可反复点。
 
 ### 5.3 MCP（mcp）
 
 - 复用现有 `McpGateway`：选 server + tool + 参数模板，同步时取回文本。
 - `extractMcpText` 兼容常见返回形状；`splitMcpDocument` 按 Markdown 标题切分为独立资料快照。
-- `sourceRef` 记录工具寻址串（如 `serverId:toolName` 或已配置工具 id），便于回溯；工具失败进 `failed[]`，已成功部分照常入库。
+- `sourceRef` 记录工具寻址串（如 `serverId:toolName` 或已配置工具 id），便于回溯；同 `toolId` 上游消失的旧快照同样执行**软归档**；单次 MCP 工具抛错 / `isError` / 空文本直接抛 `TopicPackError(..., 502)` 整体失败，仅切分后的单篇解析失败或超 100 份上限才记入 `failed[]` 且不阻塞其余文档。
 - **不做实时检索**，理由见 §2.1。
 
 ### 5.4 生命周期
@@ -249,9 +247,8 @@ model topic_pack_validation_runs {
 单画像流程：
 
 1. **正交主题场景合成与画像复用（Topic Pack v2）**：`topic-pack-validation-scenario.service.ts` 基于当前专题包的 `title/audience/scopeInclude/scopeExclude` 与 L0 地图，确定性生成三类正交试课角色——`novice_urgent`（新手急用）、`experienced_systematic`（进阶体系）、`boundary_probe`（边界探针；仅当包声明了 `scopeExclude` 时出现，正向角色绝不注入 `scopeExclude` 以避免污染）。通过 `storyContextOverride` 覆盖虚拟学习者当次目标情境，保留其真实沟通风格与节奏特征，即便环境里只有 1 个带账号的 `builtin` 画像，也可安全复用于 2 个正交角色，彻底消除「拿线性代数画像测客服专题导致 G3=0」的样本错配。
-2. `createSessionForProfile(profileId, { storyIndex: 0, topicPackId, storyContextOverride })` 创建仿真会话。
-3. 驱动 Goal：`executeSingleStep` 循环（默认 ≤ 18 轮），收敛后 `advanceToPathGeneration`
-   → `waitForPathReady`（默认 10 分钟）。
+2. `createSessionForProfile(profileId, { hasStoryContextOverride: true, storyContextOverride: input.syntheticStory, topicPackId: input.packId, blackboxOperatorId: 'topic-pack-validator' })` 创建仿真会话（必须传 `hasStoryContextOverride: true`，否则会忽略 override 改读原故事池）。
+3. 驱动 Goal 与 Path：`drivePersonaSession` 走 `blackbox-api` 单轨（`blackboxVirtualLearnerRunner.runCommand` + `autoStep` 循环驱动 Goal，`observe` 轮询直至出现 `start_learning`）。
 4. 整段用 `runWithContext({ userId, sourceEntry: 'simulation', callerAgent: 'simulation-agent', sessionId })`
    包裹，否则 `agent_call_logs.sessionId` 为空、成本归零。
 
@@ -312,7 +309,7 @@ model topic_pack_validation_runs {
 - 导出物 = 声明 + 每份资料正文 + 校验和；**不含**账号、口令哈希、创建人等运维字段。正文缺失的记录跳过并计入 `skipped`。
 - 导入**总是建新包**（新 id、新 slug；重名自动加 `-2`），从不覆盖已有包。
 - 正文按 `parseDocument` 重新解析（与上传同闸门），不信任外部结构声明。
-- `checksum` 不匹配的文件记 `failed`，不入库，不整体失败；导入结果返回 `added/failed`。
+- `checksum` 不匹配的文件记 `failed`，不入库；若最终 `added === 0` 会抛 400 并回滚删除新包及目录。`materials.length > 1000` 直接 400 拒绝，`failed` 明细最多返回 20 条。
 - 导入整包请求体上限 `TOPIC_PACK_IMPORT_BODY_LIMIT = '50mb'`（独立于全局 2mb 限制，仅在 admin 鉴权后生效）。容量承诺是「单包 ≤100 份**且**整包 ≤50MB」：导出侧没有总量上限（每份 markdown 全量入包），超过 50MB 的合法导出包无法回导，需要拆分后再导入。
 - 版本不认识直接拒绝（`TOPIC_PACK_EXPORT_VERSION = 1`）。
 
@@ -421,7 +418,7 @@ G3 的「引用」只统计**落在包内资料上**的 `materialRefs`；分母�
 |---|---|
 | 上传 | 2 份 md → `added=2`；字符数 247/195、章节数 4/4；落盘 `topic-<packId>/` 下 2 组 md+json |
 | 本地目录 | 首次 +2 → 重扫零写入 → 改内容 ~1 → 删文件 -1；白名单外绝对路径与相对上跳均 403 |
-| MCP | DeepWiki `read_wiki_contents` → 12 份快照（378 页超 12 份上限被如实拒绝，2 页空内容被解析闸门拒） |
+| MCP | DeepWiki `read_wiki_contents` → 12 份快照（该实测发生在旧 12 份上限时期；现行上限已放宽至 100 份） |
 | 口令 | 缺码/错码 403、对码 200、chips 同规则、后台无哈希无明文、关入口与归档 404 |
 
 **四场景验课**（G1 canary 必须 0 / G2 路径就绪 / G3 资料引用 / G4 成本已知）

@@ -29,7 +29,7 @@
 
 ## 3. 传递规则（故事 → Goal → Path）
 
-解析实现：`backend/src/modules/virtual-lab/story-demand.ts`
+解析实现：`backend/src/core/story-demand.ts`（`backend/src/modules/virtual-lab/story-demand.ts` 保留兼容 re-export）
 
 ### 3.1 当次诉求优先级
 

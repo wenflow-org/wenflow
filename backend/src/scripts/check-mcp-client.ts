@@ -4,16 +4,15 @@
  * 目的（Phase 0 试点）：
  *   1. 验证 McpClient 能对真 MCP server 完成 initialize / tools/list / tools/call；
  *   2. 用「同一 provider 的 REST 通道」做对照，diff 两条通道的结果集合与延迟
- *      （公益 Tavily 同时提供 /mcp 与 /api/tavily/search，且同一底层引擎）。
+ *      （例如同时提供 /mcp 与 /api/tavily/search 的兼容服务）。
  *
  * 用法：
- *   npm --prefix backend run mcp:check
- *   npm --prefix backend run mcp:check -- "Tavily search API"
+ *   MCP_ENDPOINT=https://your-mcp.example/mcp TAVILY_API_URL=https://api.tavily.com/search npm --prefix backend run mcp:check -- "Tavily search API"
  *
  * 环境变量：
- *   MCP_ENDPOINT   默认 https://tavily.fuhuagoogle.top/mcp
+ *   MCP_ENDPOINT   必填，目标 MCP Server 端点（如 https://your-mcp.example/mcp）
  *   MCP_API_KEY    缺省回退 TAVILY_API_KEY
- *   TAVILY_API_URL REST 对照端点，默认 https://tavily.fuhuagoogle.top/api/tavily/search
+ *   TAVILY_API_URL REST 对照端点，默认 https://api.tavily.com/search
  *   MCP_TOOL       默认 tavily_search
  *
  * 退出码：成功 0；失败 1。
@@ -23,8 +22,7 @@ import 'dotenv/config';
 import { McpClient, McpClientError } from '../core/mcp/McpClient';
 import { safeHttpRequest } from '../utils/safe-http';
 
-const DEFAULT_MCP_ENDPOINT = 'https://tavily.fuhuagoogle.top/mcp';
-const DEFAULT_REST_ENDPOINT = 'https://tavily.fuhuagoogle.top/api/tavily/search';
+const DEFAULT_REST_ENDPOINT = 'https://api.tavily.com/search';
 const DEFAULT_TOOL = 'tavily_search';
 const MAX_RESULTS = 5;
 
@@ -61,11 +59,17 @@ function sameSet(a: string[], b: string[]): number {
 }
 
 async function main(): Promise<void> {
-  const endpoint = (process.env.MCP_ENDPOINT || DEFAULT_MCP_ENDPOINT).trim();
+  const endpoint = (process.env.MCP_ENDPOINT || '').trim();
   const apiKey = (process.env.MCP_API_KEY || process.env.TAVILY_API_KEY || '').trim();
   const restEndpoint = (process.env.TAVILY_API_URL || DEFAULT_REST_ENDPOINT).trim();
   const toolName = (process.env.MCP_TOOL || DEFAULT_TOOL).trim();
   const query = readQueryArg();
+
+  if (!endpoint) {
+    console.error('[mcp:check] FAIL 缺少 MCP_ENDPOINT（请显式指定目标 MCP Server 端点）');
+    process.exitCode = 1;
+    return;
+  }
 
   if (!apiKey) {
     console.error('[mcp:check] FAIL 缺少 MCP_API_KEY / TAVILY_API_KEY');

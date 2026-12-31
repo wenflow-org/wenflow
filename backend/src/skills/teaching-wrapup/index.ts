@@ -869,9 +869,10 @@ export class SessionWrapupAgent {
       const parsedSummary = normalizeSummaryConstants(parsed?.summary);
       const parsedEvaluation = parsed?.evaluation;
 
-      const rawSummary = isSummary(parsedSummary)
-        ? parsedSummary
-        : buildFallbackSummary(input);
+      if (!isSummary(parsedSummary)) {
+        throw new Error('总结报告生成未返回有效结构，请重试');
+      }
+      const rawSummary = parsedSummary;
       // P1-11 确定性剥离兜底 + 内容算式复算 + 证据回链：统一经 core/lifecycle-hooks 执行
       const evidenceV2 = input.sessionInfo.evidenceMode === 'v2';
       const wrapupHookCtx: WrapupSummaryHookContext = {
@@ -948,25 +949,8 @@ export class SessionWrapupAgent {
       return result;
     } catch (e) {
       error = e instanceof Error ? e : new Error('Unknown error');
-      logger.error('[SessionWrapupAgent] 生成失败', { error });
-      const fallbackSummary = buildFallbackSummary(input);
-      result = {
-        summary: fallbackSummary,
-        evaluation: null,
-        summarySource: 'fallback',
-        evaluationSource: 'unavailable',
-        runtimeEnvelope: adaptToRuntimeEnvelope({
-          contract: SESSION_WRAPUP_FALLBACK_RUNTIME_CONTRACT,
-          artifact: { summary: fallbackSummary, evaluation: null },
-          phase: 'wrapup-generated',
-          status: 'failed',
-          isTerminal: false,
-          nextAction: 'finalize-session',
-          reason: error.message,
-          nextState: { stage: 'wrapup-generated', summarySource: 'fallback', evaluationSource: 'unavailable' },
-        }),
-      };
-      return result;
+      logger.error('[SessionWrapupAgent] 生成失败（禁止静默机械兜底，显式报错）', { error });
+      throw error;
     } finally {
       const durationMs = Date.now() - startTime;
       logger.debug('[SessionWrapupAgent] 执行结束', {

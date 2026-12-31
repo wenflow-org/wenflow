@@ -39,13 +39,14 @@
 ```jsonc
 { "enabled": false, "status": "disabled|ready|in_progress",
   "timezone": "Asia/Shanghai", "baseDate": "YYYY-MM-DD",
-  "dayIndex": 0, "simulatedNow": "ISO", "maxSimulatedDays": 90 }
+  "dayIndex": 0, "simulatedNow": "ISO", "maxSimulatedDays": 90,
+  "autoAdvance": false, "courseWeekdays": [1,2,3,4,5], "lessonsPerDay": 1 }
 ```
 
 ### 3.2 ② `GET /api/admin/virtual-learners/sessions/:sessionId/day-timeline?from=&to=&baseDate=`
 按天返回每日聚合状态：
 `dayLoad{lessons,minutes,fatigueBonus}` / `metrics{lss,ktl,lf,lsb}` / `pacing` / `perPath[]` /
-`signals[]` / `tasks[]` / `difficultyAdjustments[]` / `reviewQuota{limitLoad,usedLoad,remainingLoad}` /
+`signals[]` / `tasks[]` / `difficultyAdjustments[]` / `reviewQuota{limitLoad,usedLoad,remainingLoad,usedCount}` /
 `memory{traceCount,dueCount,fragileCount,stableCount,avgRetention}`。
 
 ### 3.3 ③ `POST /api/admin/virtual-learners/sessions/:sessionId/advance-day`
@@ -53,8 +54,8 @@
 // body
 { "days": 1, "runTasks": true }
 // 语义
-// - 校验 isVirtualLearner + dateSimulation.enabled；否则 409
-// - days 限 1..60；runTasks=true 时一次只能推进 1 天（多天推进使用 runTasks=false 纯记账）
+// - 校验 requireBlackboxSession（拒绝非黑盒历史会话 409）+ isVirtualLearner + dateSimulation.enabled；否则 409
+// - days 限 1..60；runTasks 默认 false，runTasks=true 时一次只能推进 1 天且当天 completedChunks <= 0 时不推进时钟并返回 reverted: true
 // - 幂等：带 Idempotency-Key 请求头（或请求体 commandId，请求头优先）时，同 session 同键同请求体（days/runTasks）的重复调用回放已完成 receipt，不重复写；未带键的旧调用直通，不按 dayIndex 去重（重复调用会继续推进）
 // - 写：simulationClock.dayIndex++ / simulatedNow=endOfDay(baseDate+dayIndex) / history.push({...})
 // - runTasks=true 时：在模拟时钟上下文内用 baseDate+dayIndex 作为业务时间戳跑当天分配任务（重放）
@@ -111,10 +112,10 @@
   - `teaching-turn` / `profile-adaptive-copy` / `profile-learning-predict`：**间接感知**，分别经 `learnerPrediction`/`behavioralProfile`、`paceHint`/`warningCopy`、疲劳信号与概念台账体现负荷。
   - `profile-state-review` / `teaching-replan-attribution` / `teaching-peer-reinforcement` / `profile-concept-consolidate` / `profile-concept-load`：无直接时间输入（重排召回门由 `deriveReplanSignal` 阈值代码决定）。
 - **虚拟学习者模拟链**：
-  - `simulation-learn-turn`：接受可选 `temporalContext`（`prompts/core/simulation-learn-turn.yaml`），并经 `learnerMemory` 间接感知到期复习；受 `epistemicGrounding` 硬约束。
+  - `simulation-learn-turn`：技能契约接受可选 `temporalContext`（`prompts/core/simulation-learn-turn.yaml`），但现行 `blackbox-api` 单轨执行器（`blackbox-runner.autostep.ts`）**尚未接入 `getTemporalContext` 传入**；当前通过 `learnerMemory` 间接感知到期复习，受 `epistemicGrounding` 硬约束。
   - `simulation-goal-dialogue`：通过 `learnerMemory`（`dueReview` 等）间接感知。
   - `simulation-epistemic-grounding`：**保持无时间**（ESS 认知判决硬约束，保证 `sampledCorrectness` 与 persona 掌握度一致）。
-  - `simulation-persona-designer` / `scenario-designer` / `simulation-memory-curate`：无时间语义；`simulation-referee` / `actor-auditor` 仅读证据时间戳，不因跨日推进降低角色保真分。
+  - `simulation-persona-designer` / `simulation-scenario-designer` / `simulation-memory-curate`：无时间语义；`simulation-referee` / `simulation-actor-audit` 仅读证据时间戳，不因跨日推进降低角色保真分。
 
 **时间进入 skill 的 4 条通道**：
 1. `learnerMemory`（`mastered`/`dueReview`/`struggling`/`recentCompleted`）：经 `buildLearnerMemorySnapshot` → `getDueTraces` 缺省走 `simulatedNowOr()`。
@@ -134,7 +135,7 @@
 | 认知负荷（会话级） | `learning_metrics(metricType='session_load')` | `value`（均值） / `metadata.max` / `metadata.basisDist` |
 | 任务级负荷档位 | `subtasks` | `estimatedMinutes / cognitiveLoad / status / completedAt` |
 | 知识负荷（跨日） | `learning_metrics` + `restoreMetrics(asOf)` | `lss / ktl / lf / lsb` |
-| 干预（课内阶段路由） | 课堂事件历史（`AITeachingCoordinator.determineNextStage`） | `type='intervention'` + `occurredAt` + reason |
+| 干预（课内阶段路由） | 课堂事件历史（`teaching-turn-engine.evaluation.ts` 的 `determineNextStage`） | `type='intervention'` + `occurredAt` + reason |
 | 降载（回合级三路由） | 会话消息 `analysis`（`teaching-turn`） | `loadIndex`（<0.3 / 0.6–0.8 / >0.85） / `loadBasis` |
 | 难度调整 | `learner_evidence(evidenceType='task:difficulty:adjustment')` | `baseline / adjusted / direction / reasons[] / applied` |
 | 难度调整效果 | `measureTaskDifficultyEffects` | 同类理由缓解率、`Δlsb`（执行组 vs 对照组） |

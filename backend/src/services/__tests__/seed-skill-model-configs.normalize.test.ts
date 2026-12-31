@@ -1,8 +1,6 @@
 /**
- * #177 平台默认归一化（File-as-Truth）：平台默认字段指向 llm-providers.json 目录外时，
- * 归一化回目录声明默认；文件 defaults 自身也目录外时退到目录内首个可用模型。
- * 这是「目录外默认不得在运行期生效」的根因防护（启动期 + 目录热重载后都跑本函数）。
- * 2026-12-30（D-06）：defaultEvaluationModel 已退出生效面，不再归一化/回写（DB 列仅作遗留保留）。
+ * 平台默认模型只读启动检查（BYOK 优先）：
+ * 无论 DB 默认模型是否在 llm-providers.json 公开目录内，均不自动改写 DB。
  */
 export {}
 
@@ -38,7 +36,6 @@ interface PlatformConfigRecord {
   chatModels?: string | null
   reasoningModels?: string | null
   lightModels?: string | null
-  defaultThinkingMode?: string | null
 }
 
 function prismaStub(record: PlatformConfigRecord) {
@@ -58,7 +55,7 @@ function prismaStub(record: PlatformConfigRecord) {
   }
 }
 
-describe('#177 平台默认归一化', () => {
+describe('平台默认模型只读检查（BYOK 优先）', () => {
   beforeAll(() => {
     process.env.LLM_PROVIDERS_CONFIG = tempConfig
   })
@@ -68,14 +65,14 @@ describe('#177 平台默认归一化', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('平台默认指向目录外 → 归一化回文件声明默认', async () => {
+  it('自定义 BYOK 模型不在公开目录内 → 原样保留，不覆写 DB', async () => {
     writeRegistry({ chat: 'good-chat', reasoning: 'good-reason' })
     const { reloadLlmProvidersIfChanged } = await import('../../config/models.config')
     reloadLlmProvidersIfChanged(true)
     const { normalizePlatformModelDefaults } = await import('../skill-registry/seed-skill-model-configs')
     const { prisma, update } = prismaStub({
-      defaultModel: 'judge-outside',
-      defaultReasoningModel: 'good-reason',
+      defaultModel: 'deepseek-v4.1-flash',
+      defaultReasoningModel: 'custom-upstream-model',
       chatModels: null,
       reasoningModels: null,
       lightModels: null,
@@ -83,40 +80,11 @@ describe('#177 平台默认归一化', () => {
 
     const fixed = await normalizePlatformModelDefaults(prisma)
 
-    expect(fixed).toBe(1)
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ defaultModel: 'good-chat' }) })
-    )
+    expect(fixed).toBe(0)
+    expect(update).not.toHaveBeenCalled()
   })
 
-  it('文件 defaults 自身也目录外 → 归一化目标退到目录内首个模型', async () => {
-    writeRegistry({ chat: 'bad-chat', reasoning: 'bad-reason' })
-    const { reloadLlmProvidersIfChanged } = await import('../../config/models.config')
-    reloadLlmProvidersIfChanged(true)
-    const { normalizePlatformModelDefaults } = await import('../skill-registry/seed-skill-model-configs')
-    const { prisma, update } = prismaStub({
-      defaultModel: 'judge-outside',
-      defaultReasoningModel: 'judge-outside',
-      chatModels: null,
-      reasoningModels: null,
-      lightModels: null,
-    })
-
-    await normalizePlatformModelDefaults(prisma)
-
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          defaultModel: 'good-chat',
-          defaultReasoningModel: 'good-reason',
-        }),
-      })
-    )
-    // 遗产列不在归一化写入面：DB 里的 defaultEvaluationModel 原样保留，不被本函数改写
-    expect(update.mock.calls[0][0].data).not.toHaveProperty('defaultEvaluationModel')
-  })
-
-  it('默认值本身目录内 → 不改写（不覆盖合法配置）', async () => {
+  it('默认值在目录内 → 原样保留，不覆写 DB', async () => {
     writeRegistry({ chat: 'good-chat', reasoning: 'good-reason' })
     const { reloadLlmProvidersIfChanged } = await import('../../config/models.config')
     reloadLlmProvidersIfChanged(true)

@@ -19,10 +19,22 @@
       </span>
       <span class="composer__pending-note">{{ pendingImages.length }} / 4</span>
     </div>
+    <!-- 交互操作态上下文胶囊：发言前可见并可一键清除 -->
+    <div v-if="lastBoardTelemetry && !completed" class="composer__board-pill" role="status">
+      <span class="composer__board-pill-text">已附操作：{{ lastBoardTelemetry }}</span>
+      <button
+        type="button"
+        class="composer__board-pill-del"
+        title="本次发言不附带当前操作状态"
+        aria-label="移除当前操作状态"
+        @click="clearBoardInteraction"
+      >×</button>
+    </div>
     <!-- #224：本页编辑器与编辑态 textarea 共用 800 上限，后端在
          backend/src/routes/ai-teaching.routes.ts 以 TEACHING_MESSAGE_MAX_CHARS=800
          同口径强制（超限 400）；改一处必须同步改另一处。 -->
-    <div class="composer__box">
+    <div class="composer__row">
+      <div class="composer__box">
       <!-- 图片入口（用户发图给 AI 导师，模型支持视觉）：点击选文件，Ctrl+V 粘贴走 onComposerPaste -->
       <button
         type="button"
@@ -85,29 +97,27 @@
       >
         <svg viewBox="0 0 24 24" width="13" height="13"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg>
       </span>
-    </div>
-    <!-- 提示统一右带（goal 页同款口径）：快捷键与 AI 声明并到一条基线，不再两侧分散 -->
-    <div class="composer__hint composer__hint--single">
-      <span class="composer__hint-note">Enter 发送 · Shift+Enter 换行</span>
-      <AiContentNote />
-      <!-- 2026-12-19：手机上伴学不再占 composer 底部独立 48px 带，收进提示行右侧；桌面仍用右下浮动球。 -->
+      </div>
       <button
         v-if="!completed"
         type="button"
-        class="composer__peer-inline"
+        class="composer__peer-side"
+        :class="{ 'is-active': peerOpen, 'is-unread': peerUnread }"
+        :aria-expanded="!!peerOpen"
         aria-label="打开问流伴学"
+        title="问流伴学"
         @click="emit('open-peer')"
       >
-        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5Z"/></svg>
         <span>伴学</span>
-        <i v-if="peerUnread" class="composer__peer-inline-dot" aria-hidden="true"></i>
+        <i v-if="peerUnread" class="composer__peer-side-dot" aria-hidden="true"></i>
       </button>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import AiContentNote from '@/components/AiContentNote.vue';
+import { clearBoardInteraction, lastBoardTelemetry } from '@/utils/boardTelemetry';
 
 defineProps<{
   checkpointTakesComposer: boolean;
@@ -117,6 +127,7 @@ defineProps<{
   typing: boolean;
   checkpointPending: boolean;
   peerUnread: boolean;
+  peerOpen?: boolean;
   checkpoint: object | null;
   exitTicket: { status?: string } | null;
   registerImageInputEl: (el: unknown) => void;
@@ -135,3 +146,19 @@ const emit = defineEmits<{
   (e: 'open-peer'): void;
 }>();
 </script>
+
+<style scoped>
+.composer__board-pill {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; max-width: 720px; padding: 5px 10px;
+  border-radius: 999px; border: 1px solid color-mix(in srgb, var(--green, #059669) 36%, var(--line));
+  background: color-mix(in srgb, var(--green, #059669) 8%, var(--surface));
+  color: var(--ink); font-size: calc(12px * var(--mk-fs-scale, 1));
+}
+.composer__board-pill-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer__board-pill-del {
+  flex: none; border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  font-size: 15px; line-height: 1; padding: 0 4px;
+}
+.composer__board-pill-del:hover { color: var(--ink); }
+</style>

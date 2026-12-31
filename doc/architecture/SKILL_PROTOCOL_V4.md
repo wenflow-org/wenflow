@@ -62,7 +62,7 @@ deltaOutput: boolean         # 可选，默认 false；试验性条款，见 §5
 
 ### 2.3 字段类型受控词表
 
-`string | number | boolean | enum | object | object[] | string[]`
+`string | number | boolean | enum | object | object[] | string[] | number[]`
 
 - `enum` 的可选值必须在 `desc` 中列明（如"holistic | detail | balanced"）。
 - 后缀 `?` 表示可缺省（如 `object?`）；未标 `?` 的字段模型必须产出。
@@ -190,12 +190,12 @@ routings:
 ```text
 prompts/orchestration/<stage>.yaml
   → loader（services/field-routing/orchestration-file.ts：解析 + 校验 promptRole/render 值域、fieldId 唯一、routing 引用字段必须在 fields 声明，fail-fast）
-  → bootstrap 生成器（services/field-routing-bootstrap.service.ts：handoff 白名单/自环拒绝、组合语义校验）
+  → bootstrap 生成器（services/field-routing/field-routing-bootstrap.service.ts：handoff 白名单/自环拒绝、组合语义校验）
   → DB 三表 field_definitions / agent_contracts / agent_field_routings
 ```
 
 - **单源化**：编排文件是字段路由唯一声明源；字段定义只走编排文件。
-- **变更流程**：改字段/路由 = 改编排文件 + 跑 bootstrap（`npm --prefix backend run prompts:bootstrap`，或等启动灌入）；路由行的行级编辑也回写编排文件，走同一链路。
+- **变更流程**：改字段/路由 = 改编排文件 + 跑 `npm --prefix backend run prompts:seed-routings`（或全量对账 `prompts:orchestration:sync`）；路由行的行级编辑也先回写编排文件，再同步 DB。
 
 ## 3. 输入材料池（channels）
 
@@ -257,7 +257,7 @@ frontmatter 只含执行参数与溯源锚点（agentId/coreHash/coreVersion/温
 2. **字段冻结（Field Freeze）**：产物字段表与核心文件 fields 名/型逐一相等，编译器无权增删改。
 3. **含义冻结（Semantic Freeze）**：功能描述与执行规则的业务语义与核心文件等价——规则检查 + LLM judge 双查。judge 判"等价"自动通过；判"不确定"转人工复核；判"不等价"拒绝发布。
 
-> 编译链是**确定性渲染**：没有 LLM 编译改写环节，产物由核心文件直译（见 `routes/prompt-lab.ts` 的 publish-core）。
+> 编译链是**确定性渲染**：没有 LLM 编译改写环节，产物由核心文件直译（见 `routes/prompt-lab.ts` 与 `routes/prompt-lab.publish.handlers.ts` 的 publish-core）。
 
 ### 4.3 编译器全局注入条款（写入产物的边界约束块）
 
@@ -291,7 +291,7 @@ executeSkill(definition, {
 })
 ```
 
-所有 LLM skill 调用原则上走 `executeSkill` 统一入口；但存在 handler-only 直调型例外（直接 `callPrompt`，不进 `skillHandlers` / v4-aux 派发表）：`semantic-freeze-judge`、`final-alignment-reviewer`、`emergent-kc-extract`、`emergent-kc-feed-gate`，见 §5.6 与附录 A。
+所有 LLM skill 调用原则上走 `executeSkill` 统一入口；但存在 handler-only 直调型例外（直接 `callPrompt`，不进 `skillHandlers` / v4-aux 派发表）：`semantic-freeze-judge`、`final-alignment-reviewer`、`emergent-kc-extract`、`emergent-kc-feed-gate`、`teaching-board-design`，见 §5.6 与附录 A；另评测引擎 `services/prompt-ops/simulated-eval-engine.ts` 也按需直调 `callPrompt`。
 
 ### 5.3 标准输出包裹（SkillResult）
 
@@ -335,12 +335,12 @@ type SkillResult = {
 2. **保留字段**（handler 从输入对象剥离，不进入 user payload）：
    - `__prompt`：PromptCallContext 透传（`requestPath`/`userId`/`retryBudget`/`assistantMessages`/...），另支持 `callerAgentId`/`callerAction` 写入 gateway caller。
    - `__fallback`：调用方显式注入的确定性兜底值（属调用方决策，非系统降级；runAux 不按 core 策略自动降级）。
-   - `__onFailure`：`'throw' | 'fallback'`，覆盖 core 声明的默认策略（仅用于必须保持既有抛出契约的调用点，如 path-planning 的 goal-analysis）。
+   - `__onFailure`：`'throw' | 'fallback'`，覆盖 core 声明的默认策略（仅用于必须保持既有抛出契约的调用点）。
 3. **失败策略执行语义**（handler 行为必须与 core `params.failurePolicy` 一致）：
    - `propagate`：失败抛错（经 executor 记录 failed span 后重抛），由调用方 try/catch 决定降级。
    - `fallback`（历史兼容）：core 不再声明该值；存量数据带该值时 runAux 防御性按 `propagate` 处理并 warn，不产出降级产物。
    - `retry`：由 callPrompt 的 retryStrategy 与逻辑重试预算承载，handler 不重复实现。
-4. **failurePolicy 双词表映射**（唯一合法映射）：core 词表 → manifest 词表为 `propagate → blocking`、`fallback → deterministic`、`retry → retry`；两边一一对应，lint/parity 检查已硬约束。新文件不得创造第四种取值。
+4. **failurePolicy 双词表映射**（唯一合法映射）：`core` 词表仅可写 `propagate` / `retry`（`fallback` 已退出可写词表）；`manifest` 侧对应 `blocking` / `retry`（兼容读取历史 `deterministic-fallback` / `best-effort` / `none`）。新文件不得创造其他取值。
 5. **平台层例外**：`semantic-freeze-judge` 是发布流水线的 Gate #3，由 `services/prompt-lab/semantic-freeze-judge.ts` 直调 `callPrompt`，不注册进 `skillHandlers`；此外 handler-only 直调型 `final-alignment-reviewer`、`emergent-kc-extract`、`emergent-kc-feed-gate` 也由服务层直接 `callPrompt`（不进 `skillHandlers` / v4-aux 派发表）。新增直调例外须先修改本节。
 
 ## 6. 版本、发布与漂移检测
@@ -375,7 +375,7 @@ type SkillResult = {
 - **coreHash 对账只比基线**：`check-core-hash-parity`、`core-list` 发布状态、seed/sync 等只取
   `status='ACTIVE' AND variant IS NULL` 的行与 `prompts/core/*.yaml` 比对；实验臂内容按设计可与文件不同，
   不参与哈希对账（否则带臂 skill 会长期假 red）。
-- **prompt-lab 管理实验臂**（`/api/prompt-lab/variants/*`，见 `routes/prompt-lab-variants.ts`）：
+- **prompt-lab 管理实验臂**（`/api/admin/prompts/lab/variants/*`，兼容旧前缀 `/api/admin/prompt-lab/variants/*`，见 `routes/prompt-lab-variants.ts`）：
   `GET /variants/:skillId` 列基线+实验臂与生效后/同 KPI 窗口指标；`POST /variants/:skillId`
   克隆源版本（默认当前基线）建臂（需已有 ACTIVE 基线）；`PATCH /variants/:id` 调权重（仅 ACTIVE 臂）；
   `POST /variants/:id/stop` 停止实验臂（ARCHIVED 留档）；`POST /variants/:id/promote` 晋级为基线
@@ -455,7 +455,7 @@ coreHash 写入侧 = 编译发布流程（与 sourceHash 同批落库）；判�
 
 **平台直调（`registrationPoint: platform-direct`，service 直调、不进业务编排链）**
 
-- semantic-freeze-judge：发布流水线守门（extractor，`thinkingMode: disabled`；调用方式见 §5.6 平台层例外）。
+- 平台直调与异步审查（`noPromptFile: false`，含独立 core YAML 资产）：`semantic-freeze-judge`（发布流水线守门，`thinkingMode: disabled`）、`final-alignment-reviewer`（课末终局一致性审查）、`emergent-kc-extract`（新涌现知识点抽取）、`emergent-kc-feed-gate`（涌现知识点回流门控）。
 
 **code-only（无 LLM prompt 的确定性组件）**
 

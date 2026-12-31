@@ -17,6 +17,7 @@ export function useEvaluationActions(options: {
   router: Router;
   taskId: ComputedRef<string>;
   sessionId: ComputedRef<string>;
+  nextTask?: Ref<{ id: string; title: string; pathId: string } | null>;
   learningPathDetailBasePath: ComputedRef<string>;
   learningPathsPath: ComputedRef<string>;
   learnBasePath: ComputedRef<string>;
@@ -31,7 +32,7 @@ export function useEvaluationActions(options: {
   expandTranscriptForExport: () => Promise<boolean>;
 }) {
   const {
-    route, router, taskId, sessionId, learningPathDetailBasePath,
+    route, router, taskId, sessionId, nextTask, learningPathDetailBasePath,
     learningPathsPath, learnBasePath, sessionDetail, reportRef,
     exportingImage, completeTaskBusy, settleBlocked, subjectiveDifficulty,
     durationSeconds, transcriptExpanded, expandTranscriptForExport,
@@ -54,6 +55,15 @@ export function useEvaluationActions(options: {
       }
     }
     router.push(learningPathsPath.value);
+  };
+
+  const goNextTask = () => {
+    const next = nextTask?.value;
+    if (!next?.id) return;
+    router.push({
+      path: `${learnBasePath.value}/${next.id}`,
+      query: next.pathId ? { pathId: next.pathId } : undefined,
+    });
   };
 
   /** 结算门禁恢复：回到课堂继续最后一次作答（路径 id 有则带上，返回时仍能回到路径详情） */
@@ -356,16 +366,17 @@ export function useEvaluationActions(options: {
 
   /* ── 头部 ⋮ 子菜单（ImmersiveMenu 接管开合/点外关闭/Esc） ── */
 
-  function pickHeadMenu(kind: 'image' | 'pdf' | 'back' | 'continue' | 'complete') {
+  function pickHeadMenu(kind: 'image' | 'pdf' | 'back' | 'continue' | 'complete' | 'next') {
     if (kind === 'image') void exportImage();
     else if (kind === 'pdf') void exportPdf();
+    else if (kind === 'next') goNextTask();
     else if (kind === 'continue') void handleAction('continue-task');
     else if (kind === 'complete') void handleAction('complete-task');
     else goBackToPath();
   }
 
   return {
-    exportTranscriptOmitted, goBackToPath, goAnswerLastQuestion, handleAction, handleAdvisoryAction,
+    exportTranscriptOmitted, goBackToPath, goNextTask, goAnswerLastQuestion, handleAction, handleAdvisoryAction,
     formatTime, getExportFilename, exportImage, exportPdf, pickHeadMenu,
   };
 }

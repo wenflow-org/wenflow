@@ -24,6 +24,13 @@ The following checked-in baselines are ratchets: existing debt may shrink, but n
 - `.secret-scan-baseline.json` — historical credential fingerprints (SHA-256 only).
 - `backend/eslint-boundary-baseline.json` — database-boundary import violations in routes.
 - `backend/layering-budget-baseline.json` — oversized non-test backend files (per-directory budgets) and frozen cross-layer imports.
+- `backend/service-domain-coupling-baseline.json` — frozen cross-domain runtime imports between backend service domains (`freeze:check`).
+- `backend/skills-services-coupling-baseline.json` — frozen `skills <-> services` target module sets with set-diff enforcement (`freeze:check`).
+- `backend/route-skill-coupling-baseline.json` — frozen direct `routes -> skills` imports (`freeze:check`).
+- `backend/route-input-validation-baseline.json` — route input validation ratchet (`check:runtime-guards`).
+- `backend/route-error-envelope-baseline.json` — route error envelope ratchet (`check:runtime-guards`).
+- `frontend/filesize-baseline.json` — frozen oversized frontend source files (`freeze:check`).
+- `frontend/storage-access-baseline.json` — frontend storage access ratchet (`check:static`).
 - `frontend/scripts/token-literal-baseline.json` — raw design-token literals per file（手工迁移工具，当前不在 CI；运行 `npm --prefix frontend run tokens:literals:check` 自查）。
 - `prompts/orchestration/_reachability-baseline.json` — declared orchestration field reachability.
 
@@ -56,7 +63,7 @@ Known historical credential fingerprints requiring provider-side revocation and 
 
 ## Dependency Advisories
 
-- 2026-12-16 (round 1): upgraded `multer` to 2.5.0, `dompurify` to 3.5.1, and raised overrides to minimum versions `tar ^8.1.9`, `follow-redirects ^1.16.3`, `body-parser ^1.20.9`, `qs ^6.16.3`, `semver ^7.8.6`, `undici ^6.29.2`（lock 当前解析为 `tar 8.1.9` / `follow-redirects 1.16.3` / `body-parser 1.20.9` / `qs 6.17.2` / `semver 7.8.6` / `undici 6.29.2`；frontend 仅 override `follow-redirects ^1.16.3`）。`npm audit --omit=dev` high findings dropped from 10 to 3 and moderate from 2 to 0 across the three workspaces.
+- 2026-12-16 (round 1): upgraded `multer` to 2.5.0, `dompurify` to 3.5.1, and raised overrides to minimum versions `tar ^8.1.9`, `follow-redirects ^1.16.3`, `body-parser ^1.20.9`, `qs ^6.16.3`, `semver ^7.8.6`, `undici ^6.29.2`, and `ip-address ^10.7.4`（lock 当前解析为 `tar 8.1.9` / `follow-redirects 1.16.3` / `body-parser 1.20.9` / `qs 6.17.2` / `semver 7.8.6` / `undici 6.29.2`；frontend 仅 override `follow-redirects ^1.16.3`）。`npm audit --omit=dev` high findings dropped from 10 to 3 and moderate from 2 to 0 across the three workspaces.
 - 2026-12-16 (round 2): upgraded `zod` 3.25.76 to 4.6.7 in `backend` and `packages/contracts`, removed the unused `openai` dependency (the only transitive consumer of zod 3), and migrated zod 4 breaking usages (`required_error` / `invalid_type_error` / `errorMap` to `error`, `ZodError.errors` to `.issues`, strict unknown-key messages via the object error map, `z.record(key, value)`, `.default({})` to `.prefault({})`) across backend source and the runtime env validator. `npm audit --omit=dev` now reports **0 vulnerabilities** in `backend`, `frontend` and `packages/contracts`; backend typecheck, full tests, quality gate, build and health:fresh were re-run after the migration. Re-run after any dependency change.
 
 ## Database Backups

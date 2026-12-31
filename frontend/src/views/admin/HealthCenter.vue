@@ -1,9 +1,5 @@
 <template>
   <div class="mk-page">
-    <!-- 页头只留页名 + 报告新鲜度（轮询页不放刷新钮，强制复检走失败态重试与修复后 refresh(true)）。
-         2026-12-05 页头统一：新鲜度是「这份报告多旧」的事实，与成本页「统计截至 HH:mm」同类——
-         走副文（页名右侧一行），不进动作区。动作区是留给「用户能点的东西」的，
-         之前的 12px 灰字混在按钮队列里，既破坏等高也读不成读数。 -->
     <MkPageHead title="健康中心" :sub="refreshNote" :hint="refreshNoteTitle" />
 
     <!-- 运行时降级的原始来源（source/category × 次数）默认不进列表：
@@ -60,11 +56,6 @@
         <span class="mk-alert__msg">健康报告刷新失败，以下为上次结果</span>
         <button type="button" class="mk-alert__btn" :disabled="loading" @click="refresh(true)">{{ loading ? '重试中…' : '重试' }}</button>
       </div>
-      <!-- 「本页看什么？」引导卡 2026-09-29 撤除（用户：「这个说明文不需要占位了吧」）：
-           它原本的职责是解释「三个 tab 各是什么」，合一成页后三段标题自解释；
-           术语本身（ACTIVE / W1-W4 / 哈希漂移 / 遥测漂移…）在顶栏「运营术语表」的「健康」类下
-           有更细的词条，口径留在各段标题与卡片的 title 上，不必再占 48px 首屏。
-           下面删掉 kpi 前的引导卡后，概要 KPI 上移到首屏。 -->
 
       <!-- 概要 KPI（共享 MkKpi：标签 + 需处理数，0 = 好；点击落到具体项） -->
       <AdminKpiStrip label="健康概要">
@@ -223,10 +214,8 @@
           </div>
       </section>
 
-      <!-- 事件投递失败处置（2026-11-11 从「系统设置 → 运维工具」并回健康中心）：
-           2026-12-01 去重：上方「检查明细 → 事件投递死信」已经给出 0 正常，
-           健康时不再重复一张「事件投递 / 没有投递失败的事件」底卡。
-           只有死信数 > 0 时才挂处置面板；列表位置不变，异常出现即就位。 -->
+      <ModelChainHealthCard />
+
       <ServerToolsPanel v-if="outboxDeadCount > 0" id="hc-outbox" />
       </div>
     </template>
@@ -254,6 +243,7 @@ import { SEMANTICS_META } from './glossaryMeta'
 import { TERMS } from './terms'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
+import ModelChainHealthCard from './health/ModelChainHealthCard.vue'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'

@@ -17,17 +17,11 @@
         </div>
         <!-- 「上传资料」每屏只保留一个入口（2026-11-04：空资料库时页头 PRIMARY 与空态居中 CTA
              同屏重复）——空态显示居中 CTA，有资料后本按钮是唯一入口。同 V2LearningPaths。 -->
-        <button v-if="items.length" type="button" class="library__upload" :disabled="uploading" @click="openPicker">
+        <button v-if="items.length" type="button" class="library__upload" :disabled="uploading" :title="uploadRulesText" @click="openPicker">
           <Upload :size="16" :stroke-width="2" aria-hidden="true" />
           {{ uploading ? '上传中…' : '上传资料' }}
         </button>
       </header>
-
-      <!-- 格式 / 单文件上限 / 总计容量与 accept、上传前拦截同源（utils/materialUpload）。 -->
-      <details class="library__rules-details">
-        <summary class="library__rules-summary">单文件 ≤ 10 MB <span class="library__rules-more">查看格式</span></summary>
-        <p class="library__rules">{{ uploadRulesText }}</p>
-      </details>
 
       <p v-if="dragActive" class="library__drop-hint" role="status">松开即可上传</p>
 
@@ -130,6 +124,11 @@
               </div>
             </div>
             <div class="lib-card__actions">
+              <router-link
+                v-if="!item.usage?.pathCount"
+                :to="{ path: '/goal-conversation', query: { materialId: item.id } }"
+                class="lib-action lib-action--primary"
+              >去规划 →</router-link>
               <button type="button" class="lib-action" @click="openPreview(item)">
                 <Eye :size="15" :stroke-width="1.75" aria-hidden="true" />
                 预览
@@ -570,45 +569,6 @@ onMounted(load);
   color: var(--muted);
   font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.5;
-}
-
-.library__rules-details {
-  margin: -6px 0 0;
-  color: var(--muted);
-  font-size: calc(12.5px * var(--mk-fs-scale));
-  line-height: 1.55;
-}
-
-.library__rules-summary {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  list-style: none;
-  cursor: pointer;
-}
-
-.library__rules-summary::-webkit-details-marker {
-  display: none;
-}
-
-.library__rules-more {
-  color: var(--blue-deep);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.library__rules {
-  margin: 6px 0 0;
-  padding: 8px 12px;
-  border-radius: var(--wf-radius-md);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: calc(12px * var(--mk-fs-scale));
-  line-height: 1.6;
-  overflow-wrap: anywhere;
 }
 
 .library__upload {

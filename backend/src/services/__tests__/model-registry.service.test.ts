@@ -1,6 +1,7 @@
 export {}
 
 const platformFindFirst = jest.fn()
+const skillConfigsFindMany = jest.fn()
 const agentPromptsCount = jest.fn()
 const agentCallCount = jest.fn()
 
@@ -8,6 +9,7 @@ jest.mock('../../config/system-database', () => ({
   __esModule: true,
   default: {
     platform_api_configs: { findFirst: platformFindFirst },
+    skill_model_configs: { findMany: skillConfigsFindMany },
     agent_prompts: { count: agentPromptsCount }
   }
 }))
@@ -33,6 +35,7 @@ describe('model-registry.service（只读总览）', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM })
+    skillConfigsFindMany.mockResolvedValue([])
     agentPromptsCount.mockResolvedValue(0)
     agentCallCount.mockResolvedValue(0)
   })
@@ -65,23 +68,36 @@ describe('model-registry.service（只读总览）', () => {
     expect(light.degradedWhenRequiringThinking).toBe(false)
   })
 
-  it('DB 覆盖优先，并暴露 dbMembers', async () => {
-    platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM, chatModels: JSON.stringify(['deepseek-v4-pro']) })
-    const overview = await getModelRegistryOverview()
-    const chat = overview.aliases.find((item) => item.alias === 'chat')!
-    expect(chat.source).toBe('db-override')
-    expect(chat.dbMembers).toEqual(['deepseek-v4-pro'])
-    expect(chat.selected).toBe('deepseek-v4-pro')
-  })
-
-  it('DB 覆盖含未注册模型时给出告警且被忽略', async () => {
+  it('遗留 DB 覆盖列（chatModels）已退役，不再覆盖别名读数或告警', async () => {
     platformFindFirst.mockResolvedValue({
       ...BASE_PLATFORM,
-      chatModels: JSON.stringify(['not-registered', 'deepseek-flash'])
+      chatModels: JSON.stringify(['not-registered', 'deepseek-v4-pro'])
     })
     const overview = await getModelRegistryOverview()
-    expect(overview.warnings.some((w) => w.includes('未注册模型'))).toBe(true)
-    expect(overview.aliases.find((item) => item.alias === 'chat')!.selected).toBe('deepseek-flash')
+    const chat = overview.aliases.find((item) => item.alias === 'chat')!
+    expect(chat.source).toBe('code')
+    expect(chat.dbMembers).toBeNull()
+    expect(chat.selected).toBe('deepseek-flash')
+    expect(overview.warnings.some((w) => w.includes('未注册模型'))).toBe(false)
+  })
+
+  it('纯 BYOK：自定义具体模型 ID 不触发漂移告警；Skill 残留旧别名才告警', async () => {
+    const prevModel = process.env.AI_MODEL
+    delete process.env.AI_MODEL
+    try {
+      platformFindFirst.mockResolvedValue({ ...BASE_PLATFORM, defaultModel: 'custom-byok-model' })
+      skillConfigsFindMany.mockResolvedValue([
+        { skillId: 'custom-skill', model: 'another-custom-model' },
+        { skillId: 'legacy-skill', model: 'light' },
+      ])
+      const overview = await getModelRegistryOverview()
+      expect(overview.warnings.some((w) => w.includes('another-custom-model'))).toBe(false)
+      expect(overview.warnings.some((w) => w.includes('custom-byok-model'))).toBe(false)
+      expect(overview.warnings.some((w) => w.includes('legacy-skill→light') && w.includes('已废弃的逻辑别名'))).toBe(true)
+    } finally {
+      if (prevModel === undefined) delete process.env.AI_MODEL
+      else process.env.AI_MODEL = prevModel
+    }
   })
 
   it('平台默认模型为别名时给出解析结果与来源', async () => {

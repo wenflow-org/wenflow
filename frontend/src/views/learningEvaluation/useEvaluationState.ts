@@ -26,6 +26,8 @@ export function useEvaluationState() {
   const error = ref('');
   /** 课次是否已结算（见 probeTaskCompleted）：已结算则不再递「完成任务」入口 */
   const taskCompleted = ref(false);
+  /** 路径里的下一节任务（已结算且有后续课时时直通进入） */
+  const nextTask = ref<{ id: string; title: string; pathId: string } | null>(null);
   /** 结算失败时继续轮询：后端每 2 分钟自动重结算一次（预算 ≤3），前端不再让用户「重新进入」空等 */
   const finalizationRetrying = ref(false);
   const sessionDetail = ref<SessionDetail | null>(null);
@@ -114,7 +116,7 @@ export function useEvaluationState() {
   return {
     route, router, taskId, sessionId,
     learningPathDetailBasePath, learningPathsPath, learnBasePath,
-    loading, error, taskCompleted, finalizationRetrying, sessionDetail,
+    loading, error, taskCompleted, nextTask, finalizationRetrying, sessionDetail,
     reportRef, exportingImage, completeTaskBusy, settleBlocked, settleBlockedCopy,
     subjectiveDifficulty, wrapup, knowledgePoints, evaluationDegraded,
     isTimeoutFallback, wrapupSummaryDegraded, canRetryWrapup,

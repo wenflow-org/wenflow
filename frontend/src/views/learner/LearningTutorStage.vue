@@ -349,7 +349,7 @@
       :checkpoint-pending="checkpointPending"
       :checkpoint="checkpoint"
       :exit-ticket="exitTicket"
-      :peer-unread="peerUnread"
+      :peer-unread="peerUnread" :peer-open="peerOpen"
       :register-image-input-el="registerImageInputEl"
       :register-composer-el="registerComposerEl"
       @send="emit('send')"

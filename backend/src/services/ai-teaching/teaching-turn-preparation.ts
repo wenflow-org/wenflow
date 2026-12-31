@@ -7,7 +7,7 @@ import { parseAssessmentQuestion } from '../../utils/assessment-question';
 import { executeSkill, executeSkillWithResult, auxSkillDefinitionMap } from '../../skills';
 import { normalizeForKeywordMatch } from './checkpoint-shared';
 import { deriveTeachingRuntimeSignals, withTimeoutSignal } from './teaching-classroom-flow';
-import { buildDeterministicOpening, ensureOpeningActionLine, ensureOpeningLearnerWording, ensureOpeningMaterialGrounding, ensureOpeningSampleHonesty, ensureOpeningTaskMaterial, OPENING_GENERATION_TIMEOUT_MS } from './teaching-session-views';
+import { ensureOpeningActionLine, ensureOpeningLearnerWording, ensureOpeningMaterialGrounding, ensureOpeningSampleHonesty, ensureOpeningTaskMaterial, OPENING_GENERATION_TIMEOUT_MS } from './teaching-session-views';
 import { ensureOpeningFigure } from './teaching-opening-figure';
 import { auditExitTicketItemLeak } from './answer-leak-guard';
 import { figureKindCap } from './teaching-visual.service';
@@ -394,14 +394,14 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
           });
           continue;
         }
-        // 开场生成两次均失败：降级为确定性开场兜底，保证开课链路在模型不可用时仍可用。
-        logger.warn('[AITeaching] 开场交互块生成失败，降级为确定性开场', {
+        // 开场生成两次均失败：禁止静默降级成机械模板，显式报错让前端呈现可重试错误态。
+        logger.error('[AITeaching] 开场交互块生成失败（禁止静默机械兜底，显式报错）', {
           error: error instanceof Error ? error.message : String(error),
           userId: context.userId,
           taskId: context.taskId,
           topic: context.topic,
         });
-        return groundOpening(buildDeterministicOpening(context));
+        throw error instanceof Error ? error : new Error(String(error));
       }
     }
 
@@ -433,15 +433,12 @@ export async function generateOpening(context: TeachingScenarioContext): Promise
     return opening;
   }
 
-  logger.warn('[AITeaching] 开场交互块缺少有效结构，降级为确定性开场', {
+  logger.error('[AITeaching] 开场交互块缺少有效结构（禁止静默机械兜底，显式报错）', {
     userId: context.userId,
     taskId: context.taskId,
     topic: context.topic,
   });
-  return ensureOpeningLearnerWording(ensureOpeningSampleHonesty(
-    ensureOpeningFigure(ensureOpeningMaterialGrounding(buildDeterministicOpening(context), context), context),
-    context,
-  ));
+  throw new Error('开场生成未返回有效内容，请重试');
 }
 
 /**

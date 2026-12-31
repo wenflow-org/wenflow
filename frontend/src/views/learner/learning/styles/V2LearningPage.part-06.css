@@ -147,7 +147,7 @@
 .learn .tutor > .ready,
 .learn .tutor > .closure,
 .learn .tutor > .checkpoint {
-    width: calc(100% - 28px);
+    width: calc(100% - 32px);
     max-width: 720px;
     margin-left: auto;
     margin-right: auto;

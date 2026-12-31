@@ -18,7 +18,9 @@
  * 用法：
  *   node scripts/check-skills-services-coupling.mjs            # 校验
  *   node scripts/check-skills-services-coupling.mjs --update   # 解耦后收缩基线（只许下降）
+ *   node scripts/check-skills-services-coupling.mjs --selftest # 纯函数自测，不读仓库
  */
+import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -123,7 +125,62 @@ export function scanCoupling(srcDir = SRC) {
       }
     }
   }
-  return { counts, samples }
+  const targets = {}
+  for (const direction of Object.keys(counts)) {
+    targets[direction] = {
+      runtime: [...(countedTargets.get(`${direction} [runtime]`) || [])].sort((a, b) => a.localeCompare(b)),
+      typeOnly: [...(countedTargets.get(`${direction} [typeOnly]`) || [])].sort((a, b) => a.localeCompare(b)),
+    }
+  }
+  return { counts, targets, samples }
+}
+
+/**
+ * 纯函数对比：
+ * - 若基线包含 `*Targets` 数组：做集合差，任何不在基线集合中的新目标模块都判违规（即使总计数不变，防“删旧加新”绕过）；
+ * - 兼容旧版仅计数基线（`runtime`/`typeOnly` 数字）：若未带 `*Targets`，按 `now > before` 检查，允许 `--update` 平滑升级为集合基线。
+ */
+export function compareCoupling(currentTargets, currentCounts, baseline, samples = new Map()) {
+  const violations = []
+  let hasLegacyCountOnly = false
+
+  for (const [direction, current] of Object.entries(currentCounts)) {
+    const allowed = baseline.directions[direction]
+    if (!allowed) {
+      for (const kind of ['runtime', 'typeOnly']) {
+        if (current[kind] > 0) {
+          violations.push(`新增跨层依赖方向：${direction} [${kind}]（${current[kind]} 处，例：${samples.get(`${direction} [${kind}]`)}）`)
+        }
+      }
+      continue
+    }
+
+    for (const kind of ['runtime', 'typeOnly']) {
+      const targetKey = kind === 'runtime' ? 'runtimeTargets' : 'typeOnlyTargets'
+      const baselineTargets = allowed[targetKey]
+      if (Array.isArray(baselineTargets)) {
+        const allowedSet = new Set(baselineTargets)
+        const nowTargets = currentTargets?.[direction]?.[kind] || []
+        const added = nowTargets.filter((item) => !allowedSet.has(item))
+        if (added.length > 0) {
+          const preview = added.slice(0, 5).join(', ')
+          const suffix = added.length > 5 ? ` 等 ${added.length} 个` : ''
+          violations.push(
+            `新增跨层目标模块（集合差）：${direction} [${kind}]（+${added.length}：${preview}${suffix}）`
+          )
+        }
+      } else {
+        hasLegacyCountOnly = true
+        const before = Number(allowed[kind] || 0)
+        const now = current[kind]
+        if (now > before) {
+          violations.push(`跨层依赖上涨：${direction} [${kind}]（${before} → ${now}；例：${samples.get(`${direction} [${kind}]`)}）`)
+        }
+      }
+    }
+  }
+
+  return { violations, hasLegacyCountOnly }
 }
 
 function readBaseline() {
@@ -140,25 +197,80 @@ function readBaseline() {
   }
 }
 
-function writeBaseline(counts) {
+function writeBaseline(counts, targets) {
   const directions = Object.fromEntries(
-    Object.entries(counts).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, { runtime: v.runtime, typeOnly: v.typeOnly }])
+    Object.entries(counts)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => [
+        k,
+        {
+          runtime: v.runtime,
+          typeOnly: v.typeOnly,
+          runtimeTargets: [...(targets?.[k]?.runtime || [])].sort((a, b) => a.localeCompare(b)),
+          typeOnlyTargets: [...(targets?.[k]?.typeOnly || [])].sort((a, b) => a.localeCompare(b)),
+        },
+      ])
   )
   const payload = {
     generatedAt: new Date().toISOString().slice(0, 10),
-    note: 'skills ↔ services 跨层依赖目标模块冻结表（按方向 × runtime/typeOnly 去重：同一目标模块只计 1 次，源文件拆分不推高计数）；只许下降，新增方向或目标模块上涨失败。--update 仅允许收缩。',
+    note: 'skills ↔ services 跨层依赖目标模块冻结表（按方向 × runtime/typeOnly 去重并保存排序目标集合：集合差校验防“删旧加新”绕过）；只许收缩，新增方向或基线外目标模块失败。--update 仅允许收缩。',
     directions,
   }
   fs.writeFileSync(BASELINE_PATH, `${JSON.stringify(payload, null, 2)}\n`, 'utf8')
   return payload
 }
 
+function runSelfTest() {
+  const base = {
+    directions: {
+      'skills -> services': {
+        runtime: 2,
+        typeOnly: 1,
+        runtimeTargets: ['src/services/a.ts', 'src/services/b.ts'],
+        typeOnlyTargets: ['src/services/t.ts'],
+      },
+    },
+  }
+
+  // 1) 目标集合不变 → 通过
+  const same = compareCoupling(
+    { 'skills -> services': { runtime: ['src/services/a.ts', 'src/services/b.ts'], typeOnly: ['src/services/t.ts'] } },
+    { 'skills -> services': { runtime: 2, typeOnly: 1 } },
+    base
+  )
+  assert.equal(same.violations.length, 0, '集合不变应通过')
+
+  // 2) 目标集合收缩（删 1 个旧目标）→ 通过
+  const shrunk = compareCoupling(
+    { 'skills -> services': { runtime: ['src/services/a.ts'], typeOnly: ['src/services/t.ts'] } },
+    { 'skills -> services': { runtime: 1, typeOnly: 1 } },
+    base
+  )
+  assert.equal(shrunk.violations.length, 0, '集合收缩应通过')
+
+  // 3) 删 1 个旧目标 + 增 1 个新目标（总计数不变）→ 必须拦截失败
+  const swapped = compareCoupling(
+    { 'skills -> services': { runtime: ['src/services/a.ts', 'src/services/c.ts'], typeOnly: ['src/services/t.ts'] } },
+    { 'skills -> services': { runtime: 2, typeOnly: 1 } },
+    base
+  )
+  assert.equal(swapped.violations.length, 1, '删旧加新（计数不变）必须被集合差拦截')
+  assert.match(swapped.violations[0], /src\/services\/c\.ts/, '违规信息应包含新增目标模块路径')
+
+  console.log('[skills-services-coupling] selftest 通过（3/3：不变/收缩/删旧加新拦截）')
+}
+
+if (process.argv.includes('--selftest')) {
+  runSelfTest()
+  process.exit(0)
+}
+
 const update = process.argv.includes('--update')
-const { counts, samples } = scanCoupling()
+const { counts, targets, samples } = scanCoupling()
 const baseline = readBaseline()
 
 if (update && baseline === null) {
-  const saved = writeBaseline(counts)
+  const saved = writeBaseline(counts, targets)
   const total = Object.values(saved.directions).reduce((sum, v) => sum + v.runtime + v.typeOnly, 0)
   console.log(`[skills-services-coupling] 已生成初始基线：${Object.keys(saved.directions).length} 个方向 / ${total} 个跨层目标模块`)
   process.exit(0)
@@ -169,25 +281,7 @@ if (baseline === null) {
   process.exit(1)
 }
 
-const violations = []
-for (const [direction, current] of Object.entries(counts)) {
-  const allowed = baseline.directions[direction]
-  if (!allowed) {
-    for (const kind of ['runtime', 'typeOnly']) {
-      if (current[kind] > 0) {
-        violations.push(`新增跨层依赖方向：${direction} [${kind}]（${current[kind]} 处，例：${samples.get(`${direction} [${kind}]`)}）`)
-      }
-    }
-    continue
-  }
-  for (const kind of ['runtime', 'typeOnly']) {
-    const before = Number(allowed[kind] || 0)
-    const now = current[kind]
-    if (now > before) {
-      violations.push(`跨层依赖上涨：${direction} [${kind}]（${before} → ${now}；例：${samples.get(`${direction} [${kind}]`)}）`)
-    }
-  }
-}
+const { violations, hasLegacyCountOnly } = compareCoupling(targets, counts, baseline, samples)
 
 if (update) {
   if (violations.length > 0) {
@@ -195,14 +289,15 @@ if (update) {
     for (const v of violations) console.error(`  - ${v}`)
     process.exit(1)
   }
-  const saved = writeBaseline(counts)
+  const saved = writeBaseline(counts, targets)
   const total = Object.values(saved.directions).reduce((sum, v) => sum + v.runtime + v.typeOnly, 0)
-  console.log(`[skills-services-coupling] 基线已收缩：${Object.keys(saved.directions).length} 个方向 / ${total} 个跨层目标模块`)
+  const action = hasLegacyCountOnly ? '基线已升级为目标集合并收缩' : '基线已收缩'
+  console.log(`[skills-services-coupling] ${action}：${Object.keys(saved.directions).length} 个方向 / ${total} 个跨层目标模块`)
   process.exit(0)
 }
 
 if (violations.length > 0) {
-  console.error(`[skills-services-coupling] 失败：${violations.length} 处 skills↔services 耦合违规（只许下降）`)
+  console.error(`[skills-services-coupling] 失败：${violations.length} 处 skills↔services 耦合违规（只许收缩）`)
   for (const v of violations) console.error(`  - ${v}`)
   process.exit(1)
 }

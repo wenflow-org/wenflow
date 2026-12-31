@@ -1,8 +1,8 @@
 <!--
 提交 PR 前请确认：
 1. 目标分支是 develop（main 只接受经过验证的合入）
-2. 已在本地跑通 npm run check
-3. 若改动了 prompts/core/*.yaml，已同步数据库 ACTIVE 版本（npm run prompts:sync-core 或确认启动/热重载生效）
+2. 已在本地跑通 `npm run check`、`npm run freeze:check` 与 `npm run security:scan:history`
+3. 若改动了 prompts/core/*.yaml，已同步数据库 ACTIVE 版本（`npm --prefix backend run prompts:sync` 或确认启动/热重载生效）
 请删除本段注释后再提交。
 -->
 
@@ -39,7 +39,7 @@
 
 <!-- 必填。写清别人如何复核你的结论 -->
 
-- [ ] `npm run check` 全绿
+- [ ] `npm run check`、`npm run freeze:check` 与 `npm run security:scan:history` 全绿
 - [ ] 相关单测已补充 / 更新
 - [ ] 已在真实环境手工验证
 
@@ -57,9 +57,9 @@
 <!-- 仅当改动了 prompts/ 或 skill 相关内容时填写 -->
 
 - [ ] 只修改了 `prompts/core/*.yaml`，未手工编辑任何遗留 md 产物
-- [ ] 已执行 `npm run prompts:sync-core`（或确认启动时会自动同步）
-- [ ] `npm run prompts:lint` 与 `npm run prompts:core:check` 通过
-- [ ] 已确认字段路由 / 契约校验（`prompts:check-handoff:strict`、`prompts:runtime-contract:check`）无新增问题
+- [ ] 已执行 `npm --prefix backend run prompts:sync`（或确认启动时会自动同步）
+- [ ] `npm run prompts:check` 与 `npm run prompts:core:check` 通过
+- [ ] 已确认契约校验通过：`npm run prompts:runtime-contract:check`（阻断）；`npm --prefix backend run prompts:check-handoff:strict`（advisory）
 
 ## 数据库迁移自查
 

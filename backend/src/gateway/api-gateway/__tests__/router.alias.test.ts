@@ -50,23 +50,25 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
     platformConfigFindFirst.mockResolvedValue({ ...BASE_PLATFORM })
   })
 
-  it('平台 defaultModel 为别名 chat → 展开为第一位部署', async () => {
+  it('平台 defaultModel 为旧别名 chat → 代码级兼容展开为第一位部署并告警', async () => {
     const route = await new APIRouter().resolve({})
     expect(route.model).toBe('deepseek-flash')
+    expect(mockLoggerWarn).toHaveBeenCalled()
   })
 
-  it('DB 覆盖（chatModels）优先于代码注册表', async () => {
+  it('遗留 DB 覆盖列（chatModels）已退役，不再覆盖模型解析', async () => {
     platformConfigFindFirst.mockResolvedValue({
       ...BASE_PLATFORM,
       chatModels: JSON.stringify(['deepseek-v4-pro'])
     })
     const route = await new APIRouter().resolve({})
-    expect(route.model).toBe('deepseek-v4-pro')
+    expect(route.model).toBe('deepseek-flash')
   })
 
-  it('skill 级 model 为别名 light → 按 light 成员展开', async () => {
+  it('skill 级 model 为旧别名 light → 忽略 DB 覆盖，回落平台默认模型并告警', async () => {
     platformConfigFindFirst.mockResolvedValue({
       ...BASE_PLATFORM,
+      defaultModel: 'deepseek-flash',
       lightModels: JSON.stringify(['deepseek-v4-pro'])
     })
     skillConfigFindFirst.mockResolvedValue({
@@ -81,7 +83,8 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
       requestTimeoutMs: 45000
     })
     const route = await new APIRouter().resolve({ skillId: 'some-skill' })
-    expect(route.model).toBe('deepseek-v4-pro')
+    expect(route.model).toBe('deepseek-flash')
+    expect(mockLoggerWarn).toHaveBeenCalled()
   })
 
   it('skill 指定的别名在当前目录解析不到时回落到平台默认模型', async () => {
@@ -106,7 +109,11 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
     expect(mockLoggerWarn).toHaveBeenCalled()
   })
 
-  it('tier=reasoning + model 为别名 reasoning → 按能力选支持思考的 deepseek-flash', async () => {
+  it('tier=reasoning + model 为旧别名 reasoning → 回落平台默认模型并告警', async () => {
+    platformConfigFindFirst.mockResolvedValue({
+      ...BASE_PLATFORM,
+      defaultModel: 'deepseek-flash',
+    })
     skillConfigFindFirst.mockResolvedValue({
       endpoint: null,
       apiKey: null,
@@ -120,6 +127,7 @@ describe('APIRouter 逻辑别名解析（chat / reasoning / light）', () => {
     })
     const route = await new APIRouter().resolve({ skillId: 'reasoning-skill' })
     expect(route.model).toBe('deepseek-flash')
+    expect(mockLoggerWarn).toHaveBeenCalled()
   })
 
   it('具体模型 id 不受别名逻辑影响（向后兼容）', async () => {

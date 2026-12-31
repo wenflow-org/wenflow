@@ -58,7 +58,7 @@ export const SCOPES = Object.freeze([
   {
     dir: 'services',
     budget: LEGACY_BUDGET,
-    // services 不得反向依赖路由/中间件/仿真模块；12 条既有 virtual-lab 依赖已冻结在
+    // services 不得反向依赖路由/中间件/仿真模块；2 条既有 virtual-lab 依赖已冻结在
     // layering-budget-baseline.json directionExempt，后续只许删除、不许新增。
     forbid: ['routes', 'middleware', 'modules/virtual-lab'],
     strictGrowth: false

@@ -13,6 +13,12 @@ import {
   validateKnowledgeCanvas,
   type KnowledgeCanvasV1,
 } from '../../core/knowledge-canvas';
+import {
+  deriveInteractiveBoardSummary,
+  renderInteractiveBoardHtml,
+  validateInteractiveBoard,
+  type InteractiveBoardV1,
+} from '../../core/interactive-board';
 
 export interface VisualCanvasSpec {
   title: string;
@@ -22,6 +28,8 @@ export interface VisualCanvasSpec {
   mode: 'grow' | 'replace';
   /** typed knowledge-canvas/v1（可选）：存在且校验通过时 html/visualSummary 由 facts 确定性派生。 */
   knowledgeCanvas?: KnowledgeCanvasV1;
+  /** 声明式交互白板 interactive-board/v1（可选）：存在且校验通过时由核心渲染器确定性生成安全 HTML/SVG。 */
+  interactiveBoard?: InteractiveBoardV1;
 }
 
 export const VISUAL_CANVAS_HTML_MAX = 24000;
@@ -516,6 +524,28 @@ export function normalizeVisualCanvasSpec(
         },
         reason: 'ok',
       };
+    }
+  }
+  // 声明式交互白板 interactive-board/v1（借鉴 OpenBlocks 组件原语 + 共享状态）：
+  // 模型只给参数/公式/情境，渲染器确定性产出安全 HTML/SVG，零手写 JS 报错。
+  if (raw.interactiveBoard !== undefined) {
+    const checkedInteractive = validateInteractiveBoard(raw.interactiveBoard);
+    if (checkedInteractive.ok) {
+      const renderedHtml = renderInteractiveBoardHtml(checkedInteractive.board);
+      const renderedCheck = validateVisualCanvasHtml(renderedHtml);
+      if (renderedCheck.ok) {
+        return {
+          spec: {
+            title: checkedInteractive.board.title,
+            html: renderedHtml,
+            visualSummary: deriveInteractiveBoardSummary(checkedInteractive.board),
+            interactive: true,
+            mode: raw.mode === 'grow' ? 'grow' : 'replace',
+            interactiveBoard: checkedInteractive.board,
+          },
+          reason: 'ok',
+        };
+      }
     }
   }
   const title = String(raw.title ?? '').trim().slice(0, VISUAL_CANVAS_TITLE_MAX);

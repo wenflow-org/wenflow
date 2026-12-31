@@ -65,7 +65,6 @@ backend/src/generated/
 !backend/prisma/migrations/**/*.sql
 !backend/prisma/system/migrations/**/*.sql
 !backend/prisma/telemetry/migrations/**/*.sql
-!backend/prisma/legacy-migrations/**/*.sql
 backups/
 backup_*.sql
 

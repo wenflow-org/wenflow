@@ -1,25 +1,6 @@
 <template>
   <div :class="embedded ? 'ac-host ac-host--embedded' : 'mk-page mk-page--fill ac-host'">
-    <!-- 2026-11-03 用户拍板：本页**不做限宽，通栏**（推翻了当天上午按 SPEC §10 加的 .mk-narrow）。
-         理由是同页五个页签宽度必须一致——「会话安全」是表格、「数据导出」是三列勾选，
-         两者只能通栏；只有本页与「访问与注册」被收到 1200，来回切页签卡片会一宽一窄地跳。 -->
-    <!-- 嵌入「系统设置」时页头归宿主，本组件不再自带页头与主操作——与访问与注册嵌入态同一写法。
-         2026-11-03：页面级「刷新注册表」按钮从两个页头一并撤除（用户「最右上角那个多余的
-         按钮…移入运维工具或合并处理，保持顶部干净」）——它重读的是本机登记文件，与卡片同源，
-         现收进卡片右上的图标钮，悬停说明「不向上游拉取」。 -->
     <MkPageHead v-if="!embedded" title="模型与外部接入" />
-    <!-- 页首 KPI 带已撤（2026-10-14 用户拍板「模型与接入的 kpi 也不要了」）：原两处带
-         都是把下方卡里已有的读数抄一遍——密钥在连接页签（API Key 行的「留空 = 沿用已配置」
-         + 连接徽标）、模型清单在模型页签、默认模型在生成参数页签。
-         撤带后这些事实各有唯一出口，页首只留页名与主操作。 -->
-
-    <!-- 单页（2026-10-26 用户「我不知为啥还要有默认设置。不就是配置的模型吗，这个页面我觉得
-         可以和前面的合并了」）：一级页签「接入 / 调用」撤除，本页自上而下两段——
-         ① 供应商面板：左列表 / 右详情；平台详情的二级页签 = 模型 / 连接 / 基础设施 / 生成参数
-         ② 调用策略（尝试与重试、退避与超时、平台出站速率 + 近 1 小时 429 读数）
-         「平台默认生成参数」并进平台详情第四个页签：它就是「这些模型默认怎么生成」，
-         与模型表是同一个对象，此前单独一张卡叫「平台默认生成参数」，读起来像另一套设置。
-         旧键 ?tab=routing / runtime / model-routing 仍归一到这里（TAB_ALIAS），书签不失效。 -->
     <div class="ac-tab-body ac-conn-body" id="ac-panel-access">
       <!-- 模型与接入是一个数据域：live 配置、对话模型、向量 / 重排任一失败都只出一处页面级
            错误态。子面板通过 error-change 上报，宿主统一接管重试；否则同一次后端失败会同时
@@ -54,14 +35,6 @@
             @click="testConn"
           >{{ testing ? '检测中…' : '测试连接' }}</button>
           <button type="button" class="mk-btn mk-btn--sm" title="配置接口地址、密钥与调用策略" @click="openConnDialog">配置</button>
-          <button
-            v-if="!embedded"
-            type="button"
-            class="mk-btn mk-btn--sm"
-            :disabled="selfChecking || configUnknown || configReading"
-            title="逐项实测已配置的对话、向量、重排与决策模型，确认平台可正常开课"
-            @click="runFullSelfCheck"
-          >{{ selfChecking ? '自检中…' : '全链路自检' }}</button>
           <button
             v-if="!embedded"
             type="button"
@@ -404,7 +377,6 @@ const mcpRef = ref<{ refresh?: () => void | Promise<void> } | null>(null)
 const llmModels = ref<Array<{ id: string; label?: string }>>([])
 const llmTestResults = ref<Record<string, { ok: boolean; latency: string; reason?: string; text: string }>>({})
 const infraSummaries = ref<InfraSlotSummary[]>([])
-const selfChecking = ref(false)
 
 function onLlmModelsChange(list: Array<{ id: string; label?: string }>): void {
   llmModels.value = list
@@ -562,7 +534,7 @@ const pullStale = computed(
 )
 
 /** 宿主（系统设置）的页头「刷新注册表」/「YAML 配置」经此转发，不必去摸供应商面板的子 ref */
-defineExpose({ refresh: () => retryAll(), openConfigText: () => openConfigText(), runFullSelfCheck })
+defineExpose({ refresh: () => retryAll(), openConfigText: () => openConfigText() })
 
 /** 注册表读数（只读总览回传）：上游清单与「已添加」的对照只用 models 这一段。
     与生成参数页签的别名映射是同一份接口，不重复请求。
@@ -840,57 +812,6 @@ const connectionStateLabel = computed(() => {
   }
   return '已连接'
 })
-
-async function runFullSelfCheck(): Promise<void> {
-  if (selfChecking.value) return
-  selfChecking.value = true
-  try {
-    const llmTask = defaultModel.value && connReady.value && providersRef.value?.testModelById
-      ? providersRef.value.testModelById(defaultModel.value)
-      : Promise.resolve(null)
-    const infraTask = infraRef.value?.testAllActive
-      ? infraRef.value.testAllActive()
-      : Promise.resolve(null)
-    const [llmRes, infraRes] = await Promise.all([llmTask, infraTask])
-    let passed = 0
-    let failed = 0
-    /* 记下通过的项名（2026-12-08 外部走查 P1-1）：原本文案只说「通过（N 项）」，
-       运维看完不知道到底验了哪几条（本轮实际是 1 个 LLM + 1 个 infra，向量/重排因
-       未配置被跳过）。逐项落成短名，空项时退回只报数。 */
-    const passedNames: string[] = []
-    const failedNames: string[] = []
-    if (llmRes) {
-      if (llmRes.ok) { passed += 1; passedNames.push('对话模型') }
-      else { failed += 1; failedNames.push('对话模型') }
-    }
-    if (infraRes) {
-      const INFRA_LABEL: Record<string, string> = { embedding: '向量模型', rerank: '重排模型', decision: '决策模型' }
-      for (const [kind, r] of Object.entries(infraRes)) {
-        if (r.skipped) continue
-        const name = INFRA_LABEL[kind] || kind
-        if (r.ok) { passed += 1; passedNames.push(name) }
-        else { failed += 1; failedNames.push(name) }
-      }
-    }
-    const passedText = passed ? `通过 ${passed} 项${passedNames.length ? `（${passedNames.join('、')}）` : ''}` : ''
-    const failedText = failed ? `失败 ${failed} 项（${failedNames.join('、')}）` : ''
-    if (!passed && !failed) {
-      toast.info('暂无可自检的已配置模型')
-    } else if (!failed) {
-      toast.success(`全链路自检通过：${passedText}`)
-    } else {
-      toast.error(`全链路自检完成：${[passedText, failedText].filter(Boolean).join('，')}`)
-    }
-  } catch (error) {
-    /* 2026-12-08 外部走查 P1-1：原函数只有 try/finally，没有 catch。两个自检任务任一
-       reject（网络断、超时、500）时会变成未处理的 Promise 拒绝——按钮复位、界面毫无变化、
-       可以无限重复点击，使用者完全不知道发生了什么。这里统一收口成一条失败提示。 */
-    const detail = error instanceof Error ? error.message : String(error || '')
-    toast.error(`全链路自检未能完成${detail ? `：${detail}` : '，请稍后重试'}`)
-  } finally {
-    selfChecking.value = false
-  }
-}
 
 /** 收起态摘要里的地址：只留主机（完整地址进 title 与弹窗），长 URL 不再拖在卡片头上 */
 const summaryHost = computed(() => {

@@ -1,18 +1,16 @@
 # backend/tools
 
-一次性排查、评测与运维脚本。它们**不参与构建、不随服务启动**，也不在 `tsconfig.build.json` 的编译范围内；需要时用 `ts-node` 直接运行。
+一次性运维与低频排查脚本目录（当前仅保留 `ops/`）。它们**不参与构建、不随服务启动**，也不在 `tsconfig.build.json` 的编译范围内；需要时用 `ts-node` 直接运行。
 
-- `experiments/`：只读审计、prompt 评测、E2E 探针、一次性回放。默认不改库；确需写库的脚本会在文件头注明。
-- `ops/`：低频运维动作（如 KC 标注修复）。
+- `ops/`：低频运维动作（如 KC 标注维护、记忆维护、清理临时虚拟学习者等）。
 
 运行方式（在 `backend/` 下）：
 
 ```bash
-npx ts-node --transpile-only tools/experiments/audit-skill-latency.ts --days=7
 npx ts-node --transpile-only tools/ops/kc-maintenance.ts --help
 ```
 
-类型检查（不产出）：`npm --prefix backend run typecheck:tools`（等价于 `tsc -p tools/tsconfig.json`，已挂在 `check:static`）。
+类型检查（不产出）：`npm --prefix backend run typecheck:tools`（等价于 `tsc -p tools/tsconfig.json`，经 `audit:tools` → `check:runtime-guards` → `check:quality` 阻断执行）。
 目录内的 `__tests__/` 会被 jest 收集（`jest.config.js` 的 roots 含 `<rootDir>/tools`）——脚本移出 `src/` 时测试必须一起移，否则会静默不再执行。
 
 约定：

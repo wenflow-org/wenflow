@@ -25,6 +25,7 @@ import {
   studentVisibleBoard,
   type BoardState,
 } from './board-state';
+import { deriveInteractiveBoardSummary } from '../../core/interactive-board';
 import { getRequestContext, runWithContext } from '../../core/request-context';
 import { teachingSessionRepository } from './TeachingSessionRepository';
 import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
@@ -948,6 +949,28 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
       assistantMessage.figures = boardDecision.figures;
       assistantMessage.figureSource = boardDecision.figureSource;
     }
+  }
+
+  // 导师同源微交互（interactiveWidget）：随当轮 reply 零延迟内联下发（board: false），与左栏板书互不覆盖。
+  if (teachingOutput.interactiveWidget && !emittedCheckpointThisTurn) {
+    const widget = teachingOutput.interactiveWidget;
+    const inlineInteractiveFigure = {
+      kind: 'visual-canvas',
+      board: false,
+      spec: {
+        title: widget.title,
+        visualSummary: deriveInteractiveBoardSummary(widget),
+        interactive: true,
+        interactiveBoard: widget,
+      },
+    } as unknown as NonNullable<TeachingSessionMessage['figures']>[number];
+    assistantMessage.figures = [...(assistantMessage.figures ?? []), inlineInteractiveFigure];
+    logger.info('[AITeaching] 导师同源微交互已随本轮下发', {
+      sessionId,
+      taskId: session.taskId,
+      kind: widget.kind,
+      title: widget.title,
+    });
   }
 
   // D10（A/B 报告 2026-10-13）：回复里出现"（见图）/我画了一个结构示意"这类指向附图的指引，

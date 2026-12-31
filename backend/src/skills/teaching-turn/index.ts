@@ -857,19 +857,17 @@ export const teachingTurnPromptSpec: PromptCallSpec<TeachingTurnInput, TeachingT
       return { valid: true as const };
     }
     if (!result.valid && result.failureReason === 'TEACHING_TURN_REPLY_MISSING') {
-      // reply 缺失降为软失败（2026-12-07 真人测试）：硬失败会整轮 500、吞掉学员这条消息。
-      // 软失败仍带「必须包含 reply」指令重试一次；最后一次仍缺就按 normalizeOutput 的兜底句
-      // 提交回合——保住输入，下一轮照常接话。
+      // reply 缺失为契约硬失败（2026-12-31 去静默假话）：
+      // 先触发 prompt-composer 带因重试；重试仍缺则显式报错，绝不静默塞入机械假回复。
       recordDegradation({
         source: 'ai-teaching/teaching-turn',
-        // 结构违约（缺顶层 reply 字段）——本类别只留真正的结构违约，业务判定各有专属类别。
         faultCategory: 'SCHEMA_VIOLATION',
         severity: 'P2_DEGRADED',
         impactedDimensions: ['teachingReply'],
-        mitigationApplied: 'soft-retry-then-fallback-reply',
+        mitigationApplied: 'hard-retry-then-fail-loud',
         rootCauseMessage: 'model output missing reply field',
       });
-      return { valid: true as const };
+      return result;
     }
     return result;
   },

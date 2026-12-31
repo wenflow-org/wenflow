@@ -1,5 +1,6 @@
 import type { BranchState, LessonContract } from '../../services/ai-teaching/lesson-contract';
 import type { TeachingLearnerProjection } from '../../agents/profile-learner-model-agent/types';
+import type { InteractiveBoardV1 } from '../interactive-board';
 import type { LoadBand } from '../../services/learning/load-band';
 
 export type MessageRole = 'user' | 'assistant' | 'system';
@@ -736,6 +737,8 @@ export interface TeachingTurnOutput {
   figure?: TeachingFigure | null;
   /** 视觉意图（契约层唯一出口）：模型只填关系与焦点，不写绘图 JSON（2026-11-26） */
   visualIntent?: TeachingVisualIntent | null;
+  /** 导师同源产出的当轮微交互组件（interactive-board/v1，按需内联在当轮回复下） */
+  interactiveWidget?: InteractiveBoardV1 | null;
 }
 
 /** 教学图图型：mermaid 表达不了的二维/位置/多对多关系，以及按「关系形状」分的包含/权衡/层级。 */

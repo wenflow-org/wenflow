@@ -43,6 +43,29 @@ export function extractStaticBoardSystemPrompt(
  * - hasKnowledgeRefs=false：剥除 typed-only 契约，聚焦 legacy HTML/SVG 画布。
  * 未标分支注释的旧版提示词原样返回 visual-canvas 整段（完全向后兼容）。
  */
+/** 声明式交互原语开关（默认开启，BOARD_INTERACTIVE_BLOCKS=0 可一键关闭）。 */
+export function isInteractiveBoardEnabled(raw?: string | null): boolean {
+  const value = String(raw ?? process.env.BOARD_INTERACTIVE_BLOCKS ?? '1').trim().toLowerCase();
+  return !(value === '0' || value === 'false' || value === 'off' || value === 'no');
+}
+
+const INTERACTIVE_BOARD_HINT = [
+  '## 最高优先级：WenFlow 6 类原生声明式板型（优先于手写 `html`，速度提升 3~5 倍且零排版错）',
+  '按本课认知结构从下面 6 类中选最贴合的一种，直接输出 `figure.spec.interactiveBoard`（省略 `html`/`visualSummary`/`interactive`）：',
+  '1. **概念边界 / 标尺-样本对照**（如教育学本质、法规角色判定、历史/论证特征对照）→ `criteria-matrix`（顶部钉死标尺，下方全量摊开样本，不藏进 Tab）：',
+  '   `{"action":"replace","figure":{"kind":"visual-canvas","spec":{"title":"简短标题","interactiveBoard":{"schema":"interactive-board/v1","kind":"criteria-matrix","title":"简短标题","criteria":[{"id":"c1","label":"要件1","hint":"简短判据"},{"id":"c2","label":"要件2"}],"samples":[{"id":"s1","label":"样本A","text":"完整原文不截断","cues":{"c1":"对应线索（可选，勿泄结论）"}},{"id":"s2","label":"样本B","text":"完整原文不截断"}],"selfCheck":true}}}}`',
+  '2. **原文 / 句子 / 题干 / 执行计划结构拆解**（如英语语法骨架、贝叶斯圈已知/待求、《乡土中国》双原文并排、SQL 计划行）→ `text-anatomy`（点角色高亮对应片段，完整呈现原文）：',
+  '   `{"schema":"interactive-board/v1","kind":"text-anatomy","title":"标题","roles":[{"id":"r1","label":"已知条件","tone":"accent"},{"id":"r2","label":"待求目标","tone":"warm"}],"blocks":[{"id":"b1","heading":"第1条","segments":[{"text":"在"},{"text":"已知A发生","roleId":"r1"},{"text":"时，求"},{"text":"B的概率","roleId":"r2"}]}]}`。',
+  '3. **连续数值/参数变化、公式或比例关系** → `param-explorer`：',
+  '   `{"schema":"interactive-board/v1","kind":"param-explorer","title":"标题","controls":[{"id":"p","label":"价格","min":20,"max":100,"step":2,"value":60,"unit":"元"}],"outputs":[{"id":"q","label":"销量","expr":"100*(p/60)^(-1.5)","precision":1}],"chart":{"xControlId":"p","yOutputId":"q","xLabel":"价格","yLabel":"销量"}}`（`expr` 仅用 `+ - * / ^ ( )`、变量名与 `min/max/abs/sqrt/round/pow`；1~3 个控件、1~4 个输出）。',
+  '4. **多步推导 / 证明链 / 算法状态演进（2~6 步）** → `step-stepper`：',
+  '   `{"schema":"interactive-board/v1","kind":"step-stepper","title":"标题","steps":[{"id":"s1","label":"步骤名","summary":"本步发生了什么","vars":[{"label":"变量","value":"值"}]}]}`',
+  '5. **控制变量实验（2~4 个条件开关）** → `hypothesis-toggle`：',
+  '   `{"schema":"interactive-board/v1","kind":"hypothesis-toggle","title":"标题","toggles":[{"id":"t1","label":"条件A","defaultOn":false},{"id":"t2","label":"条件B","defaultOn":true}],"outcomes":[{"when":{"t1":false,"t2":true},"metrics":[{"label":"结果","value":"数值"}],"observation":"客观现象"}]}`',
+  '6. **复杂多字段工程情境切换（严格限定！）** → `case-switcher`：**仅限**每个情境自带 ≥3 项复杂数据/配置字段、同屏摊不开时使用（如 HTTP 多组响应头、架构压测档位）；纯短句辨析一律用 `criteria-matrix` 或 `text-anatomy`。',
+  '- 防泄题红线：只呈现原文、结构、客观数值与线索，严禁把未揭晓结论判词写进 `title`/`label`/`cues`/`observation`；仅纯几何空间图（如需要画同心圆/复杂坐标系）才退回 legacy HTML。',
+].join('\n');
+
 export function extractVisualCanvasSystemPrompt(
   rawPrompt: string,
   options: { hasKnowledgeRefs?: boolean } = {},
@@ -62,7 +85,9 @@ export function extractVisualCanvasSystemPrompt(
   } else {
     block = block.replace(/<!--\s*\/?visual-canvas:(?:typed|legacy)-only\s*-->\s*/g, '');
   }
-  return block.replace(/\n{3,}/g, '\n\n').trim();
+  const normalized = block.replace(/\n{3,}/g, '\n\n').trim();
+  // 三权分立：整课板书（session.board）仅产出左栏只读板书；交互组件改为导师同源按轮产出（interactiveWidget）。
+  return normalized;
 }
 
 const VISUAL_CANVAS_SYSTEM = extractVisualCanvasSystemPrompt(rawBoardPrompt);
@@ -372,6 +397,9 @@ export async function designVisualCanvasBoard(
     : undefined;
   // 2026-12-13 前缀缓存优化：整课恒定的 task/scenario/lessonAnchor 前置，
   // 逐回合变化的 studentSays/teacherReply/previousBoard(最高8KB)/turnIndex 后置。
+  const wantsInteractiveUpgrade = isInteractiveBoardEnabled()
+    && Boolean(request.previousBoard)
+    && /滑块|交互|互动|拖动|调参|切换|按钮|控制变量|模拟|动手/.test(String(request.studentSays || ''));
   const payload = {
     task: request.task,
     scenario: request.scenario,
@@ -390,6 +418,11 @@ export async function designVisualCanvasBoard(
     turnIndex: request.turnIndex ?? 1,
     // 放动态尾部，不打断 task/scenario/lessonAnchor/knowledgeRefs 的前缀缓存；绝不含答案键原文
     ...(request.withheldContext ? { withheldContext: request.withheldContext } : {}),
+    ...(wantsInteractiveUpgrade
+      ? {
+          interactiveUpgradeHint: '学生明确希望进行互动探索（滑块/切换/推演/开关），请不要返回 keep，请直接用 action:"replace" 输出 figure.spec.interactiveBoard（四选一：param-explorer / case-switcher / step-stepper / hypothesis-toggle）。',
+        }
+      : {}),
   };
 
   let lastReason = 'visual-canvas call failed';

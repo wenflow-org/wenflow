@@ -26,14 +26,14 @@
     {
       "id": "newapi",
       "name": "NewAPI 本地服务",
-      "description": "自建/中转上游示例；models 与 defaultModel 按上游实际提供的模型 id 填写（本部署当前为 deepseek-v4.1-flash）",
+      "description": "自建/中转上游示例；models 与 defaultModel 按上游实际提供的模型 id 填写",
       "type": "openai-compatible",
       "endpoint": "${AI_API_URL:-http://localhost:3000/v1}",
       "apiKey": "${AI_API_KEY}",
       "models": [
-        "deepseek-v4.1-flash"
+        "deepseek-flash"
       ],
-      "defaultModel": "deepseek-v4.1-flash",
+      "defaultModel": "deepseek-flash",
       "priority": 2,
       "enabled": true,
       "config": {

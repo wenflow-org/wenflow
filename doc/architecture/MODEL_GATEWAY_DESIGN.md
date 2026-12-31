@@ -42,11 +42,10 @@
 
 | 表 | 现行作用 | 不参与运行时的列 |
 |---|---|---|
-| `platform_api_configs` | 平台默认端点 / 密钥 / 默认模型；生成默认（`defaultThinkingMode` / `defaultReasoningEffort` / `defaultResponseFormat` / `defaultTemperature` / `defaultMaxTokens`）；`chatModels` / `reasoningModels` / `lightModels` 是别名的 DB 覆盖来源（§4.2） | `defaultReasoningModel`、`defaultEvaluationModel`（2026-12-30 D-06 起退出生效面，**仅保留 DB 列作遗留**：管理端不读写/不回显、总览不告警、seed 不归一化；评估类 skill 同样继承平台默认模型 / skill 覆盖）、`availableModels`；`reasoningEndpoint` / `lightEndpoint` 只参与密钥匹配、不选端点；`connectionStatus` / `lastCheckedAt` 只由管理台保存时的连接结果写入，没有后台探针 |
-| `skill_model_configs` | `model` / `thinkingMode` / `reasoningEffort` / `endpoint` / `apiKey` / `requestTimeoutMs` / `maxLogicalRetries` / `enabled` / `paramOverrides` 生效 | `temperature` / `maxTokens` 列已于 2026-12-08 迁移删除（由 `paramOverrides` 取代，此前写路径只落默认值）；`fallbackChain` 不读写；`tier` 不参与模型选择 |
-| ~~`agent_model_configs`~~ | 整表已于 2026-12-08 删除（迁移 `20261208190000_drop_agent_model_configs`）：2026-10-08 摘出解析链后只剩三处「维护它自己」的引用，已同批移除 | — |
+| `platform_api_configs` | 平台默认端点 / 密钥 / 默认模型；生成默认（`defaultThinkingMode` / `defaultReasoningEffort` / `defaultResponseFormat` / `defaultTemperature` / `defaultMaxTokens`）；`chatModels` / `reasoningModels` / `lightModels` 是别名的 DB 覆盖来源（§4.2） | `defaultReasoningModel`、`defaultEvaluationModel`（遗留列，已退出生效面：管理端不读写/不回显、总览不告警、seed 不归一化）、`availableModels`；`reasoningEndpoint` / `lightEndpoint` 只参与密钥匹配、不选端点；`connectionStatus` / `lastCheckedAt` 只由管理台保存时的连接结果写入，没有后台探针 |
+| `skill_model_configs` | `model` / `thinkingMode` / `reasoningEffort` / `endpoint` / `apiKey` / `requestTimeoutMs` / `maxLogicalRetries` / `enabled` / `paramOverrides` 生效 | `fallbackChain` 不读写；`tier` 不参与模型选择 |
 | `provider_secrets`（system 库） | 管理台填写的供应商密钥密文（AES-256-GCM，AAD=`system.provider_secrets.apiKey`） | — |
-| `agent_lab_configs` | 复用为 path / simulation 输入配置的 JSON 容器（按 `agentName` upsert `extraConfig`） | `model` / `temperature` / `maxTokens` / `baseURL` / `systemPrompt` 列已于 2026-12-08 迁移删除（无消费者）；`apiKey` 列已于 2026-12-14 迁移删除，`secrets:migrate` 不再读取它 |
+| `agent_lab_configs` | 复用为 path / simulation 输入配置的 JSON 容器（按 `agentName` upsert `extraConfig`） | — |
 
 ### 2.2 解析链总览
 
@@ -181,7 +180,7 @@ export interface ModelDefinition {
 - 例外：`semantic-freeze-judge` 强制关闭思考（守门审查不应因推理变慢）。
 - **模型不分档**：`tier` 不决定模型；是否长思考只看 `thinkingMode` / `reasoningEffort`。
 
-**评估类 Skill 没有独立默认模型**（2026-12-30 D-06）：`defaultEvaluationModel` 已退出生效面（DB 列仅作遗留保留，运行时/管理端/总览/seed 均不读不写）。评估 / judge 类 Skill 与其它 Skill 走同一条解析链——未配置 `skill_model_configs.model` 时继承基础路由的平台默认模型，配置后按上面的 Skill 覆盖规则生效；`semantic-freeze-judge` 的「强制关闭思考」是唯一特例。
+**评估类 Skill 没有独立默认模型**：`defaultEvaluationModel` 已退出生效面（DB 列仅作遗留保留，运行时/管理端/总览/seed 均不读不写）。评估 / judge 类 Skill 与其它 Skill 走同一条解析链——未配置 `skill_model_configs.model` 时继承基础路由的平台默认模型，配置后按上面的 Skill 覆盖规则生效；`semantic-freeze-judge` 的「强制关闭思考」是唯一特例。
 
 **供应商自带端点**（`router.ts#applyProviderEndpoint`）：解析后的模型命中自带 `baseUrl` 的供应商 ⇒ `endpoint` / `apiKey` 整体切到该供应商（`source='provider-endpoint'`，`privateNetworkPolicy='runtime'`）；密钥解析顺序 **`provider_secrets` 密文 → `apiKeyEnv` 环境变量**（60s 缓存 + 写接口失效），两处都没有 = 明确报错、不带病调用。**用户自带 provider（source `user-*`）不受覆盖**。
 
@@ -196,11 +195,11 @@ export interface ModelDefinition {
 
 文件仍是唯一真源，管理台只是它的**编辑器**——两者不是两个写源。
 
-- 页面：`模型与接入 → 接入与模型`（左供应商列表 / 右详情）。供应商与模型的增删改走 `services/admin/model-providers.service.ts`：读**原始 JSON**（`$header`/`$rules` 原文不动）→ 打补丁 → 复解析校验（报错文案即运行时那条）+ 自洽检查（`defaults` 必须解析到已启用供应商的模型）→ 备份 `config/backups/llm-providers.<ts>.json`（留 10 份）→ 原子写（tmp + rename）→ 立即热重载，重载失败回滚。文件或目录不可写 ⇒ 409 只读降级，页面整体只读。
+- 页面：`系统设置 → 模型与外部接入`（页顶「AI 服务接口」+ 单列「教学对话模型」/「知识检索与辅助模型」）。供应商与模型的增删改走 `services/admin/model-providers.service.ts`：读**原始 JSON**（`$header`/`$rules` 原文不动）→ 打补丁 → 复解析校验（报错文案即运行时那条）+ 自洽检查（`defaults` 必须解析到已启用供应商的模型）→ 备份 `config/backups/llm-providers.<ts>.json`（留 10 份）→ 原子写（tmp + rename）→ 立即热重载，重载失败回滚。文件或目录不可写 ⇒ 409 只读降级，页面整体只读。
 - 写回的格式与原文对齐（短数组单行、沿袭原换行风格）：一次编辑不应带出满屏与本次改动无关的 diff。
 - **密钥不进文件**：页面里填的密钥落 system.db 密文表 `provider_secrets`，文件里只同步一个 `apiKeyEnv` 名。
-- **平台通道例外**：`id=platform`（无 baseUrl 的继承通道）的服务地址与密钥仍归 `platform_api_configs`（`PUT /api/admin/api-config`，UI 里嵌在「平台」这条通道的详情内、走脏位保存）；它的 `PATCH`/`DELETE` 在注册表侧被拒绝。
-- **不在这里编辑**：模型编辑器只写模型自身字段（档位 / 能力 / 限额 / 单价）。别名成员与 `defaults` 没有控制台编辑入口（文件是唯一写源）；按 agent / skill 的模型绑定另在「Skill 模型覆盖 / Skill 运行时」页编辑。
+- **平台通道例外**：`id=platform`（无 baseUrl 的继承通道）的服务地址与密钥仍归 `platform_api_configs`（`PUT /api/admin/api-config`，在「AI 服务接口」区保存）；它的 `PATCH`/`DELETE` 在注册表侧被拒绝。
+- **不在这里编辑**：模型编辑器只写模型自身字段（档位 / 能力 / 限额 / 单价）。别名成员与 `defaults` 没有控制台编辑入口（文件是唯一写源）；按 skill 的模型绑定在「引擎编排 → Skill 目录」（批量模型配置或 Skill 详情「运行概览」）编辑。
 
 ### 4.3 ③ 参数解析策略
 
@@ -248,16 +247,16 @@ runtimeOverride 仍享豁免（调试/低耗可显式调小，越界由调用方
 - **退避**：`min(10s, base · 2^(n−1))` 内全抖动，以 `Retry-After` 为下限；`Retry-After` 超过 `maxRetryAfterMs` 的错误不再重试。
 - **两层重试**：传输层重试在 `executor.execute` 的 attempt 循环内；逻辑层重试在 `callPrompt`（解析 / 校验 / 空内容失败触发）。
 - **语义失败定向重试**：`TRUNCATED_EMPTY_OUTPUT`（`content` 空且 `finish_reason=length`）/ `ATTEMPT_TIMEOUT` 判可重试，重试时**关闭思考**（不是整包翻倍 maxTokens），避免在原地再撞一次同样的墙。
-- **「输出没写完」一律判失败**（2026-12-09）：`finish_reason=length` 且 `content` 非空时归 `TRUNCATED_OUTPUT`，不再当成功返回——被 max_tokens 硬截断的 JSON/半句话下游都用不了，当成功返回只会把错误推给业务层的「解析失败」，且丢掉错误码。缓冲与流式两条路径同款判定，重试同样关闭思考。
-- **分层超时是唯一的通用兜底**（2026-12-09 定稿；`safe-http` + `executor` 常量）：
+- **「输出没写完」一律判失败**：`finish_reason=length` 且 `content` 非空时归 `TRUNCATED_OUTPUT`，不再当成功返回——被 max_tokens 硬截断的 JSON/半句话下游都用不了，当成功返回只会把错误推给业务层的「解析失败」，且丢掉错误码。缓冲与流式两条路径同款判定，重试同样关闭思考。
+- **分层超时是唯一的通用兜底**（`safe-http` + `executor` 常量）：
   | 层 | 覆盖 | 默认 |
   |---|---|---|
   | 首字（TTFT） | 请求发出 → 响应头就绪 | 路由级 `effectiveTimeoutMs`（多数 600s，硬上限 600s） |
-  | 空闲（idle） | 响应体两次数据块之间的间隔 | `LLM_STREAM_IDLE_TIMEOUT_MS`，**120s**（原 60s） |
-  | 总时长（total） | 响应头到达 → 流结束 | `LLM_STREAM_TOTAL_TIMEOUT_MS`，**480s**（原 300s） |
+  | 空闲（idle） | 响应体两次数据块之间的间隔 | `LLM_STREAM_IDLE_TIMEOUT_MS`，**120s** |
+  | 总时长（total） | 响应头到达 → 流结束 | `LLM_STREAM_TOTAL_TIMEOUT_MS`，**480s** |
 
-  放宽依据（近 30 天、2020 次成功调用）：186 次首字 >30s、72 次 >60s；3 次总时长 >300s（最长 369.8s），旧值会掐掉本可成功的慢回复。僵尸流由 idle 先拦（120s 无数据即断），total 只兜「一直有数据但极慢」；两层各自留有 env 开关。
-- **不做正文启发式**（2026-12-09 决定，此前一版曾加「尾部 200 字符复读 ≥8 次」的退化检测，已撤）：机械规则只能抓逐字复读，抓不到语义死循环、上游排队与流式卡顿，而分层超时 + 重试对这些是同一套兜底；代价只是「恰好原样复读」时多等到 total 超时。网关层**不改写、不截取、不猜测正文**。
+  僵尸流由 idle 先拦（120s 无数据即断），total 只兜「一直有数据但极慢」；两层各自留有 env 开关。
+- **不做正文启发式**：网关层**不改写、不截取、不猜测正文**，统一靠分层超时与重试预算兜底。
 - **不做降级 / 冷却 / 熔断**：重试预算耗尽即终局失败，不换模型、不进冷却。单聚合端点前提下，换模型会把「失败」变成「静默换型」；预算耗尽直接报错，由调用方决定是否重发。
 - **遗留**：`skill_model_configs.fallbackChain` 列保留但不读写；`/admin/model-registry` 不返回 `fallbackChains` / `cooldowns`。
 
@@ -374,7 +373,7 @@ runtimeOverride 仍享豁免（调试/低耗可显式调小，越界由调用方
 
 ## 6. 已知边界
 
-- `user_agent_model_configs` 无管理界面；别名 DB 覆盖无管理台入口（§0）。（`agent_model_configs` 已于 2026-12-08 整表删除，不再存在）
+- `user_agent_model_configs` 无管理界面；别名 DB 覆盖无管理台入口（§0）。
 - RPM `acquire()` 不感知调用方 `abortSignal`，已取消的请求仍占排队位（低 rpm 配置下轻微延迟后来者）。
 - 路由冷路径串行查询（有 60s 缓存兜底）；验证用 DNS 解析每次调用一次（未按 hostname 缓存，防线不受影响）。
 - `llm_execution_attempts` 没有 `deploymentId` 真列；成本金额条与内嵌组件的时间窗口未对齐；`bySession` 没有会话维度端点。
@@ -396,8 +395,8 @@ npx jest src/services/__tests__/resolve-llm-call-params.test.ts src/gateway --ru
 改可靠性 / 参数构造后，用虚拟学习者基准做同语料、同口径的对照：
 
 ```bash
-# 原 scripts/vl-preset-run.mjs / scripts/vl-ai-audit.mjs 批量基准脚本已在 2026-12 脚本清理中移除；
-# 当前虚拟学习者链路入口为根 package.json 的 npm run vl:e2e（= backend 的 vl:e2e）。
+# 当前虚拟学习者链路入口（仓库根执行）
+npm run vl:e2e
 ```
 
 关注指标：**空内容率、429 失败率、截断（`finish_reason=length`）导致的解析失败率、单位调用 token 消耗**。
@@ -410,7 +409,6 @@ npx jest src/services/__tests__/resolve-llm-call-params.test.ts src/gateway --ru
 - 不引入 Redis（并发计数与 RPM 令牌桶都在进程内；多实例时再评估）。
 - 不改 skill 的业务重试语义（`retryStrategy` 归 skill 契约，网关只管传输可靠性）。
 - 不做降级 / 冷却 / 熔断，不做后台健康 / 能力探针（§4.5、§4.8）。
-- ~~`agent_model_configs` 的优先级不进解析链~~：2026-10-08 摘出解析链（全库无业务写入方；该优先级让路由冷路径多一次查询且语义误导），2026-12-08 整表删除。
 - 不把模型注册表改成 DB 表（保持配置文件单写源）。
 
 ---

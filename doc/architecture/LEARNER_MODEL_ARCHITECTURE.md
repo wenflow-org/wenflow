@@ -442,31 +442,13 @@ type TeachingLearnerProjection = {
 
 不建议在每轮消息后重算完整 learner snapshot。现行事件链由 `LearnerEvidenceProjector` / `LearnerProfileService` / `LearnerSnapshotRefreshService` 等确定性服务处理（见 `backend/src/events/learner-event-consumer.ts`），不会在事件里调用拉取式的 `profile-learner-model`；`profile-learner-model` 按 `action` 拉取快照/写增量。
 
-### 9.1 事件刷新节点（确定性投影 + 快照刷新）
+### 9.1 事件刷新节点
 
-1. `goal:understanding:updated`
-
-- 目标：建立或更新稳定画像
-- 输出重点：`profile`、初版 `teachingHints`
-
-2. `path:generated`
-
-- 目标：初始化 `knowledgeMemory.currentPath`
-- 输出重点：path 结构、里程碑/任务位置、concept 种子
-
-3. `lesson:completed`
-
-- 目标：将课堂证据写回 learner memory
-- 输出重点：`dynamicState`、`conceptStates`、`taskMastery`、`recentEvidence`
-
-4. `task:completed`
-
-- 目标：刷新任务与里程碑推进状态
-- 输出重点：`progress`、`currentPosition`、`taskMastery`
-
-5. `path:adjusted`
-
-- 目标：重建 path-scoped snapshot
+1. `goal:understanding:updated`（`PROFILE_ONLY_EVENT_TYPES`）：**仅投影证据 + 清画像缓存**，跳过快照重算
+2. `path:created` / `path:generated`：初始化 `knowledgeMemory.currentPath` 并刷新快照
+3. `lesson:completed`：将课堂证据写回 learner memory 并刷新快照
+4. `task:completed`：刷新任务与里程碑推进状态（带 `data.sessionId` 的教学完成事件跳过快照重算，由收尾链路统一处理）
+5. `path:adjusted` / `path:completed`：重建或收尾 path-scoped snapshot
 
 ### 9.2 弱介入节点（不重算全量 snapshot）
 
@@ -566,12 +548,14 @@ admin v1 优先做：
 
 实现于 `frontend/src/views/admin/LearnerDetail.vue`。
 
-tab：
+tab（现行 6 个中文页签）：
 
-1. Profile
-2. Dynamic State
-3. Knowledge Memory
-4. Teaching Hints
+1. 概览（`overview`）
+2. 画像（`profile`）
+3. 证据（`evidence`）
+4. 图谱（`graph`）
+5. 教学会话（`sessions`）
+6. 记忆与调度（`memory`）
 
 ### 11.3 v1 必要操作
 
@@ -593,6 +577,9 @@ tab：
 - `staleOnly`
 - `page`
 - `limit`
+
+- `GET /api/admin/profile-learner-models` 参数补充现行作用域：`scope`（`real|test|all`）、`includeTest`、`excludeTest`。
+- `GET /api/admin/profile-learner-models/:userId/predictions`：获取该学习者的预测与校准明细。
 
 ### 12.2 详情
 
@@ -619,7 +606,7 @@ body：
 query：
 
 - `pathId?`
-- `limit?`
+- `includeTest?`（`listDomainEvidence` 固定返回最近 30 条，不读取 `limit`）
 
 ## 13. 服务拆分
 

@@ -65,17 +65,18 @@
 | --- | --- |
 | `CORE_FILES_DIR` | backend/src/services/prompt-lab/core-file-loader.ts<br>backend/src/core/prompt-paths.ts |
 | `INSTANCE_ID` | backend/src/events/outbox.worker.ts<br>backend/src/services/learning/path-generation-status.ts |
-| `MCP_CONFIG_PATH` | backend/src/core/mcp/McpGateway.ts（未设置时默认 `backend/config/mcp.json`；容器内指向 `/app/data/config/mcp.json`） |
-| `ORCHESTRATION_DIR` | backend/src/services/field-routing/orchestration-file.ts |
+| `MCP_CONFIG_PATH` | backend/src/core/mcp/McpGateway.ts<br>backend/src/services/security/secret-migration.service.ts（未设置时默认 `backend/config/mcp.json`；容器内指向 `/app/data/config/mcp.json`） |
+| `ORCHESTRATION_DIR` | backend/src/services/field-routing/orchestration-file.ts<br>backend/src/core/prompt-paths.ts |
 | `PROMPTS_DIR` | backend/src/composers/prompt-files/loader.ts<br>backend/src/core/prompt-paths.ts |
 | `SAFE_HTTP_DNS_CACHE` | backend/src/utils/safe-http.ts |
-| `SKILLS_FILE` | backend/src/services/skill-registry/skills-file.ts |
+| `SKILLS_FILE` | backend/src/services/skill-registry/skills-file.ts<br>backend/src/core/prompt-paths.ts |
 | `SKILLS_FILE_DISABLED` | backend/src/bootstrap/gateway.ts<br>backend/src/routes/admin/skills.catalog.routes.ts<br>backend/src/core/agent-manifest.ts |
 | `TELEMETRY_DATABASE_URL` | backend/src/config/telemetry-database.ts<br>backend/src/utils/runtime-paths.ts（`resolveTelemetrySqlitePath`）<br>backend/scripts/deploy-telemetry-schema.js<br>backend/src/scripts/migrate-telemetry-db.ts<br>backend/src/services/platform/log-retention.service.ts<br>backend/src/operations/database-vacuum.ts / database-backup.ts / *.cli.ts<br>（可选；不设置则复用主库。Docker 内置 `WENFLOW_DATA_DIR=/app/data` 时 `file:./telemetry.db` 落 `/app/data/telemetry.db` 卷内） |
 | `TTL_CLEANUP_INTERVAL_HOURS` / `TTL_CLEANUP_DRY_RUN` / `TTL_RETENTION_DAYS_<KEY>` | backend/src/services/platform/ttl-cleanup.service.ts<br>（过期凭证 / 幂等账本 / 进程登记 / 系统审计的统一 TTL 清理） |
 | `WENFLOW_RUNTIME_DIR` | backend/src/utils/instance-lock.ts |
 | `WENFLOW_SERVICE_ACCOUNT` | backend/src/services/security/sensitive-storage-permissions.service.ts |
-| `WENFLOW_DATA_DIR` | Docker 镜像 ENV `/app/data`；backend/src/utils/runtime-paths.ts（相对遥测库路径锚点）、backend/scripts/deploy-telemetry-schema.js、backend/src/operations/backup-assets.ts（文件资产默认根）；不改变独立遥测库是否启用 |
+| `WENFLOW_DATA_DIR` | Docker 镜像 ENV `/app/data`；backend/src/utils/runtime-paths.ts（相对遥测库路径锚点）、backend/src/config/telemetry-database.ts、backend/scripts/deploy-telemetry-schema.js、backend/src/operations/backup-assets.ts / database-backup.ts / database-backup.cli.ts / database-vacuum.ts |
+| `WENFLOW_DB_READONLY` | backend/src/config/database.ts<br>backend/src/config/system-database.ts<br>backend/src/config/telemetry-database.ts（`=1` 时跳过连接级 PRAGMA 初始化，供 `check:quality:readonly` 严格只读） |
 | `WENFLOW_BACKUP_DIR` | backend/src/operations/database-backup.ts / database-backup.cli.ts（正式备份输出根；必须为 Git 工作区外绝对路径） |
 | `WENFLOW_BACKUP_ASSET_ROOTS` | backend/src/operations/backup-assets.ts（`name=path` 逗号分隔；完全覆盖默认文件资产根 materials/config/prompts） |
 
@@ -114,6 +115,7 @@
 | `BOARD_VISUAL_CANVAS_ASYNC` | backend/src/services/ai-teaching/teaching-turn-engine.visuals.ts |
 | `EVAL_JUDGE_MODEL` | backend/src/skills/teaching-classroom-judge/index.ts |
 | `PREDICTION_SOFT_WAIT_MS` | backend/src/services/ai-teaching/prediction-budget.ts |
+| `TEACHING_OBSERVER_MODE` | backend/src/services/ai-teaching/teaching-observer.service.ts（异步旁路观测器开关，`shadow` 启用，默认关闭） |
 | `TEACHING_PRECHECK_COOLDOWN_MS` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TEACHING_PRECHECK_TOTAL_BUDGET_MS` | backend/src/services/ai-teaching/teaching-precheck.service.ts |
 | `TRANSFER_EVIDENCE_SHADOW` / `TRANSFER_EVIDENCE_SHADOW_MODEL` | backend/src/services/ai-teaching/teaching-session-end.ts<br>backend/src/services/ai-teaching/transfer-evidence/judge.ts<br>backend/src/services/ai-teaching/transfer-evidence/queue.ts |
@@ -126,20 +128,21 @@
 | --- | --- |
 | `APP_TIMEZONE` | backend/src/utils/app-time-boundary.ts |
 | `DEADLINE_PACE_TICK_MS` | backend/src/services/learner/deadline-pace-scheduler.ts |
+| `GOAL_CLARIFICATION_ENFORCE` | backend/src/services/learning/goal-clarification-contract.ts（`=0` 关闭 Goal 澄清门控、确认边界与 Path 预检/审计，默认开启） |
 | `GOAL_CONVERSATION_MAX_PER_HOUR` | backend/src/routes/goal-conversation.ts |
 | `GOAL_TURN_TIMEOUT_MS` | backend/src/routes/goal-conversation.ts |
-| `LOG_RETENTION_DAYS_DEAD_OUTBOX` | backend/src/services/platform/log-retention.service.ts |
-| `MCP_STDIO_ALLOWED_COMMANDS` | backend/src/core/mcp/McpStdioTransport.ts（逗号分隔、精确匹配可执行文件路径；未配置时 stdio MCP fail-closed） |
+| `LOG_RETENTION_DAYS_DEAD_OUTBOX` | backend/src/services/platform/log-retention.service.ts<br>backend/src/events/outbox.worker.ts |
+| `MCP_STDIO_ALLOWED_COMMANDS` | backend/src/core/mcp/McpStdioTransport.ts<br>backend/src/core/mcp/McpClient.ts<br>backend/src/core/mcp/McpGateway.ts（逗号分隔、精确匹配可执行文件路径；未配置时 stdio MCP fail-closed） |
 | `PATH_AGENT_REQUEST_TIMEOUT_MS` | backend/src/services/agents/agent-request-timeout.service.ts |
-| `PATH_EVAL_BYPASS_GATES`（待复查） | backend/src/skills/path-planning/index.ts |
+| `PATH_EVAL_BYPASS_GATES` | backend/src/skills/path-planning/index.ts |
 | `PROGRESSIVE_STAGE_DESIGN` | backend/src/services/learning/generation/progressive-design.ts |
 | `RESPONSE_TRIAGE_DECISION`（候选·未接入生产） | backend/src/services/learning/response-triage.ts |
 | `SEMANTIC_FREEZE_MAX_BYTES` | backend/src/services/prompt-lab/semantic-freeze-judge.ts |
-| `SKIP_PERMISSIONS_AUDIT`（待复查） | backend/src/bootstrap/runtime-policy.ts |
+| `SKIP_PERMISSIONS_AUDIT` | backend/src/bootstrap/runtime-policy.ts |
 | `STAGE_MATERIAL_QUOTA_RERANK` | backend/src/services/materials/stage-materials-resolver.ts |
 | `STAGE_MATERIAL_SEMANTIC_ORDER` | backend/src/services/materials/stage-materials-resolver.ts |
 | `STAGE_MATERIAL_ZERO_REF_SUPPLEMENT` | backend/src/services/learning/generation/stage-enrichment.design-worker.ts |
-| `WENFLOW_ALLOW_MULTI_INSTANCE`（待复查） | backend/src/utils/instance-lock.ts<br>backend/src/modules/virtual-lab/autopilot.service.ts<br>backend/src/modules/virtual-lab/services/operation-receipt.service.ts |
+| `WENFLOW_ALLOW_MULTI_INSTANCE` | backend/src/utils/instance-lock.ts<br>backend/src/modules/virtual-lab/autopilot.service.ts<br>backend/src/modules/virtual-lab/services/operation-receipt.service.ts |
 | `WENFLOW_PROMPT_SUPPLEMENT` | backend/src/services/prompt-composer/index.ts |
 
 ## 6. 认证 / 注册 / 管理入口
@@ -168,6 +171,7 @@
 | `BOARD_DESIGN_DISABLED` | backend/src/services/ai-teaching/teaching-turn-engine.visuals.ts |
 | `BOARD_DESIGNER_MODEL` | backend/src/services/ai-teaching/teaching-board-design.service.ts |
 | `BOARD_VISUAL_CANVAS_TIMEOUT_MS` | backend/src/services/ai-teaching/visual-canvas-timeout.ts |
+| `JUDGE_CALL_LOG_DISABLED` | backend/src/services/decision/judge-call-log.service.ts |
 | `JUDGE_CHAT_DISABLED` / `JUDGE_CHAT_MODEL` / `JUDGE_CHAT_MAX_TOKENS` | backend/src/services/decision/providers/chat-structured.ts |
 | `JUDGE_PROVIDERS` | backend/src/services/decision/judge.service.ts |
 | `JSON_FIELD_STREAM_DISABLED` | backend/src/composers/json-field-streamer.ts |
@@ -176,7 +180,7 @@
 | `LLM_STREAM_IDLE_TIMEOUT_MS` | backend/src/gateway/api-gateway/stream-watchdog.ts |
 | `LLM_STREAM_TOTAL_TIMEOUT_MS` | backend/src/gateway/api-gateway/stream-watchdog.ts |
 | `LOG_LEVEL` | backend/src/utils/logger.ts |
-| `LOG_TRIAGE_DECISION_MODEL`（待复查） | backend/src/services/admin/log-triage.service.ts |
+| `LOG_TRIAGE_DECISION_MODEL` | backend/src/services/admin/log-triage.service.ts |
 | `LOG_TRIAGE_DISABLED` | backend/src/services/admin/log-triage.service.ts |
 | `PRISMA_TX_MAX_RETRIES` | backend/src/utils/with-transaction.ts |
 | `PRISMA_TX_MAX_WAIT_MS` | backend/src/utils/with-transaction.ts |
@@ -192,7 +196,11 @@
 | `AUTOPILOT_PATH_WAIT_LIMIT_MS` | backend/src/modules/virtual-lab/autopilot.types.ts |
 | `BLACKBOX_FLOW_MAX_PATH_SWITCHES` | backend/src/modules/virtual-lab/blackbox-runner.errors.ts |
 | `BLACKBOX_PATH_MAX_RETRIES` | backend/src/modules/virtual-lab/blackbox-runner.errors.ts |
+| `BLACKBOX_STAGE_RESULTS_MAX_BYTES` | backend/src/modules/virtual-lab/blackbox-runner.errors.ts |
 | `BLACKBOX_STALE_COMMAND_MS` | backend/src/modules/virtual-lab/blackbox-runner.errors.ts |
+| `ENABLE_VIRTUAL_DAY` / `VIRTUAL_DAY_TOKEN` | backend/src/bootstrap/virtual-day.ts |
+| `ENABLE_VIRTUAL_LAB` | backend/src/config/virtual-lab.ts |
+| `VIRTUAL_CONTROLLED_ERROR_ENABLED` | backend/src/skills/virtual-learner-shared/schemas.ts |
 | `VIRTUAL_LAB_FINALIZE_TIMEOUT_MS` | backend/src/modules/virtual-lab/platform-user-adapter.ts |
 | `VIRTUAL_LAB_STEP_TIMEOUT_MS` | backend/src/modules/virtual-lab/platform-user-adapter.ts |
 | `VIRTUAL_LEARNER_PRESETS_FILE` | backend/src/modules/virtual-lab/builtin-learners/loader.ts |
@@ -215,7 +223,7 @@
 | `KC_EMERGENT_FEED_GATE_CACHE_TTL_MS` / `KC_EMERGENT_FEED_GATE_CACHE_MAX_ENTRIES` | backend/src/utils/emergent-kc-feed-gate-cache.ts |
 | `KC_EMERGENT_FEED_GATE_DEADLINE_MS` | backend/src/utils/emergent-kc-feed-gate.ts |
 | `KC_EMERGENT_CAPTURE_RACE_LOOKBACK_MS` / `KC_EMERGENT_CAPTURE_RACE_PENDING_AFTER_MS` | backend/src/utils/emergent-kc-capture-race.ts |
-| `KC_PROMOTION_ALLOW_REAL`（待复查） | backend/src/services/learner/KcPromotionService.ts |
+| `KC_PROMOTION_ALLOW_REAL` | backend/src/services/learner/KcPromotionService.ts |
 | `KC_PROMOTION_ENABLED` | backend/src/services/learner/KcPromotionService.ts |
 | `KC_PROMOTION_MODE` | backend/src/services/learner/KcPromotionService.ts |
 | `REVIEW_DAILY_LOAD_LIMIT` | backend/src/services/memory/review-quota.service.ts |
@@ -233,11 +241,11 @@
 | `MATERIAL_MAX_UNCOMPRESSED_BYTES` | backend/src/services/materials/document-parser.types.ts |
 | `MATERIAL_FIT_GATE_DISABLED` | backend/src/services/materials/material-fit.service.ts |
 | `MATERIAL_FIT_GATE_FAIL_OPEN` | backend/src/services/materials/material-fit.service.ts |
-| `MATERIAL_FIT_GATE_FORCE`（待复查） | backend/src/services/materials/material-fit.service.ts |
+| `MATERIAL_FIT_GATE_FORCE` | backend/src/services/materials/material-fit.service.ts |
 | `MATERIAL_FIT_GATE_MIN_SCORE` | backend/src/services/materials/material-fit.service.ts |
 | `MATERIAL_FIT_GATE_TIMEOUT_MS` | backend/src/services/materials/material-fit.service.ts |
 | `MATERIAL_GATE_REJECT_GENRES` | backend/src/services/materials/material-quality-gate.ts |
-| `MATERIAL_QUALITY_GATE_FORCE`（待复查） | backend/src/services/materials/material-quality-gate.ts |
+| `MATERIAL_QUALITY_GATE_FORCE` | backend/src/services/materials/material-quality-gate.ts |
 | `MATERIAL_RANK_DECISION_DISABLED` | backend/src/services/materials/material-selection.service.ts |
 | `MATERIAL_RANK_DECISION_MODEL` | backend/src/services/materials/material-selection.service.ts |
 | `MATERIAL_RANK_DECISION_TIMEOUT_MS` | backend/src/services/materials/material-selection.service.ts |

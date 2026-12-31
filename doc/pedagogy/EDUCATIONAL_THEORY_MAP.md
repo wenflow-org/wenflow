@@ -62,15 +62,14 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### 2.7 ⑦ Yerkes-Dodson 唤醒度定律（Inverted-U）
 - **文献**：Yerkes & Dodson (1908) *The relation of strength of stimulus to rapidity of habit-formation*（[DOI 10.1002/cne.920180503](https://doi.org/10.1002/cne.920180503)）。公认文献
 - **核心观点**：表现随唤醒度倒U变化——唤醒不足→动机低；过度唤醒→表现崩溃；中等唤醒最优。
-- **Wenflow 落点**：**已实现但未命名**。LSS/LSB 阈值设计沿用倒U假设；现行 `services/learner/LearnerSnapshotService.ts`（`paceMode：lf≥6 或 lsb<0 → recover；趋势向好 → push`）是倒U的量化实现。
+- **Wenflow 落点**：**已实现但未命名**。LSS/LSB 阈值设计沿用倒U假设；现行 `services/learner/LearnerSnapshotService.ts` 的 `paceMode` 已改为 PMC 相对量判据（`classifyLoad` 的 `ACWR / form` + `distressRecover` + `lessonStress >= 7.5` + `isAbsoluteFatigueHigh`；`push` 为 `improving || stableHighPerformer`）。
 - **压力曲线口径**：admin 学习者详情"压力曲线"使用 `learning_metrics` 真实指标历史（`getStateTrendWindow`，与用户侧 `/state/trends` 同源），见 `LearnerDetail.vue` 压力记录卡片；不使用学习分钟数 EWMA（运动科学 Banister 隐喻，无学习场景效度，且与指标卡 LSS/LF 0-10 体系量纲冲突）。
 
 ### 2.8 ⑧ 认知负荷理论（Cognitive Load Theory, CLT）
 - **文献**：Sweller (2010) *Cognitive load theory: Recent theoretical advances*（[DOI 10.1017/cbo9780511844744.004](https://doi.org/10.1017/cbo9780511844744.004)）；Sweller (2019) 综述（[DOI 10.4324/9780429283895-1](https://doi.org/10.4324/9780429283895-1)）；worked example 效果（[DOI 10.1007/978-1-4419-8126-4_8](https://doi.org/10.1007/978-1-4419-8126-4_8)）。Crossref 核实
 - **核心观点**：工作记忆容量有限；负荷三分——**内在（intrinsic）/ 外在（extraneous）/ 生成（germane）**；生成负荷需要"有益困难"（desirable difficulty）而非信息冗余。
-- **Wenflow 落点**：**已实现**——外在负荷管理：单焦点≤5 知识点（`teaching-turn.yaml`"knowledge.points 最多输出 5 个、单焦点主讲"）、回复形态预算（`teaching-turn.yaml`"形态预算：默认不超过 3 个短块"）、长对话压缩（`TeachingContextCompressionService.ts`）、conceptLoad=low 不引新概念（`teaching-turn.yaml`"conceptLoad=low 时不要引入新核心概念"）；内在负荷量测：loadIndex（前端交互特征，`TeachingContextBuilder.ts`"loadIndex 仅供 LLM 判断"）。
-- **缺口**：**生成负荷（desirable difficulty）未系统化**——只靠 `teaching-turn.yaml`"轻量升级条文"；"认知负荷三路由"的"低压升维"是生成负荷的正规化实现。
-- **interactionProfile 注入**：`AITeachingCoordinator.ts` scenario 组装含 `interactionProfile`，`teaching-turn/index.ts` 拆包并传入 KV 前缀缓存尾部；漏注入会让 loadIndex 的 4 条规则空转。
+- **Wenflow 落点**：**已实现**——外在负荷管理：单焦点≤5 知识点（`teaching-turn.yaml`"knowledge.points 最多输出 5 个、单焦点主讲"）、回复形态预算（`teaching-turn.yaml`"形态预算：默认不超过 3 个短块"）、长对话压缩（`TeachingContextCompressionService.ts`）、conceptLoad=low 不引新概念（`teaching-turn.yaml`"conceptLoad=low 时不要引入新核心概念"）；内在负荷量测：`loadIndex` 由 LLM 产出的权威档位 `loadTier`（`under|flow|hint|overload|unknown`）派生（`backend/src/core/teaching-turn/types.ts`），`TeachingContextBuilder.ts` 仅做历史 `avgLoadIndex` 聚合。
+- **缺口**：**生成负荷（desirable difficulty）未系统化**——只靠 `teaching-turn.yaml`"轻量升级条文"。
 - **相关落点**：`knowledgeStateSummary`（`profile-lesson-enrich.yaml` 第 6 输出字段）为 LBM 式文本化知识状态摘要，作为 loadIndex 之外的**会话级状态浓缩**通道，供预测器与教学决策直接读取（理论依据见 §4 的 LBM 行）。
 
 ### 2.9 ⑨ 测试效应 / 检索练习（Testing Effect / Retrieval Practice）
@@ -87,7 +86,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### 2.11 ⑪ 有效失败（Productive Failure）
 - **文献**：Kapur (2009) *Productive failure in mathematical problem solving*（[DOI 10.1007/s11251-009-9093-x](https://doi.org/10.1007/s11251-009-9093-x)）；Kapur (2010)（[DOI 10.1007/s11251-010-9144-3](https://doi.org/10.1007/s11251-010-9144-3)）；Kapur (2012)（[DOI 10.1007/s11251-012-9209-6](https://doi.org/10.1007/s11251-012-9209-6)）。Crossref 核实
 - **核心观点**：先让学生尝试解决（即使失败），再提供指导，比直接讲解产生更深学习；失败激活相关图式。
-- **Wenflow 落点**：**已系统实现**——`teaching-turn.yaml`"有效失败模式（Productive Failure）"完整条文：Phase 1 生成期（不给标准解法、只给情感支持与最多 1 个轻量脚手架、鼓励多解法尝试并记录 `analysis.rsmAttempts`）→ Phase 2 整合期（学生解法与标准解法对比）→ 逃生舱（连续 2 轮 frustrated 或 loadIndex>0.85 退出为 scaffold）；配合"认知负荷三路由"条文。
+- **Wenflow 落点**：**已系统实现**——`teaching-turn.yaml`"有效失败模式（Productive Failure）"完整条文：Phase 1 生成期（不给标准解法、只给情感支持与最多 1 个轻量脚手架、鼓励多解法尝试并记录 `analysis.rsmAttempts`）→ Phase 2 整合期（学生解法与标准解法对比）→ 逃生舱（连续 2 轮 `frustrated/overload` 或 `loadIndex > 0.8` 退出为 scaffold）；配合"认知负荷三路由"条文。
 
 ### 2.12 ⑫ 自我调节学习（Self-Regulated Learning, SRL）
 - **文献**：Zimmerman (1989) *Models of self-regulated learning*（[DOI 10.1007/978-1-4612-3618-4_1](https://doi.org/10.1007/978-1-4612-3618-4_1)）；Zimmerman & Risemberg (1997)（[DOI 10.1006/ceps.1997.0919](https://doi.org/10.1006/ceps.1997.0919)）。Crossref 核实
@@ -98,8 +97,8 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### 2.13 ⑬ 元认知训练（Metacognition）
 - **文献**：Flavell (1979) *Metacognition and cognitive monitoring*（[DOI 10.1037/0003-066X.34.10.906](https://doi.org/10.1037/0003-066X.34.10.906)）。公认文献
 - **核心观点**：对自身认知过程的计划、监控、评估；元认知监控可被刻意训练。
-- **Wenflow 落点**：**部分**——① metacognitive 链路完整；`teaching-turn.yaml`"理解/负荷须可引用证据"（自检五件事）即元认知证据纪律。② **校准闭环已有数据驱动实现**：`services/learner/calibration.service.ts` `computeCalibrationBias`（由 `memory_traces` 的 masteryScore × FSRS stability/difficulty 判 overconfident / underconfident，样本 <5 保持 accurate，并并入最近 10 次完结会话的隐藏自评信号）→ 画像覆盖 `cognitive.selfAssessmentAccuracy`（`agents/profile-learner-model-agent/profile-aggregator.ts`）→ 教学链消费（`services/ai-teaching/teaching-session-lifecycle.ts` 取偏置 → `services/memory/memory-trace.service.ts`：overconfident 降 0.1 / underconfident 升 0.05）；管理端可见该项（`frontend/src/views/admin/LearnerDetail.vue`「自评准确度」）。
-- **缺口**：**无面向学习者的"自评→对照→校准"训练环节**——`selfAssessmentSignal` 仍是隐藏信号（prompt 明示不主动询问、不在 reply 提及），学习者看不到自己的校准结论与偏置。
+- **Wenflow 落点**：**部分**——① metacognitive 链路完整。② **校准闭环已有数据驱动实现**：`services/learner/calibration.service.ts` `computeCalibrationBias`（由 `memory_traces` 的 masteryScore × FSRS stability/difficulty 判 overconfident / underconfident，样本 <5 保持 accurate）→ 画像覆盖 `cognitive.selfAssessmentAccuracy`（`agents/profile-learner-model-agent/profile-aggregator.ts`）→ 教学链消费（`services/ai-teaching/teaching-session-end.ts` 取偏置 → `services/memory/memory-trace.service.ts`：overconfident 降 0.1 / underconfident 升 0.05）；管理端可见该项（`frontend/src/views/admin/LearnerDetail.vue`「自评准确度」）。
+- **缺口**：**无面向学习者的"自评→对照→校准"训练环节**——`selfAssessmentSignal` 已从 `teaching-turn` 提示词拆出至异步旁路观测器 `teaching-observer`（受 `TEACHING_OBSERVER_MODE=shadow` 控制，另表落库不写 `teachingState`），学习者看不到自己的校准结论与偏置。
 
 ### 2.14 ⑭ 记忆巩固与睡眠（Memory Consolidation / Sleep）
 - **文献**：Rasch & Born (2013) *About sleep's role in memory*（[DOI 10.1152/physrev.00032.2012](https://doi.org/10.1152/physrev.00032.2012)）；Walker & Stickgold (2004) sleep-dependent consolidation。公认文献
@@ -115,7 +114,7 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 ### 2.16 ⑯ 预测校准方法论（可证伪置信度 / Empirical Calibration）
 - **文献**：Popper (1959) *The Logic of Scientific Discovery*（可证伪性方法论）；UKT 不确定性感知 KT（pykt.org/ukt）；CIKT（[arXiv 2505.17705](https://arxiv.org/abs/2505.17705)，预测-反馈迭代）；学习分析荟萃（[DOI 10.1177/21582440251336707](https://doi.org/10.1177/21582440251336707)，干预须闭环才有效）。arXiv/DOI 核实
 - **核心观点**：对学习者的任何量化断言（掌握度/风险/置信度）必须**可被现实检验**——断言留档、结果回写、命中率统计；无 ground truth 的自报置信度没有认知价值。
-- **Wenflow 落点**：**已实现**——`learning-predictor` skill（任务前预测 stallRisk/tone/depth，含自洽约束与保守兜底）+ `PredictionCalibrationService.ts`（`prediction_records` 表：预测留档 → task:completed 回写实际结果 → `empiricalStats` 命中率/校准桶）+ 实证可靠性随预测交付（`learnerPrediction.reliability`，样本 <5 置 null）+ 教学 Agent 消费规则（`teaching-turn.yaml` learnerPrediction 条）+ 后台校准可视化（`GET /api/admin/profile-learner-models/:userId/predictions`，LearnerDetail 校准卡片）。
+- **Wenflow 落点**：**已实现**——`profile-learning-predict` skill（任务前预测 stallRisk/tone/depth，含自洽约束与保守兜底）+ `PredictionCalibrationService.ts`（`prediction_records` 表：预测留档 → task:completed 回写实际结果 → `empiricalStats` 命中率/校准桶）+ 实证可靠性随预测交付（`learnerPrediction.reliability`，样本 <5 置 null）+ 教学 Agent 消费规则（`teaching-turn.yaml` learnerPrediction 条）+ 后台校准可视化（`GET /api/admin/profile-learner-models/:userId/predictions`，LearnerDetail 校准卡片）。
 - **替换的旧做法**：`profile-aggregator.calculateConfidence` 拍脑袋公式（(sessions/10+0.5+0.5)/3）仍存在于画像聚合（其输出仅作展示，不作为决策置信度使用）；预测器置信度已全部走实证命中率。
 - **校验纪律**：校准桶应**单调递增**（预测风险越高实际困难率越高）——非单调即预测器失效信号；命中率统计必须带样本数 n，n<5 不得引用。
 - **证据缺口**：单调性需要 3-6 个月真实校准数据才能检验；session-wrapup 评估尚无 LLM 与人类专家的一致性对标。
@@ -178,14 +177,14 @@ Goal 层（目标澄清）        Path 层（路径规划）         Teach 层�
 
 | 理论 | 已有落点 | 仍缺的部分 |
 |---|---|---|
-| SDT ① | `goal-conversation.yaml` 静默累积 `sdt_needs`（autonomy / competence / relatedness） | 画像层未消费三需求；relatedness 无对应教学/同伴机制 |
+| SDT ① | `sdt_needs` 为历史遗留隐藏字段（当前 `goal-conversation.yaml` 已未声明，旧数据可能仍携带） | 画像层未消费三需求；relatedness 无对应教学/同伴机制 |
 | 成长型思维 ③ | `teaching-turn.yaml` 成长型思维语言规范（过程表扬 / 归因于策略 / "还没"框架 / 禁特质语言），并进自检五件事第 ④ 条 | wrapup 反馈语言未接同一规范 |
 | 心流 ⑥ | `teaching-turn.yaml` 认知负荷三路由（0.6–0.8「愤悱带」即挑战-技能平衡带） | 未按心流命名；无挑战-技能平衡的可视化 |
 | 交错学习 ⑩ | `teaching-turn.yaml` 复习题策略选择框架（不预告方法 + 对比式回捞） | 任务/会话粒度的轮换编排（预算台账）未做 |
 | ICAP ⑤ | 课堂阶段形态以它为设计依据（填空=Active、成句解释=Constructive）；`teaching-turn` 的产出请求为建构/交互驱动 | 未在代码/字段层命名；缺基于学习者实际产出的可核验参与度证据 |
 | SRL ⑫ | metacognitive knowledgeType 链路 + 画像 `metacognitionLevel`（`profile-learner-model-agent/types.ts`）；wrapup actionPlan → 下一节开场承接构成「反思→前思」的事实循环 | 三阶段未接干预路由，缺学习者自我监控实证证据 |
 | 睡眠巩固 ⑭ | `services/memory/memory-trace.service.ts` `snapToActiveWindow`（23-07 睡眠区让位、首次提取保证跨 1 睡眠周期）+ `services/memory/actr.ts` 跨日递增调度 | 与"今日复习"/睡眠建议无联动；无就寝时间感知的提醒；到期日跳过夜间无用户可读解释 |
-| 元认知训练 ⑬ | `services/learner/calibration.service.ts` `computeCalibrationBias` → 画像覆盖 `selfAssessmentAccuracy`（`profile-aggregator.ts`）→ 教学链消费（`teaching-session-lifecycle.ts`）；管理端可见（`LearnerDetail.vue`） | 无面向学习者的"自评→对照→校准"训练环节；`selfAssessmentSignal` 仍是隐藏信号 |
+| 元认知训练 ⑬ | `services/learner/calibration.service.ts` `computeCalibrationBias` → 画像覆盖 `selfAssessmentAccuracy`（`profile-aggregator.ts`）→ 教学链消费（`teaching-session-end.ts`）；管理端可见（`LearnerDetail.vue`） | 无面向学习者的"自评→对照→校准"训练环节；`selfAssessmentSignal` 由旁路 `teaching-observer` 观测 |
 
 ### 5.4 完全缺失（最大增量空间）
 

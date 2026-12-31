@@ -13,6 +13,8 @@
 - `description`
 - `acceptableAgentIds`
 - `publish` 策略
+- `promptContract`（执行/交互模式、输入输出传输信封与 `failurePolicy`）
+- `runtimeContract`（`contextMode` / `businessState` / `contextUpdate` / `outputEnvelope`）
 
 说明：
 
@@ -22,12 +24,12 @@
 
 ## 为什么单独拆出来
 
-因为 Prompt Lab 已经把 `sources/*.md` 正式定义为作者态正文文件。
+因为作者态正文与运行参数已统一收敛到 `prompts/core/<skillId>.yaml`（两级模型，见 `prompts/_README.md`）。
 
 把 metadata 独立到 manifest 有三个好处：
 
-1. 不让 source body 混入过多运行参数
-2. 不再依赖平台 `prompts/*.md` frontmatter 回读
+1. 不让核心提示词文件混入发布治理与契约元数据
+2. 保持运行态契约与业务正文解耦
 3. 让导出、发布、版本治理有清晰 owner
 
 ## 命名规范

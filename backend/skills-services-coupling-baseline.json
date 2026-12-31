@@ -1,14 +1,99 @@
 {
-  "generatedAt": "2026-12-28",
-  "note": "skills ↔ services 跨层依赖目标模块冻结表（按方向 × runtime/typeOnly 去重：同一目标模块只计 1 次，源文件拆分不推高计数）；只许下降，新增方向或目标模块上涨失败。--update 仅允许收缩。",
+  "generatedAt": "2026-12-30",
+  "note": "skills ↔ services 跨层依赖目标模块冻结表（按方向 × runtime/typeOnly 去重并保存排序目标集合：集合差校验防“删旧加新”绕过）；只许收缩，新增方向或基线外目标模块失败。--update 仅允许收缩。",
   "directions": {
     "services -> skills": {
       "runtime": 20,
-      "typeOnly": 10
+      "typeOnly": 10,
+      "runtimeTargets": [
+        "src/skills/degradation-telemetry.ts",
+        "src/skills/goal-conversation/index.ts",
+        "src/skills/index.ts",
+        "src/skills/path-kc-mapping/index.ts",
+        "src/skills/path-material-brief/index.ts",
+        "src/skills/path-material-collect/index.ts",
+        "src/skills/path-planning/index.ts",
+        "src/skills/path-reviewer/contract.ts",
+        "src/skills/path-reviewer/index.ts",
+        "src/skills/path-task-design/index.ts",
+        "src/skills/profile-adaptive-copy/index.ts",
+        "src/skills/profile-learning-predict/index.ts",
+        "src/skills/profile-lesson-enrich/index.ts",
+        "src/skills/retired-skills.ts",
+        "src/skills/simulation-goal-dialogue/index.ts",
+        "src/skills/simulation-persona-designer/index.ts",
+        "src/skills/teaching-observer/index.ts",
+        "src/skills/teaching-turn/index.ts",
+        "src/skills/teaching-turn/visual-canvas-guard.ts",
+        "src/skills/teaching-wrapup/index.ts"
+      ],
+      "typeOnlyTargets": [
+        "src/skills/goal-conversation/index.ts",
+        "src/skills/path-material-brief/types.ts",
+        "src/skills/path-material-collect/types.ts",
+        "src/skills/profile-learning-predict/index.ts",
+        "src/skills/protocol.ts",
+        "src/skills/teaching-observer/index.ts",
+        "src/skills/teaching-peer-reinforcement/index.ts",
+        "src/skills/teaching-turn/index.ts",
+        "src/skills/teaching-turn/types.ts",
+        "src/skills/teaching-wrapup/index.ts"
+      ]
     },
     "skills -> services": {
       "runtime": 35,
-      "typeOnly": 12
+      "typeOnly": 12,
+      "runtimeTargets": [
+        "src/services/agents/agent-config.service.ts",
+        "src/services/agents/reliability-settings.service.ts",
+        "src/services/ai-teaching/checkpoint-shared.ts",
+        "src/services/ai-teaching/teaching-precheck-arbiter.ts",
+        "src/services/ai-teaching/teaching-repetition-guard.ts",
+        "src/services/ai-teaching/teaching-session-context.ts",
+        "src/services/decision/index.ts",
+        "src/services/embedding/index.ts",
+        "src/services/fetch/index.ts",
+        "src/services/fetch/types.ts",
+        "src/services/field-dispatcher/index.ts",
+        "src/services/gates/index.ts",
+        "src/services/learning/deadline-date.ts",
+        "src/services/learning/generation/stage-subtask-quality.ts",
+        "src/services/learning/goal-clarification-contract.ts",
+        "src/services/learning/load-band.ts",
+        "src/services/learning/path-topology-policy.ts",
+        "src/services/learning/session-evaluation-scale.ts",
+        "src/services/learning/subject-scopes.ts",
+        "src/services/materials/material-chunker.ts",
+        "src/services/materials/material-prompt-projection.ts",
+        "src/services/materials/material-quality-gate.ts",
+        "src/services/materials/material-ref-coverage.service.ts",
+        "src/services/materials/material-refs.ts",
+        "src/services/materials/material-web-ingest.service.ts",
+        "src/services/materials/subtask-material-completeness.ts",
+        "src/services/mcp/user-mcp-config.service.ts",
+        "src/services/metrics/telemetry-writer.service.ts",
+        "src/services/plugins/plugin-states.service.ts",
+        "src/services/prompt-composer/index.ts",
+        "src/services/prompt-lab/conditional-rules.ts",
+        "src/services/prompt-lab/resolve-prompt-contract.ts",
+        "src/services/prompt-lab/resolve-runtime-contract.ts",
+        "src/services/search/index.ts",
+        "src/services/search/types.ts"
+      ],
+      "typeOnlyTargets": [
+        "src/services/ai-teaching/AITeachingCoordinator.ts",
+        "src/services/ai-teaching/ReplanAttributionService.ts",
+        "src/services/fetch/types.ts",
+        "src/services/learner/concept-consolidator.types.ts",
+        "src/services/learner/LearnerStateReviewService.ts",
+        "src/services/learning/learning.types.ts",
+        "src/services/learning/subject-scopes.ts",
+        "src/services/materials/material-prompt-projection.ts",
+        "src/services/materials/material-quality-gate.ts",
+        "src/services/materials/material-store.ts",
+        "src/services/memory/concept-load.service.ts",
+        "src/services/search/types.ts"
+      ]
     }
   }
 }

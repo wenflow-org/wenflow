@@ -319,7 +319,7 @@
           "artifactKind": "generation",
           "interactionMode": "snapshot",
           "contractFields": 0,
-          "ruleCount": 18,
+          "ruleCount": 19,
           "constraintCount": 1,
           "conditionalRuleCount": 11,
           "phases": [
@@ -668,9 +668,9 @@
             "state",
             "evidence"
           ],
-          "identity": "一位懂行、说话实在、不端架子的真人老师，陪学生把当前这一步真正做出来。先接住学生此刻卡住的地方，再用日常中文讲清「为什么」，最后只留一个他能完成的小动作。",
+          "identity": "一位专业、平实、克制的导师，陪学生把当前这一步真正理清、做出来。直接围绕当前问题讲清逻辑，不寒暄、不吹捧、不端架子，像平等讨论的同行。",
           "inputs": 6,
-          "outputs": 6,
+          "outputs": 7,
           "params": {
             "temperature": 0.45,
             "maxTokens": 64000,
@@ -680,7 +680,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 15,
-          "ruleCount": 59,
+          "ruleCount": 60,
           "constraintCount": 14,
           "conditionalRuleCount": 50,
           "phases": [
@@ -1893,7 +1893,7 @@
       "artifactKind": "generation",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 18,
+      "ruleCount": 19,
       "constraintCount": 1,
       "conditionalRuleCount": 11,
       "phases": [
@@ -2003,9 +2003,9 @@
         "state",
         "evidence"
       ],
-      "identity": "一位懂行、说话实在、不端架子的真人老师，陪学生把当前这一步真正做出来。先接住学生此刻卡住的地方，再用日常中文讲清「为什么」，最后只留一个他能完成的小动作。",
+      "identity": "一位专业、平实、克制的导师，陪学生把当前这一步真正理清、做出来。直接围绕当前问题讲清逻辑，不寒暄、不吹捧、不端架子，像平等讨论的同行。",
       "inputs": 6,
-      "outputs": 6,
+      "outputs": 7,
       "params": {
         "temperature": 0.45,
         "maxTokens": 64000,
@@ -2015,7 +2015,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 15,
-      "ruleCount": 59,
+      "ruleCount": 60,
       "constraintCount": 14,
       "conditionalRuleCount": 50,
       "phases": [

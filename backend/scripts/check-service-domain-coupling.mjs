@@ -2,8 +2,8 @@
 /**
  * 服务域耦合棘轮（2026-12-16，结构治理第一批）
  *
- * 背景：`backend/src/services` 39 个领域目录中，runtime import 存在大量跨域双向依赖，
- * 其中 24 个域处于同一个强连通分量（ai-teaching ↔ learner ↔ learning ↔ materials …）。
+ * 背景：`backend/src/services` 38 个领域目录中，runtime import 存在大量跨域双向依赖，
+ * 其中 19 个域处于同一个强连通分量（v0.4.0 冻结基线实测，以 `doc/architecture/FREEZE_BASELINE.md` 为准）。
  * 现有 `check-services-layering.mjs` 只约束目录级反向边（services ↛ routes 等），
  * 不防领域间继续互相引用。
  *

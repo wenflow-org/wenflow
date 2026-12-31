@@ -114,14 +114,20 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 14px 16px 18px;
+  padding: 14px 16px 8px;
   max-width: 880px;
   width: 100%;
   margin: 0 auto;
 }
 @media (min-width: 1024px) {
-  .learn__body { padding: 22px 30px 36px; }
+  .learn__body { padding: 22px 30px 10px; }
 }
+.learn__foot {
+  flex: 0 0 auto; display: flex; justify-content: center; align-items: center;
+  padding: 2px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.4; color: var(--faint);
+}
+.learn__foot .ai-note { font-size: inherit; line-height: inherit; }
 
 /* ---------- 桌面常驻板书区（2026-11-26 空间邻近 d≈0.79） ----------
    有整课板书的任务课：宽屏「左板右聊」，老师讲哪一行、板上那一行同时亮；
@@ -158,7 +164,8 @@
   .learn__body--with-board .tutor__scroll > *,
 .learn__body--with-board .tutor__scroll--intro .msg--ai,
 .learn__body--with-board .tutor__scroll--intro .replies,
-.learn__body--with-board .composer__box,
+.learn__body--with-board .tutor__scroll--intro .opening-line,
+.learn .learn__body--with-board .composer__box,
 .learn__body--with-board .tutor__scroll > .oscene,
 .learn__body--with-board .tutor__scroll > .resume-line,
 .learn__body--with-board .tutor__scroll > .tutor__resume,
@@ -168,15 +175,13 @@
 .learn__body--with-board .tutor > .checkpoint {
     max-width: 880px;
   }
-  .learn__body--with-board .boardrail {
+  .v2-page.learn .learn__body.learn__body--with-board .boardrail {
     display: flex;
     flex-direction: column;
     gap: var(--wf-space-2);
     /* 视觉顺序：板书在左、对话在右（DOM 仍保持对话在前，窄屏单列不受影响）。 */
     order: -1;
-    position: sticky;
-    top: 14px;
-    max-height: calc((100dvh - 140px) / var(--vp-zoom, 1));
+    height: 100%;
     min-height: 0;
     padding: 12px 14px 14px;
     border: 1px solid var(--line);
@@ -192,6 +197,10 @@
   /* 宽屏材料已固定在左栏，不在开场聊天气泡里再占一屏 */
   .learn__body--with-board .msg__material,
 .learn__body--with-board .msg__material-toggle { display: none; }
+}
+@media (min-width: 3400px) {
+  .v2-page.learn .learn__body.learn__body--with-board { max-width: 2240px; grid-template-columns: 540px minmax(0, 1fr); }
+  .v2-page.learn .learn__head.learn__head--with-board { padding-left: max(30px, calc((100% - 2240px) / 2 + 30px)); padding-right: max(30px, calc((100% - 2240px) / 2 + 30px)); }
 }
 .learn .boardrail__head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); font-size: calc(12px * var(--mk-fs-scale)); }
 .learn .boardrail__head-right { display: inline-flex; align-items: center; gap: 6px; min-width: 0; flex: 1 1 auto; justify-content: flex-end; }
@@ -432,7 +441,7 @@
 }
 .learn .tutor__scroll {
   --tutor-pad-x: 20px;
-  flex: 1; overflow-y: auto;
+  flex: 1; overflow-y: auto; overflow-x: hidden;
   padding: 20px var(--tutor-pad-x);
   /* 轮次间距 18 → 13（2026-12-05 课堂走查）：18px 的列表 gap 叠上气泡自身 12px 内衬，
      两段话之间目测 30px 上下，比段落行距宽出一大截——单屏只装得下一两轮，读起来断层、
@@ -470,7 +479,8 @@
    落在要点上方；有 lessonbar 时直接贴顶（条自身已有内衬）。 */
 .learn .tutor__scroll:has(> .lessonbar) { padding-top: 0; }
 .learn .tutor__scroll--intro .msg--ai,
-.learn .tutor__scroll--intro .replies { max-width: 840px; width: 100%; margin-left: auto; margin-right: auto; }
+.learn .tutor__scroll--intro .replies,
+.learn .tutor__scroll--intro .opening-line { max-width: 840px; width: 100%; margin-left: auto; margin-right: auto; }
 .learn .tutor__scroll--intro .msg--ai .msg__content { width: 100%; }
 .learn .tutor__scroll--intro .msg--ai .msg__bubble { width: 100%; max-width: none; }
 .learn .msg__material-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
