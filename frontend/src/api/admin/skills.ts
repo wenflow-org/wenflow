@@ -198,7 +198,11 @@ export const adminApiConfigApi = {
    * 全量 Skill 路由预检（只读探测，0 重试）：解析每个启用 Skill 的真实上游路由并按唯一 (endpoint, model) 去重实测。
    */
   runModelRegistryPreflight: async (): Promise<{ success: boolean; data: ModelPreflightReport }> => {
-    return adminAxios.post('/admin/models/registry/preflight');
+    /* adminAxios 原样返回 AxiosResponse；本方法的返回类型与消费方（ModelChainHealthCard）
+       约定的是响应体 { success, data }。这里必须显式解包，否则 report.value 会拿到
+       整个 { success, data }，模板读 report.summary 直接 TypeError，界面永远停在「检测中…」。 */
+    const res = await adminAxios.post<{ success: boolean; data: ModelPreflightReport }>('/admin/models/registry/preflight');
+    return res.data;
   },
 
   /**

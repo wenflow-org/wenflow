@@ -580,6 +580,30 @@ async function adminSuite(b) {
     }
     note("2560/3840：时间列宽 109/150，耗时列 67/92，时间与耗时间距 ≥8，耗时单位单行");
   });
+  await step("B19", "健康中心模型全链路自检：真实报告渲染，不再卡在检测中", async () => {
+    attach(p);
+    await p.setViewportSize({ width: 2560, height: 1440 });
+    await go(p, "/admin/health-center", 2200);
+    const btn = p.locator("#hc-model-chain button").filter({ hasText: /开始自检|重新检测/ }).first();
+    assert("模型全链路自检按钮存在", await exists(btn, 8000));
+    if (!(await exists(btn, 1000))) return;
+    await btn.click();
+    const done = await p.waitForFunction(() => {
+      const card = document.querySelector("#hc-model-chain");
+      if (!card) return false;
+      const t = card.innerText || "";
+      return !t.includes("检测中…") && (!!card.querySelector(".mch-summary") || !!card.querySelector(".mk-alert"));
+    }, null, { timeout: 40000 }).then(() => true).catch(() => false);
+    assert("自检在 40s 内返回并渲染报告", done);
+    const m = await p.evaluate(() => {
+      const card = document.querySelector("#hc-model-chain");
+      return { text: (card && card.innerText) || "", groups: document.querySelectorAll(".mch-group").length, scrollW: document.documentElement.scrollWidth, innerW: innerWidth };
+    });
+    assert("报告出现摘要（全部通过或异常数）", /全部\s*\d+\s*个 Skill|异常\s*\d+/.test(m.text), m.text.slice(0, 120));
+    assert("报告无横向溢出", m.scrollW <= m.innerW + 1, "scrollW=" + m.scrollW + " innerW=" + m.innerW);
+    await shot(p, "B19-model-chain");
+    note("真实预检返回：" + m.text.replace(/\s+/g, " ").slice(0, 100));
+  });
   await ctx.close();
 }
 

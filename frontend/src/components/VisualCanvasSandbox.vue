@@ -92,30 +92,32 @@ function remountFrame() {
 const themeVars = computed(() =>
   props.dark
     ? `
+      /* 2027-01-02 设计一致性：画布内文档用平台暗色 token 的值（iframe 取不到父页 CSS 变量）。 */
       --wf-bg: #161b22;
-      --wf-surface: #1f2631;
-      --wf-surface-2: #273040;
-      --wf-border: rgba(148, 163, 184, 0.24);
-      --wf-ink: #e6edf3;
-      --wf-muted: #94a3b8;
-      --wf-accent: #60a5fa;
-      --wf-accent-soft: rgba(96, 165, 250, 0.16);
-      --wf-warm: #f59e0b;
-      --wf-warm-soft: rgba(245, 158, 11, 0.16);
-      --wf-ok: #34d399;
+      --wf-surface: #1d2430;
+      --wf-surface-2: #212834;
+      --wf-border: #303846;
+      --wf-ink: #f0f4f8;
+      --wf-muted: #b4c0d0;
+      --wf-accent: #5a94f8;
+      --wf-accent-soft: rgba(90, 148, 248, 0.16);
+      --wf-warm: #fbbf24;
+      --wf-warm-soft: rgba(251, 191, 36, 0.16);
+      --wf-ok: #4ade80;
     `
     : `
+      /* 2027-01-02 设计一致性：画布内文档用平台亮色 token 的值。 */
       --wf-bg: #ffffff;
-      --wf-surface: #f8fafc;
-      --wf-surface-2: #f1f5f9;
-      --wf-border: rgba(15, 23, 42, 0.14);
-      --wf-ink: #0f172a;
-      --wf-muted: #64748b;
-      --wf-accent: #2563eb;
-      --wf-accent-soft: rgba(37, 99, 235, 0.1);
-      --wf-warm: #d97706;
-      --wf-warm-soft: rgba(217, 119, 6, 0.12);
-      --wf-ok: #059669;
+      --wf-surface: #f7f8fa;
+      --wf-surface-2: #f1f4f9;
+      --wf-border: #e6ebf4;
+      --wf-ink: #1a2a44;
+      --wf-muted: #5b6577;
+      --wf-accent: #2f6ae0;
+      --wf-accent-soft: rgba(47, 106, 224, 0.1);
+      --wf-warm: #b45309;
+      --wf-warm-soft: rgba(180, 83, 9, 0.12);
+      --wf-ok: #15803d;
     `,
 );
 
@@ -402,75 +404,59 @@ onBeforeUnmount(() => {
 .wf-sandbox {
   width: 100%;
   /* 10px 不在圆角阶梯（4/6/8/12/16/999）上，对齐 md 档 */
-  border-radius: 12px;
+  border-radius: var(--wf-radius-lg);
   overflow: hidden;
-  background: #ffffff;
-}
-
-.wf-sandbox--dark {
-  background: #161b22;
+  /* 2027-01-02 设计一致性：画布外壳改用平台 token，浅/深由主题自动翻转。 */
+  background: var(--surface);
 }
 
 .wf-sandbox__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px 14px 6px;
+  gap: var(--wf-space-2);
+  padding: var(--wf-space-2) var(--wf-space-3) var(--wf-space-1);
 }
 
 .wf-sandbox__title-wrap {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--wf-space-2);
   min-width: 0;
 }
 
 .wf-sandbox__title {
-  font-size: 13.5px;
+  font-size: var(--mk-fs-body);
   font-weight: 600;
-  color: #0f172a;
+  color: var(--ink);
   line-height: 1.35;
 }
 
-.wf-sandbox--dark .wf-sandbox__title {
-  color: #e6edf3;
-}
-
 .wf-sandbox__badge {
-  font-size: 11px;
+  font-size: var(--mk-fs-micro);
   padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(37, 99, 235, 0.12);
-  color: #2563eb;
+  border-radius: var(--wf-radius-pill);
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  color: var(--blue-deep);
   white-space: nowrap;
-}
-
-.wf-sandbox--dark .wf-sandbox__badge {
-  background: rgba(96, 165, 250, 0.16);
-  color: #60a5fa;
 }
 
 .wf-sandbox__expand {
   flex: 0 0 auto;
   min-height: 24px;
-  font-size: 12px;
+  font-size: var(--mk-fs-micro);
   padding: 2px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: var(--wf-radius-sm);
+  border: 1px solid var(--line);
   background: transparent;
-  color: #64748b;
+  color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
 }
 
-.wf-sandbox--dark .wf-sandbox__expand {
-  color: #94a3b8;
-}
-
 .wf-sandbox__expand:hover {
-  border-color: #60a5fa;
-  color: #60a5fa;
+  border-color: var(--blue);
+  color: var(--blue-deep);
 }
 
 .wf-sandbox__frame {
@@ -483,14 +469,14 @@ onBeforeUnmount(() => {
 
 @media (max-width: 640px) {
   .wf-sandbox__head {
-    padding: 8px 10px 4px;
+    padding: var(--wf-space-2) var(--wf-space-2) var(--wf-space-1);
   }
 
   /* 放大是画布唯一入口，手机档抬到 44px 触控下限 */
   .wf-sandbox__expand {
     min-height: 44px;
     padding: 8px 12px;
-    font-size: calc(12.5px * var(--mk-fs-scale, 1));
+    font-size: var(--mk-fs-micro);
   }
 }
 </style>
