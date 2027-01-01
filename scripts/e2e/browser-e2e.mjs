@@ -651,6 +651,26 @@ async function learnerSuite(b) {
     assert("2560 卡片水平居中", diff2560 >= 0 && diff2560 <= 8, "diff=" + diff2560);
   });
   await ctx2.close();
+  await step("C7", "知识图谱高分屏填满：2560/3840 无底部空白", async () => {
+    attach(p);
+    await p.setViewportSize({ width: 2560, height: 1440 });
+    await go(p, "/knowledge-map", 2200);
+    if (pathOf(p).startsWith("/onboarding")) { skip("全新账号处于引导流程，知识图谱不可用"); return; }
+    if (!(await exists(p.locator(".mk-graph"), 15000))) { skip("当前账号暂无图谱数据"); return; }
+    const measure = () => p.evaluate(() => { const km = document.querySelector(".km"); const graph = document.querySelector(".mk-graph"); const bar = document.querySelector(".km__emergent-bar"); const r = km ? km.getBoundingClientRect() : null; return { innerH: innerHeight, kmH: r ? Math.round(r.height) : -1, kmBottom: r ? Math.round(r.bottom) : -1, graphH: graph ? Math.round(graph.getBoundingClientRect().height) : -1, scrollH: document.documentElement.scrollHeight, bar: !!bar, overflow: document.documentElement.scrollWidth - window.innerWidth }; });
+    const m1 = await measure();
+    assert("2560 页根至少一屏", m1.kmH >= 1439, m1);
+    assert("2560 图卡吃掉剩余高度（>600）", m1.graphH > 600, "graphH=" + m1.graphH);
+    assert("2560 无底部空白", m1.kmBottom >= 1439, "kmBottom=" + m1.kmBottom);
+    assert("2560 无横向溢出", m1.overflow <= 1, "overflow=" + m1.overflow);
+    if (m1.bar) note("当前存在课堂延伸候选（km--emergent）；本次重点验证该态不再留白");
+    await p.setViewportSize({ width: 3840, height: 2160 });
+    await p.waitForTimeout(1100);
+    const m2 = await measure();
+    assert("3840 页根至少一屏", m2.kmH >= 2159, m2);
+    assert("3840 图卡吃掉剩余高度（>600）", m2.graphH > 600, "graphH=" + m2.graphH);
+    assert("3840 无底部空白", m2.kmBottom >= 2159, "kmBottom=" + m2.kmBottom);
+  });
   await ctx.close();
 }
 

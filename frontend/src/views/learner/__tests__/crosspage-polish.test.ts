@@ -192,6 +192,18 @@ describe('知识图谱容器与顶距（2026-11-07 走查/二次/三次）：同
     expect(narrow, '移动档不该再改画布高度变量（高度已由 prop 的 clamp 统一）').not.toMatch(/--km-h-floor:/);
   });
 
+  it('高分屏：涌现候选存在时页根仍至少一屏，图卡吃掉剩余高度（2027-01-01 修复）', () => {
+    /* 2560×1440 实测：候选存在时页根 height:auto + 图卡固定 560，页面只有 923px 高，
+       底部空 517px；3840×2160 空 1213px。现在页根保留 min-height=视口，图卡继续走
+       基线 flex 链吃掉剩余高度；只有候选面板展开、内容超过一屏时才自然滚动。 */
+    const css = strip(km);
+    expect(css).toMatch(/\.km--emergent \{[^}]*min-height:\s*calc\(\(100dvh/);
+    expect(css).toMatch(/\.km--emergent \.km__card \{[^}]*min-height:\s*560px/);
+    expect(css, '候选存在时图卡不再写死固定高度（会在 2560/4K 底部留下大片空白）').not.toMatch(
+      /\.km--emergent \.km__card :deep\(\.mk-graph\) \{[^}]*height:/
+    );
+  });
+
   it('单条路径也显示路径归属：静态标签（不是假下拉）', () => {
     expect(explorer).toContain('mk-ge__pathonly');
     expect(explorer).toContain('当前路径');

@@ -469,21 +469,20 @@ onMounted(async () => {
 }
 
 /* ===== 课堂涌现候选（2026-12-20）：候选面板接在图卡下方 =====
-   候选存在时本页不再把整页钉成一屏：图卡给确定高度，候选面板随文档流排在图卡下方、
-   由页面自然滚动（与矮视口档同一思路）。无候选时这两段完全不生效，保持原「一屏图谱」。 */
+   候选存在时页根不再钉死一屏（height:auto），但保留 min-height=视口：
+   - 面板收起/内容不足一屏：页根至少一屏，图卡按基线 flex 链吃掉剩余高度，
+     高分屏（2560/4K）底部不再留下大片空白；
+   - 面板展开/内容超过一屏：页面自然滚动，图卡保底 560px，不被候选面板挤扁。
+   2027-01-01 高分屏修复：此前 height:auto + 图卡固定 560 导致 2560 底部空 517px、4K 空 1213px。 */
 @media (min-width: 721px) {
-  .km--emergent { height: auto; }
-  .km--emergent .km__main,
-  .km--emergent .km__card,
-  .km--emergent .km__card :deep(.mk-ge__card),
-  .km--emergent .km__card :deep(.mk-ge__body),
-  .km--emergent .km__card :deep(.mk-ge__canvas),
-  .km--emergent .km__card :deep(.mk-graph-wrap) { flex: 0 0 auto; min-height: auto; }
-  /* .km__card 是 row flex：.mk-ge 必须继续保持 flex:1 才吃满整卡宽（否则按内容缩成 640px） */
-  .km--emergent .km__card :deep(.mk-ge) { flex: 1 1 auto; min-height: 0; }
-  .km--emergent .km__card :deep(.mk-ge__body) { grid-template-rows: auto; }
-  .km--emergent .km__card { margin-bottom: 0; }
-  .km--emergent .km__card :deep(.mk-graph) { flex: 0 0 auto; height: min(560px, max(360px, calc(100dvh - 300px))); }
+  .km--emergent {
+    height: auto;
+    min-height: calc((100dvh - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1));
+  }
+  .km--emergent .km__card {
+    min-height: 560px;
+    margin-bottom: 0;
+  }
 }
 .km__emergent { margin-top: var(--mk-space-4); }
 @media (max-width: 720px) {
