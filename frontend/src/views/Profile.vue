@@ -255,7 +255,8 @@ function onNameSaved(name: string) {
   gap: var(--wf-space-4);
   min-width: 0;
   /* 2026-12-05 走查：个人信息卡横跨 1000px+，内容全挤在左侧不到 1/5，右边一整条空带。
-     账户页是窄内容页，收到 760px（ACC-06：与设置页统一，分段器经 .uc__segrow--narrow 同轨居中）。 */
+     账户页是窄内容页，收到 760px（ACC-06：与设置页统一）。分段器四页统一居中后，
+     这排 tab 正对 760 正文列的中心（不再按页面加窄轨类，见 CapabilityShell 2027-01-02 口径）。 */
   max-width: 760px;
   width: 100%;
   margin-inline: auto;
