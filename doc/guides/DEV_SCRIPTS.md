@@ -158,6 +158,7 @@ node scripts/<名字>.mjs [参数]
 | `npm run stack:status` | 查看本机前后端服务与端口状态 |
 | `npm run restart:backend` / `dev:backend:watch` | 规范重启后端 / 监听模式启动后端（底层 `backend/restart.mjs`） |
 | `npm run vl:e2e` | 单人虚拟学习者端到端烟测 |
+| `npm run test:e2e:browser` | 浏览器 E2E 验收（Playwright，真实前后端；需先启动服务；默认自动注册 `wf_browser_*` 学习者，可用 `E2E_LEARNER_*` 指向已有账号，产物在 `audit-reports/e2e-*`） |
 | `npm run ci:status [-- --branch=develop --runs=5 --logs]` | CI 状态回看 |
 | `npm run health:fresh [-- --keep]` | 全新部署健康自检（空库三库迁移 → 冷启动 → 健康中心全绿） |
 | `npm run security:scan:current` / `:history` | 密钥扫描 |
