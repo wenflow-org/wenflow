@@ -6,7 +6,6 @@
     <div class="pref-row">
       <div class="pref-row__main">
         <h3 class="pref-row__title" id="pref-theme-title">外观主题</h3>
-        <p class="pref-row__desc">切换外观，立即生效并记住。</p>
       </div>
       <div class="pref-seg" role="group" aria-labelledby="pref-theme-title">
         <button
@@ -28,7 +27,6 @@
     <div class="pref-row">
       <div class="pref-row__main">
         <h3 class="pref-row__title">通知与 AI 任务</h3>
-        <p class="pref-row__desc">新消息与 AI 任务进度汇总在顶栏铃铛。</p>
       </div>
       <button type="button" class="uc-btn pref-open" @click="openNotifCenter">打开通知中心</button>
     </div>
@@ -76,17 +74,10 @@ function openNotifCenter() {
 .pref-row:first-child { border-top: 0; }
 .pref-row__main { min-width: 0; flex: 1 1 240px; }
 .pref-row__title {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: calc(13.5px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--ink);
-}
-.pref-row__desc {
-  margin: 0;
-  max-width: 44em;
-  font-size: calc(12.5px * var(--mk-fs-scale));
-  line-height: 1.6;
-  color: var(--muted);
 }
 .pref-seg {
   display: inline-grid;
