@@ -44,7 +44,7 @@ import { Moon, Sun } from 'lucide-vue-next';
 import V2Footer from './V2Footer.vue';
 import AuthGoalDemo from '@/components/ui/AuthGoalDemo.vue';
 import { useIsDark } from '@/composables/useIsDark';
-import { applyDocumentTheme, writeTheme } from '@/utils/theme';
+import { applyDocumentThemeInstant, writeTheme } from '@/utils/theme';
 
 const isDark = useIsDark();
 
@@ -52,7 +52,7 @@ const isDark = useIsDark();
    <html data-theme> 为单一事实源，同时写 v2_theme（+兼容 key），路由切换后保持选择。 */
 function toggleTheme() {
   const next = !isDark.value;
-  applyDocumentTheme(next ? 'dark' : 'light');
+  applyDocumentThemeInstant(next ? 'dark' : 'light');
   writeTheme(next ? 'dark' : 'light');
 }
 </script>

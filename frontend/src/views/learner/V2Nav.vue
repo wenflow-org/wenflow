@@ -110,7 +110,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { Activity, ChevronLeft, History, House, Layers2, Library, LogOut, MessageCircle, Moon, Settings, Sun, Trophy, UserRound, Waypoints } from 'lucide-vue-next';
 import { useUserStore } from '@/stores/user';
 import { toast } from '@/utils/toast';
-import { applyDocumentTheme, readTheme, writeTheme } from '@/utils/theme';
+import { applyDocumentTheme, applyDocumentThemeInstant, readTheme, writeTheme } from '@/utils/theme';
 import { useIsDark } from '@/composables/useIsDark';
 import V2NotifCenter from './V2NotifCenter.vue';
 
@@ -270,14 +270,14 @@ function goBack() {
 const userName = computed(() => userStore.user?.name || '学习者');
 const avatarLetter = computed(() => (userStore.user?.name || '学').charAt(0));
 
-/* 主题切换：单一事实源 = <html data-theme>（useIsDark），入口在头像菜单（原型同款） */
+/* 主题切换：单一事实源 = <html data-theme>（useIsDark），入口在头像菜单；主动切换走瞬时版 */
 const isDark = useIsDark();
-function applyTheme(dark: boolean) {
-  applyDocumentTheme(dark ? 'dark' : 'light');
+function applyTheme(dark: boolean, instant = false) {
+  (instant ? applyDocumentThemeInstant : applyDocumentTheme)(dark ? 'dark' : 'light');
   writeTheme(dark ? 'dark' : 'light');
 }
 function toggleTheme() {
-  applyTheme(!isDark.value);
+  applyTheme(!isDark.value, true);
 }
 
 async function handleLogout() {

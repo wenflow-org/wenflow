@@ -30,6 +30,9 @@
 @import './main/part-02.css';
 @import './main/part-03.css';
 
+/* 2027-01-02 明暗主题切换瞬时化：主动切换的两帧内全局关过渡，避免部分组件 120/140/200ms 先后差。 */
+@import './theme-switch.css';
+
 /* PUB-13：全局 skip-link 隐藏态改用 clip 技术（保留 Tab 可达），独立文件守 filesize 棘轮。 */
 @import './skip-link.css';
 

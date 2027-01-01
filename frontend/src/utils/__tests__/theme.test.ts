@@ -5,7 +5,14 @@
  * - applyDocumentTheme：data-theme 与 .dark class 同步
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { applyDocumentTheme, readTheme, writeTheme, type ThemeMode } from '../theme';
+import {
+  applyDocumentTheme,
+  applyDocumentThemeInstant,
+  readTheme,
+  THEME_SWITCHING_CLASS,
+  writeTheme,
+  type ThemeMode
+} from '../theme';
 
 const THEME_KEY = 'v2_theme';
 const LEGACY_KEY = 'wenflow-theme';
@@ -90,6 +97,61 @@ describe('applyDocumentTheme', () => {
 
     // 模拟 F5 后 index.html 首屏脚本按主 key 解析
     expect(readTheme()).toBe('light');
+    expect(document.documentElement.dataset.theme).toBe('light');
+  });
+});
+
+describe('applyDocumentThemeInstant（admin 主题切换延时一致）', () => {
+  const originalRaf = window.requestAnimationFrame;
+  let frames: FrameRequestCallback[] = [];
+
+  beforeEach(() => {
+    frames = [];
+    window.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    }) as typeof window.requestAnimationFrame;
+    document.documentElement.classList.remove(THEME_SWITCHING_CLASS);
+  });
+
+  afterEach(() => {
+    window.requestAnimationFrame = originalRaf;
+    document.documentElement.classList.remove(THEME_SWITCHING_CLASS);
+  });
+
+  it('先挂瞬时类再落主题，两帧后摘类；主题本身立即生效', () => {
+    applyDocumentThemeInstant('dark');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(document.documentElement.classList.contains(THEME_SWITCHING_CLASS)).toBe(true);
+
+    // 第一帧：外层 rAF 只负责再排一帧，瞬时类必须还在
+    expect(frames).toHaveLength(1);
+    frames.shift()!(0);
+    expect(document.documentElement.classList.contains(THEME_SWITCHING_CLASS)).toBe(true);
+
+    // 第二帧：摘类
+    expect(frames).toHaveLength(1);
+    frames.shift()!(0);
+    expect(document.documentElement.classList.contains(THEME_SWITCHING_CLASS)).toBe(false);
+  });
+
+  it('连点切换：只让最后一轮摘类，上一轮定时器不会提前放掉过渡', () => {
+    applyDocumentThemeInstant('dark');
+    const firstOuter = frames.shift()!;
+    firstOuter(0); // 第一轮进入第二帧，尚未摘类
+    expect(document.documentElement.classList.contains(THEME_SWITCHING_CLASS)).toBe(true);
+
+    applyDocumentThemeInstant('light');
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(document.documentElement.classList.contains(THEME_SWITCHING_CLASS)).toBe(true);
+
+    // 把两轮剩余的 rAF 全部按序跑完：第一轮的 done 因 token 过期不摘类，最后一轮才摘
+    let guard = 0;
+    while (frames.length && guard < 20) {
+      frames.shift()!(0);
+      guard += 1;
+    }
+    expect(document.documentElement.classList.contains(THEME_SWITCHING_CLASS)).toBe(false);
     expect(document.documentElement.dataset.theme).toBe('light');
   });
 });

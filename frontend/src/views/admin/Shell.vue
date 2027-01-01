@@ -262,7 +262,7 @@ import { adminAuthApi, clearAdminSession } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { useEscape, hasActiveEscapeLayer } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
-import { readTheme, writeTheme, applyDocumentTheme } from '@/utils/theme'
+import { readTheme, writeTheme, applyDocumentTheme, applyDocumentThemeInstant } from '@/utils/theme'
 import { localStorageSafe, sessionStorageSafe } from '@/utils/storage'
 import { toast } from '@/utils/toast'
 import { navBadgeTitle } from './navBadgeTitle'
@@ -515,7 +515,10 @@ function applyTheme() {
 }
 function toggleTheme() {
   theme.value = theme.value === 'dark' ? 'light' : 'dark'
-  applyTheme()
+  /* 2027-01-02：admin 组件主题过渡时长不一致（120/140/200ms 与 0ms 并存），
+     主动切换时用瞬时版统一关过渡，避免「有的先变、有的后变」；首屏仍走 applyTheme。 */
+  applyDocumentThemeInstant(theme.value)
+  writeTheme(theme.value)
 }
 applyTheme()
 

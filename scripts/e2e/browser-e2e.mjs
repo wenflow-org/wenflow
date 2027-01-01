@@ -445,6 +445,71 @@ async function adminSuite(b) {
     await dlg.waitFor({ state: "hidden", timeout: 5000 }).catch(() => {});
     assert("Esc 关闭编辑弹窗", !(await dlg.isVisible().catch(() => false)));
   });
+  await step("B16", "明暗主题切换：所有组件同一帧完成，无先后延时", async () => {
+    attach(p);
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await go(p, "/admin/overview", 2000);
+    const now = await p.evaluate(() => document.documentElement.dataset.theme || "light");
+    if (now === "dark") {
+      await p.locator('button[aria-label="切换至浅色模式"]').first().click();
+      await p.waitForTimeout(500);
+    }
+    const sels = [".mshell", ".mshell__top", ".mshell__side", ".mshell__item:not(.mshell__item--active)", ".mshell__item--active", ".mshell__top-btn", ".mshell__search-input", ".mshell__userchip", ".mk-card", ".mk-kpi", ".mk-btn", ".mk-pagehead__title", ".mk-pagehead__sub", ".mk-stat__value", ".feedrow", ".loop__step"];
+    const run = () => p.evaluate(async (selectors) => {
+      const read = () => selectors.map((s) => {
+        const e = document.querySelector(s);
+        if (!e) return null;
+        const cs = getComputedStyle(e);
+        return { s, bg: cs.backgroundColor, c: cs.color, b: cs.borderTopColor };
+      });
+      const root = document.documentElement;
+      const beforeTheme = root.dataset.theme || "light";
+      const btn = document.querySelector('button[aria-label="切换至暗色模式"], button[aria-label="切换至浅色模式"]');
+      if (!btn) return { error: "theme button missing" };
+      const frames = [];
+      const t0 = performance.now();
+      btn.click();
+      await new Promise((resolve) => {
+        function loop() {
+          frames.push({ t: Math.round(performance.now() - t0), theme: root.dataset.theme, sw: root.classList.contains("theme-switching"), v: read() });
+          if (performance.now() - t0 < 360) requestAnimationFrame(loop);
+          else resolve();
+        }
+        requestAnimationFrame(loop);
+      });
+      return { beforeTheme, afterTheme: root.dataset.theme, finalSw: root.classList.contains("theme-switching"), frames, after: read() };
+    }, sels);
+    const summarize = (r) => {
+      const after = r.after;
+      const names = after.map((x) => x && x.s);
+      const eq = (a, b) => !!(a && b && a.bg === b.bg && a.c === b.c && a.b === b.b);
+      let firstAll = null;
+      let firstBad = [];
+      for (const f of r.frames) {
+        const bad = f.v.map((x, i) => (eq(x, after[i]) ? null : names[i])).filter(Boolean);
+        if (firstAll === null && bad.length === 0) firstAll = f.t;
+        if (firstBad.length === 0 && f === r.frames[0]) firstBad = bad;
+      }
+      return { firstAll, count: after.filter(Boolean).length, firstBad };
+    };
+    const r1 = await run();
+    assert("主题按钮存在", !r1.error, r1.error || "");
+    if (r1.error) return;
+    assert("浅→深：切换前为浅色", r1.beforeTheme === "light", r1.beforeTheme);
+    assert("浅→深：切换后为暗色", r1.afterTheme === "dark", r1.afterTheme);
+    assert("浅→深：切换瞬间挂上 .theme-switching", r1.frames.some((f) => f.sw), "frames=" + r1.frames.length);
+    assert("浅→深：结束后 .theme-switching 已摘掉", r1.finalSw === false);
+    const s1 = summarize(r1);
+    assert("浅→深：所有组件同一帧到位（≤100ms）", s1.firstAll !== null && s1.firstAll <= 100, "firstAll=" + s1.firstAll + "ms; 首帧未到位=" + s1.firstBad.join(","));
+    note("浅→深：" + s1.count + " 个关键元素，首个全部到位帧 " + s1.firstAll + "ms");
+    const r2 = await run();
+    assert("深→浅：切换前为暗色", r2.beforeTheme === "dark", r2.beforeTheme);
+    assert("深→浅：切换后为浅色", r2.afterTheme === "light", r2.afterTheme);
+    assert("深→浅：结束后 .theme-switching 已摘掉", r2.finalSw === false);
+    const s2 = summarize(r2);
+    assert("深→浅：所有组件同一帧到位（≤100ms）", s2.firstAll !== null && s2.firstAll <= 100, "firstAll=" + s2.firstAll + "ms; 首帧未到位=" + s2.firstBad.join(","));
+    note("深→浅：" + s2.count + " 个关键元素，首个全部到位帧 " + s2.firstAll + "ms");
+  });
   await ctx.close();
 }
 

@@ -35,12 +35,12 @@
 
 <script setup lang="ts">
 import { useIsDark } from '@/composables/useIsDark';
-import { applyDocumentTheme, writeTheme, type ThemeMode } from '@/utils/theme';
+import { applyDocumentThemeInstant, writeTheme, type ThemeMode } from '@/utils/theme';
 
 const isDark = useIsDark();
 
 function setTheme(mode: ThemeMode) {
-  applyDocumentTheme(mode);
+  applyDocumentThemeInstant(mode);
   writeTheme(mode);
 }
 

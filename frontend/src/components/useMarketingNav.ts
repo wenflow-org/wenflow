@@ -2,7 +2,7 @@ import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useIsDark } from '@/composables/useIsDark'
 import { usePublicCta } from '@/composables/usePublicCta'
-import { applyDocumentTheme, writeTheme } from '@/utils/theme'
+import { applyDocumentThemeInstant, writeTheme } from '@/utils/theme'
 
 /** MarketingNav 的交互/主题/路由状态（从 SFC 拆出，模板绑定保持同名）。 */
 export function useMarketingNav(props: { loggedIn: boolean }) {
@@ -19,7 +19,7 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
      公开页此前没有任何切换入口（原型 wf-pnav 带降噪图标钮） */
   function toggleTheme() {
     const next = !isDark.value
-    applyDocumentTheme(next ? 'dark' : 'light')
+    applyDocumentThemeInstant(next ? 'dark' : 'light')
     writeTheme(next ? 'dark' : 'light')
   }
 
