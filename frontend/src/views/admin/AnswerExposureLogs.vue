@@ -36,16 +36,10 @@
       <!-- OPS-08：本页此前把内部枚举/布尔值（off / lexical-guard / none / false）直出且无任何口径说明，
            管理员读不出「检测关闭」与「检测通过」的差别。折叠口径说明默认收起，不占首屏。 -->
       <details class="ael-notes">
-        <summary class="ael-notes__sum">口径说明：这页记录什么、各字段怎么看（原始枚举见单元格悬停）</summary>
+        <summary class="ael-notes__sum">口径说明</summary>
         <div class="ael-notes__body">
-          <p><strong>何时记录：</strong>学习者发出一条消息、系统做「是否独立思考」判定时，用该消息与此前的教师消息比对是否已泄露答案；每次判定记一条，只存元数据与诊断（不含学习者原文）。</p>
-          <ul>
-            <li><strong>模式：</strong>关闭（<code>off</code>，不做语义检测，仅词法护栏）／影子（<code>shadow</code>，跑语义裁判但只记录、不改写）／开启（<code>on</code>，语义裁判可实际拦截）。</li>
-            <li><strong>决策来源：</strong>词法护栏（<code>lexical-guard</code>）／语义裁判（<code>semantic-llm</code>）／不可用（<code>unavailable</code>，语义裁判调用失败）。模式为关闭或影子时，决策来源固定为词法护栏。</li>
-            <li><strong>上限（cap / 词法上限 / 语义上限）：</strong>未触发（<code>none</code>）／提示（<code>cued</code>，给了关键提示）／告知（<code>told</code>，直接说出答案）；最终上限取词法与语义中更严的一档。</li>
-            <li><strong>语义判定：</strong>是（<code>semanticOk=true</code>，语义裁判正常给出判定）／否（<code>semanticOk=false</code>，语义裁判失败或无有效判决）／—（未运行语义裁判）。</li>
-            <li><strong>语义裁判不可用：</strong>是（<code>exposureUnavailable=true</code>）＝语义裁判不可用，按 fail-open <strong>未拦截</strong>（此时最终上限为「未触发」）；否＝本次未出现该情形。</li>
-          </ul>
+          <p><strong>何时记录：</strong>学习者发出一条消息、系统做「是否独立思考」判定时记一条；只存元数据与诊断，不含学习者原文。</p>
+          <p>各字段的中文名、原始枚举与取值含义见列头悬停（如 模式：关闭 / 影子 / 开启）。</p>
         </div>
       </details>
 

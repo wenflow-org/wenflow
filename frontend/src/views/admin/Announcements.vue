@@ -152,7 +152,7 @@
       <MkEmptyState
         v-else
         :title="isFiltered ? '没有匹配的公告' : '还没有公告'"
-        :description="isFiltered ? '' : '新建公告可先存为草稿；发布后学习者会在公告栏看到。'"
+        :description="isFiltered ? '' : '发布后学习者会在公告栏看到。'"
         :action-text="isFiltered ? '清除筛选' : '新建第一条公告'"
         :action-tone="isFiltered ? 'primary' : 'quiet'" min
         @action="isFiltered ? clearFilters() : openCreate()"

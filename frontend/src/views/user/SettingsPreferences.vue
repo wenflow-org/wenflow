@@ -6,7 +6,7 @@
     <div class="pref-row">
       <div class="pref-row__main">
         <h3 class="pref-row__title" id="pref-theme-title">外观主题</h3>
-        <p class="pref-row__desc">切换亮色或暗色外观，立即生效并记住到下次访问；头像菜单里的主题开关会同步。</p>
+        <p class="pref-row__desc">切换外观，立即生效并记住。</p>
       </div>
       <div class="pref-seg" role="group" aria-labelledby="pref-theme-title">
         <button
@@ -28,7 +28,7 @@
     <div class="pref-row">
       <div class="pref-row__main">
         <h3 class="pref-row__title">通知与 AI 任务</h3>
-        <p class="pref-row__desc">新消息、学习提醒与 AI 任务进度会汇总在顶栏铃铛里，可随时查看并标记已读。</p>
+        <p class="pref-row__desc">新消息与 AI 任务进度汇总在顶栏铃铛。</p>
       </div>
       <button type="button" class="uc-btn pref-open" @click="openNotifCenter">打开通知中心</button>
     </div>

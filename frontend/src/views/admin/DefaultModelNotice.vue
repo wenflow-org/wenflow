@@ -5,11 +5,9 @@
   <div v-if="missing" class="mpp-orphan" role="status">
     <span class="mpp-orphan__icon" aria-hidden="true">!</span>
     <div class="mpp-orphan__body">
-      <strong class="mpp-orphan__title">平台默认模型 <span class="mono">{{ defaultId }}</span> 不在下方模型列表中</strong>
+      <strong class="mpp-orphan__title" :title="orphanTitle">平台默认模型 <span class="mono">{{ defaultId }}</span> 不在下方模型列表中</strong>
       <p class="mpp-orphan__text">
         未单独指定模型的 Skill 仍继承它<template v-if="usageState === 'ready' && inherited > 0">，共 {{ inherited }} 个</template>。
-        <template v-if="hasList">下方「无 Skill 指定」仅表示没有 Skill 显式指定该模型（不等于不生效）；点任一行「设为默认」可把默认改回列表中的模型，或用「手动填写 ID」加入它。</template>
-        <template v-else>点「＋ 从上游添加」或「手动填写 ID」把它加入本页，或添加任一模型后点「设为默认」把默认改回列表中的模型。</template>
       </p>
       <p v-if="usageState === 'ready' && (inherited > 0 || explicit > 0)" class="mpp-orphan__usage">
         <button
@@ -22,7 +20,7 @@
         <span v-if="inherited > 0 && explicit > 0" aria-hidden="true"> · </span>
         <span v-if="explicit > 0" class="mpp-orphan__explicit">另有 {{ explicit }} 个 Skill 显式指定它——该模型未挂载，调用会失败</span>
       </p>
-      <p v-else-if="usageState === 'ready'" class="mpp-orphan__usage">当前没有 Skill 继承它（可能都单独指定了模型）。</p>
+      <p v-else-if="usageState === 'ready'" class="mpp-orphan__usage">当前没有 Skill 继承它。</p>
       <p v-else-if="usageState === 'loading'" class="mpp-orphan__usage">正在统计继承它的 Skill…</p>
       <p v-else class="mpp-orphan__usage">路由覆盖读取失败，暂无法统计继承数量（不影响默认继续生效）。</p>
     </div>
@@ -57,6 +55,13 @@ const missing = computed(() => {
   return !props.modelIds.some((id) => id === raw || id === defaultId.value || `platform/${id}` === raw)
 })
 const hasList = computed(() => props.modelIds.length > 0)
+/** 口径与操作步骤不再上屏（文案去噪）：保留在标题悬停里，页面只留「默认仍在生效 + 继承数量 + 下钻」。 */
+const orphanTitle = computed(() => {
+  const base = `平台默认模型 ${defaultId.value} 不在下方模型列表中`
+  return hasList.value
+    ? `${base}；下方「无 Skill 指定」仅表示没有 Skill 显式指定该模型（不等于不生效）；点任一行「设为默认」可把默认改回列表中的模型，或用「手动填写 ID」加入它。`
+    : `${base}；可把它加入本页，或添加任一模型后设为默认。`
+})
 </script>
 
 <style scoped>

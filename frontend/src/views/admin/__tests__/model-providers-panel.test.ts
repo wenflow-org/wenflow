@@ -647,8 +647,8 @@ describe('ModelProvidersPanel', () => {
       expect(w.emitted('defaultCandidates')?.at(-1)).toEqual([['deepseek-v4-flash']])
     })
 
-    /* SYS-01（2027-01-01；2027-01-01 UX 复核二调）：DB 默认可能是列表外的字面量（实测 deepseek-v4.1-flash），
-       默认仍在生效；列表两行「无 Skill 指定」只表示没有 Skill 显式指定（≠ 不生效）。列表上方必须讲清口径。 */
+    /* SYS-01（2027-01-01；文案去噪后）：DB 默认可能是列表外的字面量（实测 deepseek-v4.1-flash），
+       默认仍在生效；页面只留「默认仍在生效 + 继承数量 + 下钻」，口径与操作步骤收进标题悬停。 */
     it('默认模型不在列表：列表上方给出独立警示、继承数量与下钻，行数与表头语义不变', async () => {
       getCoverageMock.mockResolvedValue({
         data: {
@@ -667,10 +667,11 @@ describe('ModelProvidersPanel', () => {
       expect(notice.exists()).toBe(true)
       expect(notice.text()).toContain('平台默认模型 deepseek-v4.1-flash 不在下方模型列表中')
       expect(notice.text()).toContain('未单独指定模型的 Skill 仍继承它，共 2 个')
-      expect(notice.text()).toContain('无 Skill 指定')
-      expect(notice.text()).toContain('不等于不生效')
-      expect(notice.text()).toContain('设为默认')
-      expect(notice.text()).toContain('手动填写 ID')
+      const title = notice.find('.mpp-orphan__title').attributes('title') ?? ''
+      expect(title).toContain('无 Skill 指定')
+      expect(title).toContain('不等于不生效')
+      expect(title).toContain('设为默认')
+      expect(title).toContain('手动填写 ID')
       // 既有契约：两行模型 + 四列表头不变；警示用独立 class，不污染 .mpp-models__head > span
       expect(w.findAll('.mpp-model-row')).toHaveLength(2)
       expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型', '能力', '使用范围', '操作'])

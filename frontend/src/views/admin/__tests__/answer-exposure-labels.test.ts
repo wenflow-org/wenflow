@@ -76,16 +76,20 @@ describe('OPS-08 答案暴露日志中文化', () => {
     // 表头口径：暴露不可用列名改为「语义裁判不可用」，不再双重否定
     expect(w.find('thead').text()).toContain('语义裁判不可用')
     expect(w.find('thead').text()).not.toContain('暴露不可用')
-    // 口径说明：默认折叠（details 不带 open），正文含关键定义
+    // 口径说明：默认折叠（details 不带 open），正文只留「何时记录 + 看列头悬停」；
+    // 详细取值口径已挂在各列表头 title（不再在正文铺 6 条）。
     const notes = w.find('details.ael-notes')
     expect(notes.exists()).toBe(true)
     expect(notes.attributes('open')).toBeUndefined()
     expect(notes.find('summary').text()).toContain('口径说明')
     const body = notes.find('.ael-notes__body').text()
-    expect(body).toContain('影子')
-    expect(body).toContain('fail-open')
-    expect(body).toContain('未拦截')
-    expect(body).toContain('词法护栏')
     expect(body).toContain('何时记录')
+    expect(body).toContain('元数据')
+    expect(body).toContain('列头悬停')
+    const heads = w.findAll('thead th').map((th) => th.attributes('title') ?? '').join(' | ')
+    expect(heads).toContain('影子')
+    expect(heads).toContain('fail-open')
+    expect(heads).toContain('未拦截')
+    expect(heads).toContain('词法护栏')
   })
 })
