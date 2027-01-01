@@ -8,7 +8,7 @@
            2026-12-16 设计契约首批：外轨 12px、分段项 8px、高 36px；
            右侧插槽放页面级总计量（学习历史页的「累计 N 天 · N 次 · N 分钟」），
            同行排布不再单独占一行。 -->
-      <div class="uc__segrow" :class="{ 'uc__segrow--narrow': narrowRail }">
+      <div class="uc__segrow">
         <nav class="uc__seg" aria-label="个人中心分区">
           <router-link
             v-for="t in tabs"
@@ -85,10 +85,10 @@ function ariaCurrent(t: { to: string }): 'page' | undefined {
 
 const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
 
-/* ACC-06（2560 版心错位）：账户 / 设置两页的正文是 760px 窄列居中（Profile / Settings），
-   分段器若仍贴内容区最左缘（x=508）会与卡片左缘（x=900）错开近 400px。
-   这两页给 segrow 同一 760 轨居中，分段器左缘 = 正文左缘；成就 / 学习历史保持整幅左对齐不变。 */
-const narrowRail = computed(() => route.path === '/user/account' || route.path === '/user/settings')
+/* 四个分区页共用同一位置（2027-01-02 用户反馈：点头像在账户/成就/学习历史/设置之间切换时，
+   这排 tab 会左右来回跳）。此前 ACC-06 只给账户/设置两页加了 760 居中轨，成就/历史仍贴内容区
+   左缘，于是 1440 下 tab.x 在 340↔158 之间跳、2560 下在 900↔508 之间跳。现在四页统一整组
+   居中：账户/设置仍居中于 760 正文列正上方，成就/历史居中于整幅内容上方，位置不再随页面变。 */
 </script>
 
 <style scoped>
@@ -118,25 +118,21 @@ const narrowRail = computed(() => route.path === '/user/account' || route.path =
   align-content: start;
 }
 
-/* ===== 页头分段器：与内容区左缘对齐（2026-12-05 C 端走查改口径） =====
-   两个口径都记录在这里，别再互相翻烧饼：
-   - 2026-11-08：居中，理由是「顶部 5 个主导航水平居中，上下两条轴要重合」；
-   - 2026-12-05：改左对齐。理由是跨页基准——学习台 / 知识图谱 / 学习状态三页的标题
-     全部贴内容区左缘，只有个人中心这组 tab 飘在正中，切页时对齐基准跳一次；
-     页内内容（卡片、表单）也都是左对齐，tab 跟着内容走更稳。
-   seg-right 插槽存在时仍靠右（学习历史页的总计量），此时整行 space-between。 */
+/* ===== 页头分段器：四个分区页共用同一位置（2027-01-02 用户反馈后定稿） =====
+   历史口径：
+   - 2026-11-08：居中；
+   - 2026-12-05：改左对齐（与内容区左缘对齐）；
+   - 2027-01-01 ACC-06：只给账户/设置两页套 760 居中轨，成就/历史仍左对齐；
+   - 2027-01-02：用户反馈「点头像，四个导航来回跳」。根因就是上一条按页面换轨：
+     账户/设置 tab.x=340（1440）/900（2560），成就/历史 tab.x=158（1440）/508（2560）。
+   现在四页统一整组居中（整组中心 = 页面/内容中心）：账户/设置居中于 760 正文列正上方，
+   成就/历史居中于整幅内容上方；切页时四个 tab 不再移动，也不再按路由加任何宽度/对齐类。 */
 .uc__segrow {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: var(--wf-space-4);
   flex-wrap: wrap;
-}
-.uc__segrow:has(.uc__seg-right) { justify-content: space-between; }
-.uc__segrow--narrow {
-  width: 100%;
-  max-width: 760px;
-  margin-inline: auto;
 }
 .uc__seg {
   display: inline-grid;

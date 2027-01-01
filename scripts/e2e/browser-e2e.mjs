@@ -671,6 +671,56 @@ async function learnerSuite(b) {
     assert("3840 图卡吃掉剩余高度（>600）", m2.graphH > 600, "graphH=" + m2.graphH);
     assert("3840 无底部空白", m2.kmBottom >= 2159, "kmBottom=" + m2.kmBottom);
   });
+  await step("C8", "头像菜单切四个分区：四个 tab 位置不跳（1440/2560）", async () => {
+    attach(p);
+    const items = [
+      { label: "个人中心", path: "/user/account", active: "账户" },
+      { label: "我的成就", path: "/user/achievements", active: "成就" },
+      { label: "学习历史", path: "/user/learning-history", active: "学习历史" },
+      { label: "设置", path: "/user/settings", active: "设置" }
+    ];
+    const measure = () => p.evaluate(() => {
+      const seg = document.querySelector(".uc__seg");
+      if (!seg) return null;
+      const r = seg.getBoundingClientRect();
+      const btns = [...document.querySelectorAll(".uc__seg__btn")];
+      return {
+        x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width),
+        labels: btns.map((b) => (b.textContent || "").trim()),
+        active: btns.filter((b) => b.classList.contains("uc__seg__btn--on")).map((b) => (b.textContent || "").trim()),
+        overflow: document.documentElement.scrollWidth - window.innerWidth
+      };
+    });
+    for (const vp of [{ width: 1440, height: 900 }, { width: 2560, height: 1440 }]) {
+      await p.setViewportSize(vp);
+      await go(p, "/user/account", 1700);
+      const rows = [];
+      for (const it of items) {
+        if (!(await exists(p.locator(".v2nav__avatar").first(), 8000))) { skip("当前账号未进入应用壳层，无法打开头像菜单"); return; }
+        await p.locator(".v2nav__avatar").first().click();
+        const link = p.locator(".v2nav__menu a").filter({ hasText: it.label }).first();
+        assert(vp.width + " 头像菜单含「" + it.label + "」", await exists(link, 4000));
+        await link.click();
+        await p.waitForFunction((path) => location.pathname === path, it.path, { timeout: 10000 }).catch(() => {});
+        await p.waitForTimeout(800);
+        assert(vp.width + " 点头像菜单落 " + it.path, pathOf(p) === it.path, pathOf(p));
+        const m = await measure();
+        if (!m) { skip("未找到个人中心分段器"); return; }
+        rows.push({ ...m, label: it.label });
+        assert(vp.width + " " + it.label + " 四段 tab 齐全", m.labels.join("|") === "账户|成就|学习历史|设置", m.labels.join("|"));
+        assert(vp.width + " " + it.label + " 当前段高亮正确", m.active.join("") === it.active, m.active.join(""));
+        assert(vp.width + " " + it.label + " 无横向溢出", m.overflow <= 1, "overflow=" + m.overflow);
+        const centerDiff = Math.round(Math.abs(m.x + m.w / 2 - vp.width / 2));
+        assert(vp.width + " " + it.label + " tab 整组居中", centerDiff <= 8, "centerDiff=" + centerDiff);
+        if (vp.width === 1440 || it.path === "/user/account") await shot(p, "C8-" + vp.width + "-" + it.path.split("/").pop());
+      }
+      const xs = rows.map((r) => r.x);
+      const ys = rows.map((r) => r.y);
+      assert(vp.width + " 四个分区 tab.x 完全一致（不来回跳）", new Set(xs).size === 1, "xs=" + xs.join(","));
+      assert(vp.width + " 四个分区 tab.y 完全一致", new Set(ys).size === 1, "ys=" + ys.join(","));
+      note(vp.width + " 四页 tab.x=" + xs[0] + " y=" + ys[0] + " w=" + rows[0].w);
+    }
+  });
   await ctx.close();
 }
 
