@@ -57,6 +57,9 @@
         </span>
       </div>
 
+      <!-- OPS-08 二次复核：本表 12 列（390 实测 1504px 宽），中文化的「模式 / 决策来源 / 上限」
+           在首屏之外且此前无横滑提示；复用 OPS-01 的 MobileTableHint（仅 <=900px 显示，桌面不占位）。 -->
+      <MobileTableHint v-if="items.length" />
       <MkEmptyState
         v-if="error && !items.length"
         class="ael-error-state"
@@ -139,6 +142,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
+import MobileTableHint from './MobileTableHint.vue'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import { adminAnswerExposureLogsApi, type AnswerExposureLogItem, type AnswerExposureLogQuery } from '@/api/adminApi'
 import { errMsg } from './live/core'

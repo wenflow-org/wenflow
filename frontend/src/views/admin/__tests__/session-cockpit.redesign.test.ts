@@ -915,8 +915,8 @@ describe('SessionCockpit 会话监控页（renderSessionDetail 骨架落点）',
     // 只读模式：确认 / 继续微调 / 关闭一律不可见
     expect(panel.find('.proposal__foot').exists()).toBe(false);
     expect(panel.find('.proposal__x').exists()).toBe(false);
-    // 已确认状态与确认条次（第 5 条消息；L-06 起对话流按「条」编号，徽章同口径）
-    expect(panel.find('.mk-badge').text()).toBe('已确认 · 第 5 条确认');
+    // 已确认状态与确认条次（第 5 条消息；L-06 起对话流按「条」编号，徽章同口径；ux 二次优化去掉重复的「确认」）
+    expect(panel.find('.mk-badge').text()).toBe('已确认 · 第 5 条');
     // 对话仍在左栏
     expect(grid.find('.cp-goal-convo .cp-transcripts').exists()).toBe(true);
     // 2026-12-18 用户走查：左栏顶部「N 条对话 · 已确认」口径行撤掉——对话本身、目标页签轮数、

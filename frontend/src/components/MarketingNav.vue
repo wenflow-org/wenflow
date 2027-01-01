@@ -1,7 +1,7 @@
 <template>
   <header class="mknav" :class="{ 'mknav--scrolled': scrolled }">
     <div class="mknav__shell mknav__in">
-      <router-link to="/" class="mknav__logo" @click="closeMenu" @keydown="onLogoKeydown">
+      <router-link to="/" class="mknav__logo" @click="closeMenu">
         <img :src="isDark ? '/logo-dark.png' : '/logo.png'" alt="问流 WenFlow" />
       </router-link>
       <nav class="mknav__links" aria-label="页面导航">
@@ -32,7 +32,7 @@
           <Moon v-else :size="19" :stroke-width="1.75" aria-hidden="true" />
         </button>
         <router-link v-if="showSecondary" :to="secondaryPath" class="mknav__btn mknav__btn--ghost">{{ secondaryLabel }}</router-link>
-        <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary">{{ primaryLabel }}</router-link>
+        <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary" @click.capture="onPrimaryClick">{{ primaryLabel }}</router-link>
         <button
           type="button"
           class="mknav__burger"
@@ -64,7 +64,7 @@
         <!-- 两颗 CTA 同排（2026-11-06 走查：移动端抽屉里上下两行太占高，页头本来也是同排） -->
         <div class="mknav__cta-row">
           <router-link v-if="showSecondary" :to="secondaryPath" class="mknav__btn mknav__btn--ghost" @click="closeMenu">{{ secondaryLabel }}</router-link>
-          <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary" @click="closeMenu">{{ primaryLabel }}</router-link>
+          <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary" @click.capture="onPrimaryClick" @click="closeMenu">{{ primaryLabel }}</router-link>
         </div>
       </div>
     </Transition>
@@ -78,7 +78,7 @@ import { useMarketingNav } from './useMarketingNav'
 const props = defineProps<{ loggedIn: boolean }>()
 const {
   isDark, route, menuOpen, scrolled, toggleTheme,
-  primaryPath, secondaryPath, primaryLabel, secondaryLabel, showSecondary, closeMenu, onNavHome, onLogoKeydown,
+  primaryPath, secondaryPath, primaryLabel, secondaryLabel, showSecondary, closeMenu, onNavHome, onPrimaryClick,
 } = useMarketingNav(props)
 </script>
 

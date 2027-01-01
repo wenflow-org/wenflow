@@ -43,8 +43,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import { hasAdminSession } from '@/api/adminApi';
+import { hasUserSession } from '@/utils/api';
 import { useUserStore } from '@/stores/user';
 import { useIsDark } from '@/composables/useIsDark';
 import V2Nav from '@/views/learner/V2Nav.vue';
@@ -52,8 +53,15 @@ import V2Footer from '@/views/learner/V2Footer.vue';
 
 const adminSession = hasAdminSession();
 const userStore = useUserStore();
-/** 登录态以本地会话标记为准（公开页/404 不走守卫自举，与 V2Nav / 公开页口径一致） */
-const loggedIn = computed(() => userStore.hasSession);
+/** 登录态与公开首页同口径（ACC-11 二次优化）：先按本地会话标记同步渲染（已登录不闪游客页），
+ *  标记缺失但 Cookie 仍有效时（新标签页/清过站点数据）自举一次档案恢复应用壳层；游客多一次预期 401。 */
+const loggedIn = ref(hasUserSession());
+function syncAuthState() { loggedIn.value = hasUserSession(); }
+onMounted(() => {
+  window.addEventListener('storage', syncAuthState);
+  if (!loggedIn.value) void userStore.restoreFromCookie().then(syncAuthState, syncAuthState);
+});
+onUnmounted(() => { window.removeEventListener('storage', syncAuthState); });
 const isDark = useIsDark();
 </script>
 
@@ -72,6 +80,10 @@ const isDark = useIsDark();
   width: 100%;
   min-height: 0;
 }
+/* 404 是整屏居中的单卡片页：全站 `.v2-page > main[class]` 的版心上限（min(92vw, --vp-container)）
+   会把 main 压成 1600/1574/1181 宽并贴左，卡片跟着左偏（2560 实测偏 480px、1920 偏 173px）。
+   这里解除上限，让 main 吃满 .v2-page 宽度、卡片按视口居中。 */
+.nf-app > main.not-found-page--app { max-width: none !important; }
 .not-found-page--guest {
   min-height: 100vh;
   min-height: 100dvh;

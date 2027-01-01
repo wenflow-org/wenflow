@@ -214,4 +214,25 @@ describe('V2NotifCenter · 移动端遮罩与滚动锁（ACC-02）', () => {
     expect(w.find('.nc__panel').exists()).toBe(true);
     w.unmount();
   });
+
+  it('设置页入口唤起面板：Esc 关闭后焦点回到唤起按钮，而不是顶栏铃铛', async () => {
+    const btn = document.createElement('button');
+    btn.className = 'pref-open';
+    document.body.appendChild(btn);
+    btn.focus();
+    const w = await mountCenter();
+    window.dispatchEvent(new CustomEvent('wf:open-notif-center'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await flushPromises();
+    await nextTick();
+    expect(w.find('.nc__panel').exists()).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await flushPromises();
+    await nextTick();
+    await nextTick();
+    expect(w.find('.nc__panel').exists()).toBe(false);
+    expect(document.activeElement).toBe(btn);
+    w.unmount();
+    btn.remove();
+  });
 });

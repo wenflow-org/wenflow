@@ -214,7 +214,7 @@
                 primary
               />
             </td>
-            <td v-if="!lcHiddenCols.has('progress')">
+            <td v-if="!lcHiddenCols.has('progress')" data-label="当前学习内容">
               <!-- 审核 #18（2026-10-06）：任务/路径（与邮箱同理）被 max-width 截断，
                    补 title 全值——被截掉的部分不再无处可查 -->
               <div class="mk-cell-main lc-task">
@@ -240,7 +240,7 @@
                 </span>
               </div>
             </td>
-            <td v-if="!lcHiddenCols.has('trend')">
+            <td v-if="!lcHiddenCols.has('trend')" data-label="趋势">
               <!-- 还没开始学的人（无当前任务）不能按快照默认值报「稳定」：
                    那等于把「还没学过」读成「状态良好」，同一行的「当前进度」却写着「未开始」。
                    与 rate-utils 的「缺数据 ≠ 0」同一条纪律，两格都显「—」。 -->
@@ -251,7 +251,7 @@
               >{{ trendText(r.trend) }}</span>
               <span v-else class="mk-na" title="还没有开始学习，趋势无从计算">—</span>
             </td>
-            <td v-if="!lcHiddenCols.has('fatigue')" class="lc-fatigue">
+            <td v-if="!lcHiddenCols.has('fatigue')" class="lc-fatigue" data-label="疲劳">
               <!-- 低疲劳是常态，安静成灰字；中 / 高才是要看的异常，才给琥珀 / 红徽章。 -->
               <template v-if="r.hasLearningState">
                 <span v-if="r.fatigue === '低'" class="lc-fatigue--low">低</span>
@@ -259,7 +259,7 @@
               </template>
               <span v-else class="mk-na" title="还没有开始学习，疲劳无从计算">—</span>
             </td>
-              <td v-if="!lcHiddenCols.has('risk')" class="lc-riskcell" :title="r.risk ? `跨路径（用户级并集，合并全部学习路径）· ${r.risk}` : ''">
+              <td v-if="!lcHiddenCols.has('risk')" class="lc-riskcell" data-label="风险摘要" :title="r.risk ? `跨路径（用户级并集，合并全部学习路径）· ${r.risk}` : ''">
               <span v-if="r.risk" class="risk-text">{{ r.risk }}</span>
               <span v-else class="mk-na">—</span>
             </td>
@@ -267,7 +267,7 @@
                  text-align:left 覆盖了 mk-num 的右对齐），却因挂着 mk-num 让右侧「数据更新」列
                  吃到 `.mk-table td.mk-num + td { padding-left: 24px }` 的补偿内衬，
                  同一张表里各列左内衬忽大忽小。左对齐格不再挂数字列类。 -->
-            <td v-if="!lcHiddenCols.has('conf')" class="lc-conf-cell">
+            <td v-if="!lcHiddenCols.has('conf')" class="lc-conf-cell" data-label="置信度">
               <span
                 v-if="r.confidence != null && r.task"
                 class="conf"
@@ -278,13 +278,13 @@
               </span>
               <span v-else class="mk-na">—</span>
             </td>
-            <td v-if="!lcHiddenCols.has('updated')">
+            <td v-if="!lcHiddenCols.has('updated')" data-label="数据更新">
               <span v-if="isUpdating(r.id)" class="lc-updated">重算中…</span>
               <!-- 2026-11-30：撤绿点。相对时间本身已表达新鲜度，状态列才承载颜色语义。 -->
               <span v-else-if="r.updated" class="lc-fresh" :title="updatedCellTitle(r)">{{ r.updated }}</span>
               <span v-else class="mk-na">—</span>
             </td>
-            <td>
+            <td data-label="操作">
               <!-- 操作列（2026-10-27 曾因行点击可用而撤掉详情；2026-11-29 恢复显式入口）：
                    五张学习列表的操作列统一为「详情 · ⋯」（2026-12-05 走查）。
                    「发提醒 / 发邀请」原先是每行常驻的亮蓝文字——一屏十几行连排，

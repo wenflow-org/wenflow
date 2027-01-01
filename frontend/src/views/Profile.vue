@@ -221,7 +221,7 @@ async function loadUserProfile() {
   profileLoading.value = true
   profileLoadError.value = ''
   try {
-    await userStore.fetchProfile()
+    await (!userStore.hasSession && typeof userStore.restoreFromCookie === 'function' ? userStore.restoreFromCookie() : userStore.fetchProfile()) // ACC-12 复核：仅 Cookie 无标记时先自举（成功即写入档案），否则 fetchProfile 会直接返回、「重新加载」成空点
     if (!userStore.user) {
       profileLoadError.value = '无法读取账户信息，请稍后重试。'
       return

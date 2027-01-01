@@ -171,6 +171,21 @@
   .mk-page.vlc-page .vlc-card__head { flex-wrap: wrap; }
   .mk-page.vlc-page .vlc-derived-soft { order: -1; flex: 0 0 100%; }
   .mk-page.vlc-page .vlc-card__foot { align-items: flex-end; }
+  /* SIM-05 追加：共享 .mk-batchbar 在卡库页仍是 x=72..390 贴右 + 「派生学习者」折行；
+     与会话评审同一根因，窄屏同样左右 12px 等距、收紧后单行收口。 */
+  .mk-page.vlc-page > .mk-batchbar {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    gap: 6px;
+    padding: 8px 10px;
+    justify-content: center;
+  }
+  .mk-page.vlc-page > .mk-batchbar .mk-batchbar__count,
+  .mk-page.vlc-page > .mk-batchbar .mk-link { font-size: 12px; white-space: nowrap; }
+  .mk-page.vlc-page > .mk-batchbar .mk-btn { height: 32px; padding-inline: 10px; }
 
   /* 表格视图：移动端改成紧凑列表（标题 / 元信息+操作 / 场景目标），不再一次只看一列 */
   .mk-page.vlc-page .vlc-table { --mk-list-row-h: 0px; overflow: visible; }
@@ -221,10 +236,51 @@
   .mk-page.vlc-page .vlc-table td.mk-c-act .vlc-derive-btn { height: 30px; padding-inline: 10px; }
 }
 
+/* SIM-11 追加：桌面 5 列（≥2000）时卡片约 328–368px，标题 + 角标同样放不下，
+   「已派生 N」会再次把标题拆成「…大一工科 • 已派生 1 / 陈宇」。
+   用容器查询只对窄卡把角标移到标题上方；1440（内容宽 345）/1920（362）保持标题右侧内联。
+   阈值按卡片内容盒宽度（容器查询口径）取 346px：覆盖 390（292）与 5 列的 2000–2560（302–342），
+   1440（351）/1920（368）仍保持内联；若更窄则优雅回落到「角标独占一行」。 */
+.mk-page.vlc-page .vlc-card { container-type: inline-size; }
+@container (max-width: 346px) {
+  .mk-page.vlc-page .vlc-card__head { flex-wrap: wrap; }
+  .mk-page.vlc-page .vlc-derived-soft { order: -1; flex: 0 0 100%; }
+}
+
 /* ===== SIM-04：虚拟学习者列表移动端 ===== */
 .mk-page.vl-host .vl-narrow-meta { display: none; }
 
 @media (max-width: 720px) {
+  /* SIM-04 追加：卡头右组在窄屏原本被 margin-left:55px 顶到中间，搜索独占一行、
+     「列」按钮孤零零落到第三行；改为右组独占一行、搜索与「列」同行，省掉一行并左对齐。 */
+  .mk-page.vl-host .vl-card .mk-card__head-right {
+    flex: 1 1 100%;
+    margin-left: 0;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .mk-page.vl-host .vl-card .mk-card__head-right .mk-search { flex: 1 1 auto; min-width: 0; }
+  .mk-page.vl-host .vl-card .mk-card__head-right .mk-search > .mk-filter__input {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    field-sizing: fixed;
+  }
+  /* SIM-04 追加：窄屏 3 个可配列全部被视口强制收起，菜单只剩 3 个禁用项与「0 / 3」，
+     触屏没有 hover 读不到 title；隐藏误导计数并补一行说明。 */
+  .mk-page.vl-host .vl-card .mk-cols__hint { display: none; }
+  .mk-page.vl-host .vl-card .mk-cols__item--off { opacity: 0.68; }
+  .mk-page.vl-host .vl-card .mk-cols__menu::after {
+    content: '窄屏固定显示 3 列；故事数 / 异常已并入名称下方，放大窗口可自定义列。';
+    margin-top: 4px;
+    padding: 6px 8px 8px;
+    border-top: 1px dashed var(--mk-line);
+    font-size: var(--mk-fs-micro);
+    line-height: 1.5;
+    color: var(--mk-muted);
+    white-space: normal;
+  }
   /* 列配置浮层锚到卡头右组（视口内），不再从触发钮向左溢出 */
   .mk-page.vl-host .vl-card .mk-card__head { position: relative; }
   /* 浮层挂在 .mk-card__head-right（自身 position:relative）上，宽度会被右组限制成 237px；

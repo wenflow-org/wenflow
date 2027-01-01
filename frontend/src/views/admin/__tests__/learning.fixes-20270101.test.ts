@@ -58,7 +58,7 @@ describe('L-05/L-06/L-07/L-11 会话座舱', () => {
   it('L-06 对话流按「条」编号，tab 保留轮次口径；确认徽章同口径', () => {
     expect(src).toContain('<span>第 {{ index + 1 }} 条</span>')
     expect(src).not.toContain('<span>第 {{ index + 1 }} 轮</span>')
-    expect(src).toContain("goalPanelStateText.replace('轮确认', '条确认')")
+    expect(src).toContain("goalPanelStateText.replace('轮确认', '条')")
   })
   it('L-07 课次大纲列 240→280，标题可换行不截断', () => {
     expect(src).toContain('grid-template-columns: 280px minmax(0, 1fr);')

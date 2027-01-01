@@ -166,7 +166,9 @@
         v-else
         min
         title="还没有通知"
-        :action-text="embedded ? '' : '发送第一条通知'"
+        description="发送后，学习者会在右上角通知中心收到提醒。"
+        action-text="发送第一条通知"
+        action-tone="quiet"
         @action="openSend"
       />
       <!-- 分页器常驻：单页时也给出「共 N 条 / 每页条数」，与反馈、公告两表一致。 -->

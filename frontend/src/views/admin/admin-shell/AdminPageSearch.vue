@@ -360,8 +360,12 @@ defineExpose({
   .mshell__search-pop { animation: none; }
 }
 
-/* 抽屉实例（SH-04）：宽度由抽屉给，结果在流内展开，不遮挡导航；小屏允许命中项折行 */
-.mshell__search--drawer { position: static; flex: none; width: 100%; min-width: 0; }
+/* 抽屉实例（SH-04）：宽度由抽屉给，结果在流内展开，不遮挡导航；小屏允许命中项折行。
+   position: relative 不能省（2027-01-01 UX 复核）：搜索图标是 absolute 定位，根节点 static 时
+   图标会逃出输入框、悬在抽屉中段（390 实测落在「虚拟学习者」行左侧）。图标压在输入框中线
+   （top 17px = 34px 输入框的一半），结果展开后不随根节点高度漂移。 */
+.mshell__search--drawer { position: relative; flex: none; width: 100%; min-width: 0; }
+.mshell__search--drawer .mshell__search-icon { top: 17px; }
 .mshell__search--drawer .mshell__search-input,
 .mshell__search--drawer .mshell__dsearch-input { padding-right: 12px; }
 .mshell__search--drawer .mshell__search-pop {

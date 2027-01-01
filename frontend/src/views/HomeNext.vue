@@ -13,7 +13,7 @@
             不用整理成完美目标。问流理出方向、生成路径，学习台直接给出今天能动手的一步。没有预置课程和题库，路径和课都按你的问题现场生成。
           </p>
           <div class="hn-hero__cta">
-            <router-link :to="primaryPath" class="hn-btn hn-btn--primary hn-btn--lg">{{ primaryLabel }}</router-link>
+            <router-link :to="primaryPath" class="hn-btn hn-btn--primary hn-btn--lg" @click.capture="onPrimaryClick">{{ primaryLabel }}</router-link>
             <!-- 2026-11-28：全局 html smooth 已撤（性能走查），锚点平滑改为显式 scrollTo——
                  behavior 写在调用里，不再依赖全局 CSS。 -->
             <a href="#how" class="hn-btn hn-btn--ghost hn-btn--lg" @click.prevent="scrollToHow">看产品怎么走</a>
@@ -135,7 +135,7 @@
         <div class="hn-end__in" v-reveal>
           <h2>用 2 分钟，理出<span class="hn-keep">一条</span>能执行的路径。</h2>
           <div class="hn-end__acts">
-            <router-link :to="primaryPath" class="hn-btn hn-btn--primary hn-btn--lg">{{ primaryLabel }}</router-link>
+            <router-link :to="primaryPath" class="hn-btn hn-btn--primary hn-btn--lg" @click.capture="onPrimaryClick">{{ primaryLabel }}</router-link>
             <!-- 原型 wf-pend：主 CTA「从一个问题开始」→ 注册；次 CTA「已有账号，登录」→ 登录 -->
             <router-link v-if="showSecondary" :to="secondaryPath" class="hn-btn hn-btn--light hn-btn--lg">{{ loggedIn ? '回到学习台' : '已有账号，登录' }}</router-link>
           </div>
@@ -175,7 +175,7 @@ import { usePublicCta } from '@/composables/usePublicCta'
 
 /* 登录态：本地标记 + 仅 Cookie 有效时的会话自举（PUB-04）；CTA 跟随注册开关（PUB-06）。 */
 const { loggedIn } = usePublicSession()
-const { primaryPath, primaryLabel, secondaryPath, showSecondary } = usePublicCta(loggedIn)
+const { primaryPath, primaryLabel, secondaryPath, showSecondary, onPrimaryClick } = usePublicCta(loggedIn)
 
 const steps = [
   { t: '澄清目标', d: '从最近卡住的事开始。\n把范围收到今天能动手。', where: '目标规划' },

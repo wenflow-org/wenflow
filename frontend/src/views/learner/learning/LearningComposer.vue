@@ -58,7 +58,7 @@
            320px 可用宽 ~200px 下一行放得下。注释必须在标签外——属性区里写 HTML 注释
            会让 vue compiler 报 Illegal '/' in tags（52da9cba 引入，cc2b80cb 后修正）。 -->
       <textarea
-        :ref="registerComposerEl"
+        :ref="bindTextarea"
         v-model="input"
         class="composer__textarea"
         rows="1"
@@ -117,7 +117,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { clearBoardInteraction, lastBoardTelemetry } from '@/utils/boardTelemetry';
 
 const props = defineProps<{
@@ -165,6 +165,29 @@ const emit = defineEmits<{
   (e: 'remove-pending-image', id: string): void;
   (e: 'open-peer'): void;
 }>();
+
+/* CL-01 二次优化（2027-01-01 UX 复核）：390 下输入框只有 ~133px 宽，原来 textarea 固定单行
+   36px、多出来的字靠内部滚动，真实输入两行以上就只露出半截字（上/下都被裁）。现在按内容
+   自增高（与目标入口页一致），最高 120px（约 5 行），超出才在框内滚动；清空后回到单行。 */
+const taEl = ref<HTMLTextAreaElement | null>(null);
+const TA_MAX_H = 120;
+/** 同时保留父级登记的 composer 元素与本地 ref（同一元素不能挂两个 ref 属性）。 */
+function bindTextarea(el: unknown) {
+  taEl.value = (el as HTMLTextAreaElement | null) || null;
+  props.registerComposerEl(el);
+}
+function autogrow() {
+  const el = taEl.value;
+  if (!el) return;
+  el.style.height = 'auto';
+  const full = el.scrollHeight;
+  if (!full) return;
+  el.style.height = Math.min(full, TA_MAX_H) + 'px';
+  el.style.overflowY = full > TA_MAX_H ? 'auto' : 'hidden';
+}
+watch(input, () => { void nextTick(autogrow); });
+onMounted(() => { void nextTick(autogrow); window.addEventListener('resize', autogrow); });
+onBeforeUnmount(() => { window.removeEventListener('resize', autogrow); });
 </script>
 
 <style scoped>

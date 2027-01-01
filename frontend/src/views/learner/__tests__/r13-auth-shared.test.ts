@@ -233,7 +233,8 @@ describe('三页共用入口 / 标题 / 链接静态契约', () => {
     }
     expect(loginSrc).toContain('<h1>欢迎回来</h1>');
     expect(registerSrc).toContain('<h1>加入问流</h1>');
-    expect(resetSrc).toContain("<h1>{{ hasToken ? '设置新密码' : '找回密码' }}</h1>");
+    /* 2027-01-01 PUB-08 二次优化：服务端判令牌失效后标题切「重置链接已失效」并给重新找回入口。 */
+    expect(resetSrc).toContain("<h1>{{ tokenInvalid ? '重置链接已失效' : hasToken ? '设置新密码' : '找回密码' }}</h1>");
   });
 });
 

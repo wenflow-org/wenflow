@@ -24,7 +24,7 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
   }
 
   /* CTA 跟随登录态 + 注册开关（PUB-06）：注册关闭时未登录主 CTA 改送 /login 并隐藏重复的「登录」 */
-  const { primaryPath, secondaryPath, primaryLabel, secondaryLabel, showSecondary } = usePublicCta(() => props.loggedIn)
+  const { primaryPath, secondaryPath, primaryLabel, secondaryLabel, showSecondary, onPrimaryClick } = usePublicCta(() => props.loggedIn)
 
   function closeMenu() {
     menuOpen.value = false
@@ -43,16 +43,9 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
   }
 
   /* PUB-13：公开页是首次加载（afterEach 不抢焦），从 BODY 按 Tab 会先经过全局 .skip-link，
-     再 Tab 到页头品牌 Logo；若照常走，还要依次穿过主题切换/登录/注册/汉堡才到正文。
-     Logo 上按 Tab（非 Shift）时把焦点直接交给主内容第一个可聚焦元素；Shift+Tab 维持回退。 */
-  function onLogoKeydown(e: KeyboardEvent) {
-    if (e.key !== 'Tab' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return
-    const main = document.querySelector<HTMLElement>('.hn main, .vn main, main')
-    const first = main?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
-    if (!first) return
-    e.preventDefault()
-    first.focus()
-  }
+     再 Tab 到页头品牌 Logo，之后按浏览器原生顺序进入顶栏链接与正文。
+     复核（2027-01-01）：上一版在 Logo 上劫持 Tab 直接进正文，会让顶栏「登录/注册/首页/愿景」
+     无法用正向 Tab 到达；已移除劫持，保留 skip-link 首次可达即可。 */
 
   watch(menuOpen, (open) => {
     document.body.style.overflow = open ? 'hidden' : ''
@@ -83,6 +76,6 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
     showSecondary,
     closeMenu,
     onNavHome,
-    onLogoKeydown,
+    onPrimaryClick,
   }
 }

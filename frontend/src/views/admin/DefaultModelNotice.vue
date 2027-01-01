@@ -8,7 +8,7 @@
       <strong class="mpp-orphan__title">平台默认模型 <span class="mono">{{ defaultId }}</span> 不在下方模型列表中</strong>
       <p class="mpp-orphan__text">
         未单独指定模型的 Skill 仍继承它<template v-if="usageState === 'ready' && inherited > 0">，共 {{ inherited }} 个</template>。
-        <template v-if="hasList">下方「未使用」仅表示没有 Skill 显式指定该模型；点任一行「设为默认」可把默认改回列表中的模型，或用「手动填写 ID」加入它。</template>
+        <template v-if="hasList">下方「无 Skill 指定」仅表示没有 Skill 显式指定该模型（不等于不生效）；点任一行「设为默认」可把默认改回列表中的模型，或用「手动填写 ID」加入它。</template>
         <template v-else>点「＋ 从上游添加」或「手动填写 ID」把它加入本页，或添加任一模型后点「设为默认」把默认改回列表中的模型。</template>
       </p>
       <p v-if="usageState === 'ready' && (inherited > 0 || explicit > 0)" class="mpp-orphan__usage">

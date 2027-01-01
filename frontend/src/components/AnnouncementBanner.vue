@@ -17,18 +17,21 @@
           <span class="anb__body">{{ a.body }}</span>
         </div>
         <!-- 多条公告时首行给「展开/收起」与「全部关闭」：移动端默认只露第一条，
-             吸顶高度不再被 3 条叠放吃掉 1/4 视口；桌面端默认全露（ACC-04） -->
+             吸顶高度不再被 3 条叠放吃掉 1/4 视口；桌面端默认全露（ACC-04）。
+             ACC-04 二次优化：把「展开/全部关闭」从 × 所在操作组里拆出来单独成组——
+             窄屏下这组操作换到正文下方整行，首行的标题/正文不再被挤窄（390 下标题原本
+             在「23:00–…」处就截断、正文被挤成 4 行）。 -->
+        <div v-if="i === 0 && visible.length > 1" class="anb__extras">
+          <button
+            type="button"
+            class="anb__toggle"
+            :aria-expanded="showAll"
+            :aria-label="showAll ? '收起多余公告' : `展开全部 ${visible.length} 条公告`"
+            @click="toggleAll"
+          >{{ showAll ? '收起' : `展开 ${visible.length - 1} 条` }}</button>
+          <button type="button" class="anb__dismiss-all" @click="dismissAll">全部关闭</button>
+        </div>
         <div class="anb__actions">
-          <template v-if="i === 0 && visible.length > 1">
-            <button
-              type="button"
-              class="anb__toggle"
-              :aria-expanded="showAll"
-              :aria-label="showAll ? '收起多余公告' : `展开全部 ${visible.length} 条公告`"
-              @click="toggleAll"
-            >{{ showAll ? '收起' : `展开 ${visible.length - 1} 条` }}</button>
-            <button type="button" class="anb__dismiss-all" @click="dismissAll">全部关闭</button>
-          </template>
           <button type="button" class="anb__close" :aria-label="`关闭公告：${a.title}`" @click="dismiss(a.id)">×</button>
         </div>
       </div>
@@ -286,10 +289,16 @@ watch([visible, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   min-width: 0;
 }
 .anb__title { font-weight: 700; max-width: min(560px, 60vw); }
-@media (max-width: 640px) {
-  .anb__title { max-width: 68vw; }
-}
 .anb__body { opacity: 0.92; line-height: 1.5; }
+/* 展开/全部关闭：桌面与 × 同排；窄屏整行落到正文下方（见上） */
+.anb__extras {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  flex: none;
+  /* 负外边距抵消 36px 触控高度；右 -8 抵消与 × 组之间的 10px row gap，保持 2px 间距 */
+  margin: -12px -8px -12px 0;
+}
 .anb__actions {
   display: flex;
   align-items: flex-start;
@@ -297,6 +306,20 @@ watch([visible, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   flex: none;
   /* 负外边距抵消按钮 36px 触控高度，首行行高不被操作组撑高 */
   margin: -12px -6px -12px 0;
+}
+@media (max-width: 640px) {
+  /* 窄屏：× 留在首行右上；「展开 N 条 / 全部关闭」整行落到正文下方，把宽度还给公告内容 */
+  .anb__row { flex-wrap: wrap; row-gap: 2px; }
+  .anb__dot { order: 0; }
+  .anb__main { order: 1; }
+  .anb__actions { order: 2; }
+  .anb__extras {
+    order: 3;
+    flex: 1 0 100%;
+    justify-content: flex-end;
+    margin: 2px 0 0 0;
+  }
+  .anb__title { max-width: 68vw; }
 }
 .anb__toggle,
 .anb__dismiss-all {

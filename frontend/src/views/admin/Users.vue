@@ -538,11 +538,11 @@ const ulColDefs = [
 ] as const
 const hiddenCols = ref<Set<string>>(new Set())
 
-/* 移动端隐藏勾选与时间等次要列；邮箱 / 角色 / 路径保留在横滚区（操作列已 sticky 固定，见 users-mobile.css）。
-   中屏（≤1320，覆盖 1280 笔记本减侧栏后的内容区）再收起「邮箱 / 注册时间」——优先保行内操作可达 */
+/* 移动端隐藏勾选 / 时间 / 角色：角色并入用户行（管理员行副行已写「管理账号」），避免 390 下角色列被吸右操作列切成半截表头；
+   邮箱 / 路径留横滚区（见 users-mobile.css）；中屏（≤1320）再收起「邮箱 / 注册时间」——优先保行内操作可达 */
 const isNarrow = useIsNarrow()
 const isMedium = useIsNarrow(1320)
-const MOBILE_HIDDEN_COLS = new Set(['check', 'created', 'lastlogin'])
+const MOBILE_HIDDEN_COLS = new Set(['check', 'created', 'lastlogin', 'role'])
 const MEDIUM_HIDDEN_COLS = new Set(['created', 'email'])
 const showCol = (key: string) =>
   !hiddenCols.value.has(key) &&

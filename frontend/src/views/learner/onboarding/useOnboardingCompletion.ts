@@ -23,7 +23,7 @@ export function useOnboardingCompletion() {
     }).catch(() => {
       syncFailed.value = true;
       rememberOnboardingPending(userStore.user?.id);
-      toast.warning('引导状态同步失败，已保存在本机，稍后会自动重试');
+      toast.warning('引导进度同步失败，已保存在本机，下次进入时会自动重试');
     });
   }
 
@@ -33,7 +33,7 @@ export function useOnboardingCompletion() {
     retrying.value = true;
     try {
       await markDone();
-      if (!syncFailed.value) toast.success('引导状态已同步');
+      if (!syncFailed.value) toast.success('引导进度已同步');
     } finally {
       retrying.value = false;
     }

@@ -139,7 +139,19 @@
          2026-11-07 用户走查：位置由输入框上方降为灵感胶囊下方的弱化单行条目——
          回访是次级动作，不该插在「标题 → 输入框」这条主动线中间。 -->
     <div v-if="visibleRecentGoals().length" class="recent">
-      <span class="recent__title">最近会话</span>
+      <div class="recent__head">
+        <span class="recent__title">最近会话</span>
+        <!-- GL-01 二次优化（2027-01-01 UX 复核）：原来那颗固定在 dock 上方的浮层胶囊
+             在 390 会压住第 3 条最近会话中部、360 直接盖住第 1 条；改成标题行右侧的内联
+             「还有 N 条 · 上滑查看 ↓」，不遮挡任何一行，数量按当前 dock 顶边实时数。 -->
+        <button
+          v-if="hiddenRecentCount > 0"
+          type="button"
+          class="recent__more"
+          :aria-label="`还有 ${hiddenRecentCount} 条最近会话，点击下滑查看`"
+          @click="scrollEntryDown"
+        >还有 {{ hiddenRecentCount }} 条 · 上滑查看 <span aria-hidden="true">↓</span></button>
+      </div>
       <ul class="recent__list">
         <li v-for="r in visibleRecentGoals()" :key="r.id" class="recent__row">
           <a
@@ -170,9 +182,10 @@
         </li>
       </ul>
     </div>
-    <!-- GL-01：窄屏入口由 .goal 自身滚动（壳层已为底部 dock 预留高度）；当内容超出一屏时给
-         一个固定在 dock 上方的可点提示，让「还有最近会话没露出来」可见、可一键下滑。 -->
-    <button v-if="scrollHint" type="button" class="entry__scroll-hint" @click="scrollEntryDown">
+    <!-- GL-01：窄屏入口由 .goal 自身滚动（壳层已为底部 dock 预留高度）。有最近会话被 dock
+         挡住时提示已上移到标题行（.recent__more），不遮挡内容；仅在没有任何最近会话、
+         页面仍溢出的边缘场景保留这颗兜底提示。 -->
+    <button v-if="scrollHint && !visibleRecentGoals().length" type="button" class="entry__scroll-hint" @click="scrollEntryDown">
       还有内容，上滑查看 <span aria-hidden="true">↓</span>
     </button>
   </main>
@@ -220,11 +233,25 @@ const entryEl = ref<HTMLElement | null>(null);
 /** GL-01：入口内容是否还有屏外部分（.goal 是窄屏滚动容器；桌面端 .goal 不滚动时为 false）。 */
 const scrollHost = ref<HTMLElement | null>(null);
 const scrollHint = ref(false);
+/** GL-01 二次优化：当前被底部 dock 挡住、还没露出来的最近会话条数（0 = 全可见）。 */
+const hiddenRecentCount = ref(0);
 let resizeObserver: ResizeObserver | null = null;
+let settleTimer: number | null = null;
 function updateScrollHint() {
   const host = scrollHost.value;
   if (!host) return;
   scrollHint.value = host.scrollHeight - host.scrollTop - host.clientHeight > 8;
+  const dock = host.querySelector<HTMLElement>('.v2nav__dock');
+  const dockRect = dock?.getBoundingClientRect();
+  // 桌面端 dock 仍在 DOM 里但 display:none（rect 全 0），不能用它的 top 当边界
+  const limit = dockRect && dockRect.height > 0 ? dockRect.top : host.getBoundingClientRect().bottom;
+  let hidden = 0;
+  entryEl.value?.querySelectorAll<HTMLElement>('.recent__row').forEach((row) => {
+    const rect = row.getBoundingClientRect();
+    // 以行中心是否落在可见区外为准：只被 dock 压住 1px 的行不算「没露出来」
+    if ((rect.top + rect.bottom) / 2 > limit) hidden += 1;
+  });
+  hiddenRecentCount.value = hidden;
 }
 function scrollEntryDown() {
   const host = scrollHost.value;
@@ -240,10 +267,15 @@ onMounted(() => {
     resizeObserver.observe(entryEl.value);
   }
   void nextTick(updateScrollHint);
+  // 首屏字体/压缩样式落定后行高会再变一次（ResizeObserver 未必触发），补两拍重算。
+  requestAnimationFrame(() => updateScrollHint());
+  document.fonts?.ready.then(() => updateScrollHint()).catch(() => {});
+  settleTimer = window.setTimeout(updateScrollHint, 400);
 });
 onBeforeUnmount(() => {
   scrollHost.value?.removeEventListener('scroll', updateScrollHint);
   window.removeEventListener('resize', updateScrollHint);
+  if (settleTimer !== null) window.clearTimeout(settleTimer);
   resizeObserver?.disconnect();
   resizeObserver = null;
 });

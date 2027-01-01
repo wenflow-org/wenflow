@@ -184,9 +184,10 @@
                 </button>
                 <span v-else-if="usageState === 'loading'" class="mpp-cell-empty" title="路由覆盖读取中">…</span>
                 <span v-else-if="usageState === 'failed'" class="mpp-cell-empty" title="路由覆盖读取失败">—</span>
-                <!-- 默认行 usage 为 0：默认本身仍在生效（未单独指定的 Skill 继承它），不能写成「未使用」 -->
+                <!-- 默认行 usage 为 0：默认本身仍在生效（未单独指定的 Skill 继承它），不能写成「无 Skill 指定」 -->
                 <span v-else-if="isDefaultModel(m)" class="mpp-cell-empty mpp-cell-default" title="平台当前默认模型：没有 Skill 显式指定它；未单独指定模型的 Skill 仍继承它">默认继承</span>
-                <span v-else class="mpp-cell-empty" title="没有 Skill 使用这个模型">未使用</span>
+                <!-- 2027-01-01 UX 复核：非默认行写「无 Skill 指定」而非「未使用」（未显式指定 ≠ 不生效，未单独指定的 Skill 仍走平台默认） -->
+                <span v-else class="mpp-cell-empty" title="没有 Skill 显式指定它；未单独指定模型的 Skill 仍走平台默认">无 Skill 指定</span>
               </div>
               <div class="mpp-rowacts">
                 <!-- 设为默认（2026-11-07 从 ⋯ 里提出来）：已停用的供应商不渲染——

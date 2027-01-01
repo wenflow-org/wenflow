@@ -110,7 +110,7 @@
           <p>无需提前整理完整计划，说出你近期希望解决的具体问题即可。</p>
           <!-- 原型 wf-pend__acts：主按钮 + 次按钮「已有账号，登录」+ 返回首页同排 -->
           <div class="vn-end__acts">
-            <router-link :to="primaryPath" class="vn-btn vn-btn--primary vn-btn--lg">{{ primaryLabel }}</router-link>
+            <router-link :to="primaryPath" class="vn-btn vn-btn--primary vn-btn--lg" @click.capture="onPrimaryClick">{{ primaryLabel }}</router-link>
             <!-- 与首页尾屏同口径（2026-11-11）：已登录时不再显示「已有账号，登录」并把人送回登录页 -->
             <router-link v-if="showSecondary" :to="secondaryPath" class="vn-btn vn-btn--light vn-btn--lg">{{ loggedIn ? '回到学习台' : '已有账号，登录' }}</router-link>
             <router-link to="/" class="vn-end__back">← 返回首页</router-link>
@@ -148,7 +148,7 @@ import { usePublicCta } from '@/composables/usePublicCta'
 const isDark = useIsDark()
 /* 登录态（含仅 Cookie 时的自举，PUB-04）与 CTA 的注册开关口径（PUB-06）。 */
 const { loggedIn } = usePublicSession()
-const { primaryPath, primaryLabel, secondaryPath, showSecondary } = usePublicCta(loggedIn)
+const { primaryPath, primaryLabel, secondaryPath, showSecondary, onPrimaryClick } = usePublicCta(loggedIn)
 
 const caps = [
   { n: '01', t: '为什么没有预置课程', d: '许多学习中途停滞，往往源于通用课程与个人当下的实际问题错位，学到一半发现难以应用。WenFlow 从具体问题出发，先澄清目标，再按需生成学习路径与单节内容。' },

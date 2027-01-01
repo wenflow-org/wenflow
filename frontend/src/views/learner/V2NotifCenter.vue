@@ -261,6 +261,7 @@ interface FeedGroup { key: 'failed' | 'done'; label: string; items: FeedEvent[] 
 
 /* ---------- 面板状态 ---------- */
 const open = ref(false);
+let returnFocusEl: HTMLElement | null = null; // ACC-13 复核：记住设置页唤起按钮，关闭后焦点回到它
 /** 移动端浮层：打开时锁页面滚动（遮罩同时拦截点穿，ACC-02） */
 useNarrowOverlay(open);
 /** 通知 / AI 任务两枚页签：方向键在行内切换并移动焦点 */
@@ -514,7 +515,8 @@ async function pollOnce() {
 function closePanel() {
   if (!open.value) return;
   open.value = false;
-  void nextTick(() => bellRef.value?.focus({ preventScroll: true }));
+  const target = returnFocusEl && returnFocusEl.isConnected ? returnFocusEl : bellRef.value; returnFocusEl = null;
+  void nextTick(() => target?.focus({ preventScroll: true }));
 }
 function selectTab(next: 'notif' | 'tasks') {
   tabTouched = true;
@@ -528,8 +530,7 @@ function applyDeepLinkTab() {
     if (q === 'tasks' || q === 'notif') tab.value = q;
   } catch { /* 非浏览器环境/非法 URL：保持默认通知 */ }
 }
-function toggle() {
-  if (open.value) { closePanel(); return; }
+function openPanel() {
   syncPanelTop();
   open.value = true;
   applyDeepLinkTab();
@@ -540,6 +541,10 @@ function toggle() {
     schedulePoll();
   });
   void nextTick(() => panelRef.value?.focus({ preventScroll: true }));
+}
+function toggle() {
+  returnFocusEl = null;
+  if (open.value) closePanel(); else openPanel();
 }
 function onDocClick(e: MouseEvent) {
   /* 通知「加载更多」点击后 notifLoading 会立刻清空旧列表，被点的 .nc__more 已从 DOM
@@ -555,7 +560,8 @@ function onKey(e: KeyboardEvent) {
 /** 设置页「打开通知中心」按钮经 window 事件唤起本面板（ACC-13 偏好入口）。
  *  延后到本轮点击冒泡结束再开：否则 onDocClick 会把刚打开的浮层当成「点外」立刻关掉。 */
 function onOpenRequest() {
-  window.setTimeout(() => { if (!open.value) toggle(); }, 0);
+  const active = document.activeElement; returnFocusEl = active instanceof HTMLElement && active !== document.body ? active : null;
+  window.setTimeout(() => { if (!open.value) openPanel(); }, 0);
 }
 onMounted(() => {
   void refresh();

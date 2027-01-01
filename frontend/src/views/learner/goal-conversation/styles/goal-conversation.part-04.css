@@ -321,6 +321,29 @@
 @media (max-width: 1023.98px) {
   .goal .entry__scroll-hint { display: inline-flex; }
 }
+/* GL-01 二次优化（2027-01-01 UX 复核）：入口最近会话的「还有 N 条」提示改为标题行右侧的
+   内联按钮，不再用浮层胶囊压住列表行。分隔线/上留白从 .recent__title 挪到 .recent__head，
+   让标题与提示同处一行；按钮保留 32px 触控高度（不把整块撑高多少）。 */
+.goal .recent__head {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-bottom: 4px; padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+.goal .recent__head .recent__title {
+  margin-bottom: 0; padding-top: 0; border-top: 0;
+}
+.goal .recent__more {
+  flex: none; display: inline-flex; align-items: center; gap: 3px;
+  min-height: 32px; padding: 0 6px; margin-right: -6px;
+  border: 0; border-radius: var(--wf-radius-pill); background: transparent;
+  color: var(--blue-deep); font-family: inherit;
+  font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.2;
+  white-space: nowrap; cursor: pointer;
+  transition: background var(--wf-duration-fast) var(--wf-ease-out);
+}
+.goal .recent__more:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.goal .recent__more:active { opacity: .82; }
+.goal .recent__more:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
 /* 1440×900 等短视口：入口内容收紧一档，5 条最近会话 + 页脚不再把文档撑出视口。 */
 @media (min-width: 1101px) and (max-height: 940px) {
   .goal .entry { gap: 20px; padding-top: 24px; padding-bottom: 20px; }

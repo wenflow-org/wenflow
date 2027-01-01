@@ -162,3 +162,10 @@ html[data-theme='dark'] .v2-page.km .mk-ge__check input[type='checkbox'] {
   color: var(--blue);
   border-color: color-mix(in srgb, var(--blue) 35%, transparent);
 }
+
+/* 6. 触控可达性（2027-01-01 UX 复核 HOME-07/13）：窄屏下「展开线索」「展开全部 N 条 / 收起」
+   实测只有 25px / 18px 高，低于全站 36px 触控下限；补到 36px，桌面形态不变。 */
+@media (max-width: 720px) {
+  .v2-page.state .ctl__more { display: inline-flex; align-items: center; min-height: 36px; padding: 8px 0; }
+  .v2-page.km .km__emergent-toggle { min-height: 36px; padding: 6px 14px; }
+}

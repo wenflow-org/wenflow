@@ -6,7 +6,7 @@
     <div class="pref-row">
       <div class="pref-row__main">
         <h3 class="pref-row__title" id="pref-theme-title">外观主题</h3>
-        <p class="pref-row__desc">切换亮色或暗色外观，立即生效并记住到下次访问（与头像菜单里的主题开关同源）。</p>
+        <p class="pref-row__desc">切换亮色或暗色外观，立即生效并记住到下次访问；头像菜单里的主题开关会同步。</p>
       </div>
       <div class="pref-seg" role="group" aria-labelledby="pref-theme-title">
         <button

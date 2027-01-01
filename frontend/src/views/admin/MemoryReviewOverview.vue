@@ -190,12 +190,12 @@
                    数字在右各站一边），全站原语 `.mk-table th.mk-num{text-align:right}` 正是为它存在。
                    左对齐的代价实测更糟——「待复习 13」列宽 78px、文字 31px，右侧空 47px；
                    「未归类记忆 0」空 57px，短数字全贴在左边。现表头与单元格同挂 mk-num。 -->
-              <td v-if="!mrHiddenCols.has('due')" class="mk-num">
+              <td v-if="!mrHiddenCols.has('due')" class="mk-num" data-label="待复习">
                 <!-- 只留数字：比例条移到「记忆强度」列，避免与相邻列的另一条并排读成一条 -->
                 <span class="mr__due-num" :class="`mr__due-num--${dueTone(row)}`">{{ fmtCount(row.due) }}</span>
               </td>
               <!-- 2026-11-09 走查 P2：需关注 状态列（含「无」单字），去掉 mk-num 左对齐 -->
-              <td v-if="!mrHiddenCols.has('weak')">
+              <td v-if="!mrHiddenCols.has('weak')" data-label="需关注">
                 <div v-if="row.weak > 0 || row.audit?.ambiguous" class="mr__focus">
                   <span v-if="row.weak > 0" class="mk-badge mk-badge--sm mk-badge--warn">薄弱 {{ fmtCount(row.weak) }}</span>
                   <!-- 待人工确认的同义归并：确认 / 驳回在「记忆调度」页签，点数字直达。
@@ -214,7 +214,7 @@
                 </div>
                 <span v-else class="mr__none">无</span>
               </td>
-              <td v-if="!mrHiddenCols.has('traces')">
+              <td v-if="!mrHiddenCols.has('traces')" data-label="记忆痕迹">
                 <span class="mr__num">{{ fmtCount(row.traces) }}</span>
                 <span
                   v-if="uninitializedTraces(row) > 0"
@@ -222,7 +222,7 @@
                   :title="`${fmtCount(row.traces)} 条记忆痕迹里，有 ${fmtCount(uninitializedTraces(row))} 条还没有记忆强度（未初始化），不计入「记忆强度」的平均值`"
                 >未初始化 {{ fmtCount(uninitializedTraces(row)) }}</span>
               </td>
-              <td v-if="!mrHiddenCols.has('strength')">
+              <td v-if="!mrHiddenCols.has('strength')" data-label="记忆强度">
                 <!-- 2026-11-09 用户走查（图 5）+ 设计语言收敛：本页与「记忆调度」页
                      （MemoryReview.vue）都在讲「记忆强度」这一个字段，原先是两套读法
                      （这里「条 + 右对齐 %」、那里「.mk-meter 横排」）。统一走全站原语
@@ -238,7 +238,7 @@
                 <span v-else class="mk-na">—</span>
               </td>
               <!-- 2026-11-09 走查 P2：待合并同义词 含「未观察」文字态，去掉 mk-num 左对齐 -->
-              <td v-if="!mrHiddenCols.has('prop')">
+              <td v-if="!mrHiddenCols.has('prop')" data-label="待合并同义词">
                 <!-- 0 与「没观察」必须分开：审计投影是按用户跑观察才有的 -->
                 <span
                   v-if="row.audit === null"
@@ -253,7 +253,7 @@
                 >{{ fmtCount(row.proposed) }}</button>
                 <span v-else class="mr__none">0</span>
               </td>
-              <td v-if="!mrHiddenCols.has('scatter')" class="mk-num">
+              <td v-if="!mrHiddenCols.has('scatter')" class="mk-num" data-label="未归类记忆">
                 <button
                   v-if="row.scatter"
                   type="button"
@@ -262,11 +262,11 @@
                 >{{ fmtCount(row.scatter) }}</button>
                 <span v-else class="mr__none">0</span>
               </td>
-              <td :title="row.lastReviewedAt ? fullTime(row.lastReviewedAt) : undefined" v-if="!mrHiddenCols.has('last')">
+              <td :title="row.lastReviewedAt ? fullTime(row.lastReviewedAt) : undefined" v-if="!mrHiddenCols.has('last')" data-label="最近复习">
                 <span v-if="row.lastReviewedAt" class="mk-cell-sub mk-cell-value">{{ relTime(row.lastReviewedAt) }}</span>
                 <span v-else class="mr__none">未复习</span>
               </td>
-              <td>
+              <td data-label="操作">
                 <!-- 行可点（整行进详情），但只靠整行可点新人看不出这里有二级页：
                      补一颗明面上的「详情」（2026-10-19 用户建议），落点与整行点击同一个
                      openLearner（学习者的「记忆与复习」页签）。@click.stop 防与整行点击重复触发。 -->

@@ -647,8 +647,8 @@ describe('ModelProvidersPanel', () => {
       expect(w.emitted('defaultCandidates')?.at(-1)).toEqual([['deepseek-v4-flash']])
     })
 
-    /* SYS-01（2027-01-01）：DB 默认可能是列表外的字面量（实测 deepseek-v4.1-flash），
-       默认仍在生效；列表两行「未使用」只表示没有 Skill 显式指定。列表上方必须讲清口径。 */
+    /* SYS-01（2027-01-01；2027-01-01 UX 复核二调）：DB 默认可能是列表外的字面量（实测 deepseek-v4.1-flash），
+       默认仍在生效；列表两行「无 Skill 指定」只表示没有 Skill 显式指定（≠ 不生效）。列表上方必须讲清口径。 */
     it('默认模型不在列表：列表上方给出独立警示、继承数量与下钻，行数与表头语义不变', async () => {
       getCoverageMock.mockResolvedValue({
         data: {
@@ -667,6 +667,8 @@ describe('ModelProvidersPanel', () => {
       expect(notice.exists()).toBe(true)
       expect(notice.text()).toContain('平台默认模型 deepseek-v4.1-flash 不在下方模型列表中')
       expect(notice.text()).toContain('未单独指定模型的 Skill 仍继承它，共 2 个')
+      expect(notice.text()).toContain('无 Skill 指定')
+      expect(notice.text()).toContain('不等于不生效')
       expect(notice.text()).toContain('设为默认')
       expect(notice.text()).toContain('手动填写 ID')
       // 既有契约：两行模型 + 四列表头不变；警示用独立 class，不污染 .mpp-models__head > span
@@ -674,8 +676,8 @@ describe('ModelProvidersPanel', () => {
       expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型', '能力', '使用范围', '操作'])
       expect(w.find('.mpp-models').text()).not.toContain('默认：')
       // 默认不在列表时，两行都不是默认行：deepseek-v4-flash 有 1 个 Skill 显式指定 →「指定 1」，
-      // 另一行无人指定 →「未使用」；都不会被误标成「默认继承」。
-      expect(modelRows(w).map((r) => r.find('.mpp-model-row__usage').text())).toEqual(['指定 1', '未使用'])
+      // 另一行无人指定 →「无 Skill 指定」（不再写「未使用」，避免与「默认继承 N 个 Skill」并读打架）；都不会被误标成「默认继承」。
+      expect(modelRows(w).map((r) => r.find('.mpp-model-row__usage').text())).toEqual(['指定 1', '无 Skill 指定'])
       expect(w.findAll('.mpp-cell-default')).toHaveLength(0)
       const link = notice.find('.mpp-orphan__link')
       expect(link.text()).toContain('默认继承 2 个 Skill')
@@ -683,7 +685,7 @@ describe('ModelProvidersPanel', () => {
       expect(w.emitted('openSkills')).toEqual([['deepseek-v4.1-flash']])
     })
 
-    it('默认模型在列表且 usage 为 0：默认行写「默认继承」而不是「未使用」，普通行仍为「未使用」', async () => {
+    it('默认模型在列表且 usage 为 0：默认行写「默认继承」，普通行写「无 Skill 指定」（都不写「未使用」）', async () => {
       getCoverageMock.mockResolvedValue({ data: { data: { skills: [] } } })
       getSkillsMock.mockResolvedValue({ data: { data: [] } })
       const w = await mountPanel({ defaultModel: 'deepseek-v4-flash' })
@@ -691,7 +693,7 @@ describe('ModelProvidersPanel', () => {
       const rows = modelRows(w)
       expect(rows[0].find('.mpp-model-row__usage').text()).toBe('默认继承')
       expect(rows[0].find('.mpp-cell-default').exists()).toBe(true)
-      expect(rows[1].find('.mpp-model-row__usage').text()).toBe('未使用')
+      expect(rows[1].find('.mpp-model-row__usage').text()).toBe('无 Skill 指定')
       expect(rows[1].find('.mpp-cell-default').exists()).toBe(false)
     })
 

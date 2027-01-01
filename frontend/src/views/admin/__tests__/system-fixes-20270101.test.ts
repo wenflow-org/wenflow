@@ -141,9 +141,13 @@ describe('SYS-04 390 用户列表：操作列吸右 + 横滑提示', () => {
   const css = readSrc('users-mobile.css')
   const vue = readSrc('Users.vue')
 
-  it('窄屏仅隐藏勾选 / 注册时间 / 最后登录，邮箱 / 角色 / 路径保留可横滑查看', () => {
-    expect(vue).toContain("const MOBILE_HIDDEN_COLS = new Set(['check', 'created', 'lastlogin'])")
+  it('窄屏隐藏勾选 / 注册时间 / 最后登录 / 角色（角色并入用户行），邮箱 / 路径保留可横滑查看', () => {
+    expect(vue).toContain("const MOBILE_HIDDEN_COLS = new Set(['check', 'created', 'lastlogin', 'role'])")
     expect(vue).not.toContain("const MOBILE_HIDDEN_COLS = new Set(['check', 'role', 'email'")
+  })
+
+  it('2027-01-01 UX 复核：用户列铺到吸右操作列左缘，首屏不留半截的下一列表头/徽章', () => {
+    expect(css).toContain('.ul-tablewrap .ul-table .u-c-user { width: calc(100vw - 146px); min-width: 160px; }')
   })
 
   it('操作列 sticky 右侧、编辑/删除首屏可见；桌面 ≥721px 提示隐藏', () => {
@@ -166,6 +170,13 @@ describe('SYS-05 390 会话表：邮箱/UA 单行省略 + 操作列吸右 + 横�
     expect(css).toMatch(/\.ss-account,\s*\.ss-card \.ss-table \.ss-tr \.ss-browser/)
     expect(css).toMatch(/white-space: nowrap;\s*overflow: hidden;\s*text-overflow: ellipsis;/)
     expect(css).toMatch(/@media \(max-width: 720px\)/)
+  })
+
+  it('2027-01-01 UX 复核：窄屏账号收 80 + 设备 178、邮箱副行收起，设备列整列落在吸右操作列之前', () => {
+    expect(css).toContain('.ss-card .ss-table .ss-col--account { width: 80px; }')
+    expect(css).toContain('.ss-card .ss-table .ss-col--device { width: 178px; }')
+    expect(css).toContain('.ss-card .ss-table .ss-tr .ss-account + .mk-cell-sub { display: none; }')
+    expect(css).toContain('.ss-card .ss-table.ss-table { min-width: 760px; }')
   })
 
   it('操作列 sticky 右侧，表头保持 sticky top；横滑提示仅窄屏显示', () => {

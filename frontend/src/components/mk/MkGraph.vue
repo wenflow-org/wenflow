@@ -963,7 +963,7 @@ function buildOption(viewState?: { zoom?: number; center?: [number | string, num
                  不靠加粗或提亮（那会和「已掌握 / 进行中」的语义色抢）。 */
               textBorderColor: labelSurface(dark),
               textBorderWidth: 3,
-              position: (highlighted && highlightIndex > 0) || (layeredPositions && point && point.y === minLayeredY) ? 'top' : 'bottom'
+              position: (highlighted && highlightIndex > 0) || (layeredPositions && point && point.y === minLayeredY && !sparseGraph) ? 'top' : 'bottom'
             },
             raw: node
           }

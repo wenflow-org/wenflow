@@ -1,6 +1,6 @@
 <template>
   <div class="ob-sync" role="alert">
-    <span>引导状态同步失败（已保存在本机，稍后会自动重试）。</span>
+    <span>引导进度同步失败（已保存在本机，下次进入时会自动重试）。</span>
     <button type="button" class="ob-sync__btn" :disabled="retrying" @click="$emit('retry')">{{ retrying ? '正在重试…' : '重试' }}</button>
   </div>
 </template>

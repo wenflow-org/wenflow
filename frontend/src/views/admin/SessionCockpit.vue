@@ -324,7 +324,7 @@
               <aside v-if="goalProposal || goalUnderstanding" class="cp-goal-panel" aria-label="目标确认方案">
                 <div class="cp-goal-panel__head">
                   <span class="cp-goal-panel__title">目标确认方案</span>
-                  <span class="mk-badge" :class="goalConfirmed ? 'mk-badge--ok' : 'mk-badge--warn'">{{ goalPanelStateText.replace('轮确认', '条确认') }}</span>
+                  <span class="mk-badge" :class="goalConfirmed ? 'mk-badge--ok' : 'mk-badge--warn'">{{ goalPanelStateText.replace('轮确认', '条') }}</span>
                 </div>
                 <GoalProposalPanel
                   v-if="goalProposal"
@@ -332,7 +332,7 @@
                   readonly
                   embedded
                   :show-head="false"
-                  :eyebrow="goalPanelStateText.replace('轮确认', '条确认')"
+                  :eyebrow="goalPanelStateText.replace('轮确认', '条')"
                   :title="'目标确认方案'"
                 />
                 <p v-else class="cp-goal-panel__empty">尚未生成目标确认方案。</p>

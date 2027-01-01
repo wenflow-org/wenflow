@@ -144,10 +144,11 @@
             >
               {{ deactivating ? '停用中…' : '停用账号' }}
             </button>
+            <!-- ACC-07：停用失败的内联错误（role=alert，输入框 aria-describedby 指向它）；
+                 弹窗关闭后仍留在危险卡内，密码值与焦点都保留，用户改完可直接重试。
+                 2027-01-01 复核：错误放进表单内，移动端排在密码框与按钮之间，桌面端换行到表单下方。 -->
+            <p v-if="deactivateError" id="deactivate-error" class="uc-field__error danger-error" role="alert">{{ deactivateError }}</p>
           </div>
-          <!-- ACC-07：停用失败的内联错误（role=alert，输入框 aria-describedby 指向它）；
-               弹窗关闭后仍留在危险卡内，密码值与焦点都保留，用户改完可直接重试 -->
-          <p v-if="deactivateError" id="deactivate-error" class="uc-field__error danger-error" role="alert">{{ deactivateError }}</p>
         </form>
       </div>
 
@@ -342,7 +343,13 @@ const {
 .uc-card--pwd > .uc-field__error {
   margin: 8px 0 0;
 }
-.danger-error { margin: 8px 0 0; }
+/* ACC-07 二次优化：停用失败的错误跟着密码框走——移动端在输入框与按钮之间，
+   桌面端换行到表单下方（视觉顺序用 order；读屏仍经 aria-describedby 关联输入框）。 */
+.danger-error {
+  order: 3;
+  flex: 1 0 100%;
+  margin: -4px 0 0;
+}
 
 .danger-form {
   display: flex;
@@ -351,7 +358,8 @@ const {
   flex-wrap: wrap;
 }
 
-.danger-form__pwd { flex: 1 1 200px; max-width: 320px; min-width: 0; }
+.danger-form__pwd { order: 1; flex: 1 1 200px; max-width: 320px; min-width: 0; }
+.danger-form > .uc-btn--danger { order: 2; }
 @media (max-width: 640px) {
   .danger-form {
     flex-direction: column;
@@ -362,6 +370,8 @@ const {
     max-width: none;
     width: 100%;
   }
+  .danger-error { order: 2; margin: -6px 0 0; }
+  .danger-form > .uc-btn--danger { order: 3; }
 }
 
 .uc-field__pwd {

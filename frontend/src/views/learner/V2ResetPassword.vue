@@ -2,10 +2,11 @@
   <V2AuthLayout>
     <form class="reset" :aria-busy="submitting" @submit.prevent="submit">
       <div class="head">
-        <h1>{{ hasToken ? '设置新密码' : '找回密码' }}</h1>
+        <h1>{{ tokenInvalid ? '重置链接已失效' : hasToken ? '设置新密码' : '找回密码' }}</h1>
         <!-- 不再复述「输入用户名」（label 已说一次，走查 2026-09-27 冗余文案项）；
              也不承诺「发送链接」——当前链路是验证身份后直接设置新密码 -->
-        <p v-if="!hasToken">提交后将提供重置密码的方式。</p>
+        <p v-if="tokenInvalid">请重新找回密码，获取新的重置链接。</p>
+        <p v-else-if="!hasToken">提交后将提供重置密码的方式。</p>
         <p v-else>重置后所有已登录设备将退出。</p>
       </div>
 
@@ -22,7 +23,7 @@
         {{ notice }}
       </div>
 
-      <template v-if="hasToken">
+      <template v-if="hasToken && !tokenInvalid">
         <label class="field" :class="{ 'field--error': errors.newPassword }">
           <span class="field__label">新密码</span>
           <span class="field__pwd">
@@ -68,7 +69,7 @@
         </label>
       </template>
 
-      <template v-else>
+      <template v-else-if="!hasToken">
         <label class="field" :class="{ 'field--error': errors.name }">
           <span class="field__label">用户名</span>
           <input
@@ -89,7 +90,9 @@
         </label>
       </template>
 
-      <button type="submit" class="btn-primary btn-primary--block" :disabled="submitting || !canSubmit">
+      <!-- PUB-08 复核：64 位 token 被服务端判失效后，表单已无意义；给明确下一步「重新找回密码」 -->
+      <router-link v-if="tokenInvalid" :to="forgotTo" replace class="btn-primary btn-primary--block">重新找回密码</router-link>
+      <button v-else type="submit" class="btn-primary btn-primary--block" :disabled="submitting || !canSubmit">
         <span v-if="submitting" class="spinner spinner--sm" aria-hidden="true"></span>
         {{ submitting ? '提交中…' : (hasToken ? '重置密码' : '提交') }}
       </button>
@@ -103,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Eye, EyeOff } from 'lucide-vue-next';
 import { toast } from '@/utils/toast';
@@ -166,6 +169,24 @@ const form = reactive({
   confirmPassword: ''
 });
 const errors = reactive({ name: '', newPassword: '', confirmPassword: '' });
+
+/* PUB-08 复核：服务端明确判令牌失效后，收起无意义的改密表单并给出「重新找回密码」下一步。 */
+const tokenInvalid = computed(() => hasToken.value && /(无效|过期|失效|invalid|expired)/i.test(formError.value));
+const forgotTo = computed(() => safeRedirect.value
+  ? { path: '/reset-password', query: { redirect: safeRedirect.value } }
+  : '/reset-password');
+/* 从失效 token 切回找回表单（同一路由组件复用）时清掉上一轮的报错与输入错误。 */
+watch(resetToken, () => {
+  formError.value = '';
+  notice.value = '';
+  errors.name = '';
+  errors.newPassword = '';
+  errors.confirmPassword = '';
+  void nextTick(() => {
+    const id = hasToken.value ? 'reset-new-password' : 'reset-username';
+    document.getElementById(id)?.focus();
+  });
+});
 
 const passwordChecks = computed(() => ({
   length: form.newPassword.length >= 8,

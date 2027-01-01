@@ -144,18 +144,33 @@ async function openSession(s: ActiveSessionInfo): Promise<void> {
 }
 .nc__section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--wf-space-2); }
 .nc__toggle { flex: none; }
-.nc__section-foot { display: flex; justify-content: flex-end; padding: 2px 14px 8px; }
+/* 全部课堂出口：做成带分隔线的整行底栏（ACC-03 二次优化）。
+   原先是右对齐孤行，正好落在「最近的课堂 … 展开」下方，读起来像属于已超时分组，
+   且 390 下该行左侧空出约 250px。整行底栏让它明确收束在课堂分组末尾。 */
+.nc__section-foot {
+  display: flex;
+  justify-content: center;
+  margin-top: 2px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--line);
+}
 .nc__all-links {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
   min-height: 36px;
-  padding: 0 4px;
-  font-size: calc(12px * var(--mk-fs-scale));
+  padding: 0 8px;
+  border-radius: var(--wf-radius-md);
+  font-size: calc(12.5px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--blue-deep);
   text-decoration: none;
+  transition: background var(--wf-duration-fast, 120ms) ease;
 }
-.nc__all-links:hover { text-decoration: underline; }
+.nc__all-links:hover { text-decoration: none; background: color-mix(in srgb, var(--blue) 7%, transparent); }
+.nc__all-links:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 
 /* 行按钮：整行可点，按下态与焦点环齐备 */
 .nc__task {

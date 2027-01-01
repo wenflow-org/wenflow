@@ -1,6 +1,6 @@
 <template>
   <div class="vn-hero-cta">
-    <router-link :to="primaryPath" class="vn-hero-cta__btn vn-hero-cta__btn--primary">{{ primaryLabel }}</router-link>
+    <router-link :to="primaryPath" class="vn-hero-cta__btn vn-hero-cta__btn--primary" @click.capture="onPrimaryClick">{{ primaryLabel }}</router-link>
     <router-link v-if="showSecondary" :to="secondaryPath" class="vn-hero-cta__btn vn-hero-cta__btn--ghost">{{ loggedIn ? '回到学习台' : '已有账号，登录' }}</router-link>
   </div>
 </template>
@@ -9,7 +9,7 @@
 import { usePublicCta } from '@/composables/usePublicCta';
 
 const props = defineProps<{ loggedIn: boolean }>();
-const { primaryPath, primaryLabel, secondaryPath, showSecondary } = usePublicCta(() => props.loggedIn);
+const { primaryPath, primaryLabel, secondaryPath, showSecondary, onPrimaryClick } = usePublicCta(() => props.loggedIn);
 </script>
 
 <style scoped>

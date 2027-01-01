@@ -62,6 +62,20 @@
     max-width: 64px;
     padding-inline: 8px;
   }
+  /* 执行日志操作列走全局 .mk-c-act 140px；吸右后 348 视口只剩 208px 可视宽，把「状态」列
+     硬裁成半截字（OPS-01 二次复核）。窄屏收到 88px（容得下「日志详情」不换行），
+     首屏 = 时间 + 状态 + 日志详情，状态完整可读。 */
+  .exec-table th:last-child,
+  .exec-table td:last-child {
+    width: 88px;
+    min-width: 88px;
+    max-width: 88px;
+    padding-inline: 10px;
+  }
+  /* 审计日志「操作者」列 164px：首屏 282px 可视宽里 时间 173 + 操作者 164 会把邮箱从中间切断。
+     窄屏收到 108px：首屏 = 时间 + 操作者 + 详情；system 单行，admin@… 完整折两行，不再被吸右列切断。 */
+  .al-table thead th.al-c-admin { width: 108px; }
+  .al-table tbody td.log-admin { max-width: 108px; }
   /* 执行日志选中行（行底色为 hover 档）时吸右格同色 */
   .exec-table tbody tr.exec-row--open td:last-child {
     background: var(--mk-table-row-hover-bg, var(--mk-surface-2));
