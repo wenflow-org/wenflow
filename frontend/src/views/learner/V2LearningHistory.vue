@@ -109,7 +109,6 @@
         @go-latest="goLatestMonth"
       />
 
-
       <!-- 空态（整页终态：统一结果组件）。2026-12-22 R13：0 记录时学习台同样是空态，
            主行动改为直达 /goal-conversation 开始规划目标（与学习台/路径/图谱空态同源），不再回空 dashboard。 -->
       <div v-else-if="!sessions.length" class="history__empty-wrap">
@@ -201,12 +200,12 @@
         </section>
 
         <!-- 加载更多 -->
-        <div v-if="hasMore" class="history__more">
+        <div v-if="showLoadMore" class="history__more">
           <button type="button" class="btn-ghost" :disabled="loading" @click="loadMore">
             {{ loading ? '加载中…' : '加载更多' }}
           </button>
         </div>
-        <p v-else-if="sessions.length" class="history__end">— 已加载本月全部记录 —</p>
+        <p v-else-if="showListEnd" class="history__end">{{ listEndText }}</p>
       </div>
     </div>
 
@@ -236,11 +235,11 @@ function goStart() {
 
 /* 月份游标 / URL 同步 / 按月列表与整月日历请求 / 空月口径都在 composable（R10 拆分，压低本文件体积） */
 const {
-  sessions, loading, loadError, pageError, hasMore,
+  sessions, loading, loadError, pageError,
   selectedDate, monthSessions, monthLoading, monthFailed, monthLoadedFor, currentMonthKey,
   showMonthEmpty, showMonthCard, latestMonthLabel,
   monthLabel, monthLabelIso, isCurrentMonth, monthScopeLabel,
-  monthTotals, monthTotalParts, prevMonthCount, monthCells,
+  monthTotals, monthTotalParts, prevMonthCount, monthCells, showLoadMore, showListEnd, listEndText,
   setDayFilter, shiftMonth, toggleDay, loadMonth, retryHistory, goLatestMonth, loadMore,
 } = useLearningHistoryMonth();
 
@@ -465,7 +464,6 @@ const selectedDayEmpty = computed(() => !!selectedDate.value && !visibleGroups.v
 
 const weekdayLabels = ['一', '二', '三', '四', '五', '六', '日'];
 </script>
-
 <style scoped>
 /* 内容容器：宽度/内边距交给 CapabilityShell 的 .uc__main，这里只管卡间距 */
 .history__body {
@@ -1076,3 +1074,5 @@ html[data-theme='dark'] .mday--future {
   }
 }
 </style>
+
+<style scoped src="./history/learningHistoryDetails.css"></style>

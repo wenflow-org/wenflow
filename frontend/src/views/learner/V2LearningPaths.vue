@@ -125,8 +125,8 @@
             <div class="pcard__head">
               <div class="pcard__head-main">
                 <h3 class="pcard__title" :title="card.title">
-                  <!-- 标题是真链接：键盘 Tab/读屏由此进入详情（整卡点击只是鼠标便利，批18） -->
-                  <router-link :to="'/learning-path/' + card.id" @click.stop>{{ card.title }}</router-link>
+                  <!-- 标题是真链接：键盘 Tab/读屏由此进入详情（整卡点击只是鼠标便利，批18）；HOME-08 按标点/空格插 <wbr> 断行 -->
+                  <router-link :to="'/learning-path/' + card.id" @click.stop><template v-for="(seg, si) in titleSegments(card.title)" :key="si">{{ seg }}<wbr v-if="si < titleSegments(card.title).length - 1"></template></router-link>
                 </h3>
                 <!-- 置顶标记：列表已按置顶优先排好，这里再给一个可读状态，避免「为什么它在最前」无从判断 -->
                 <p v-if="card.pinned" class="pcard__pinned">
@@ -142,10 +142,7 @@
                 <p v-if="card.designActive && card.kind !== 'generating'" class="pcard__anchor pcard__anchor--note">后续课程准备中，已就绪部分可继续学习</p>
               </div>
               <div class="pcard__head-right">
-                <!-- 状态徽章常驻（原型每张卡都有，1797/1808/1817）：进行中/已完成同样渲染 -->
-                <!-- 正常态隐身（2026-11-30）：进行中不再每卡顶一颗蓝胶囊；
-                     只有生成中 / 待重试 / 已完成才亮标签，满屏不再被重复蓝斑抢视线。 -->
-                <span v-if="card.kind !== 'ready'" class="pcard__badge" :class="badgeCls(card)">{{ statusLabel(card) }}</span>
+                <!-- HOME-08：状态徽章移出标题行（已完成卡标题 224→284）：已完成进 foot、生成中进 phaseText 行、待重试进 actions 行 -->
                 <PathCardMenu
                   :card="card"
                   @retry="doRetry(card)"
@@ -163,8 +160,11 @@
                 <div class="pcard__bar"><i :style="{ width: card.percent + '%' }"></i></div>
                 <div class="pcard__nums">
                   <span>整体 {{ card.percent }}%</span>
-                  <span v-if="card.stages">第 {{ Math.max(1, Math.min(card.stageDone + 1, card.stages)) }} / {{ card.stages }} 阶段</span>
-                  <router-link v-if="card.kind === 'ready'" :to="`/learning-path/${card.id}`" class="pcard__resume" @click.stop>继续 →</router-link>
+                  <span class="pcard__nums-right">
+                    <span v-if="card.kind === 'completed'" class="pcard__badge" :class="badgeCls(card)">{{ statusLabel(card) }}</span>
+                    <span v-if="card.stages">第 {{ Math.max(1, Math.min(card.stageDone + 1, card.stages)) }} / {{ card.stages }} 阶段</span>
+                    <router-link :to="`/learning-path/${card.id}`" class="pcard__resume" @click.stop>{{ card.kind === 'completed' ? '查看 →' : '继续 →' }}</router-link>
+                  </span>
                 </div>
               </div>
             </template>
@@ -172,6 +172,7 @@
             <!-- generating：生成中（不做假骨架填高：真实信息只有 phaseText 与刷新，2026-09-23 批18） -->
             <template v-else-if="card.kind === 'generating'">
               <div class="pcard__generating">
+                <span class="pcard__badge" :class="badgeCls(card)">{{ statusLabel(card) }}</span>
                 <span class="spinner--sm spinner" style="border-color: color-mix(in srgb, var(--cyan) 30%, transparent); border-top-color: var(--cyan);"></span>
                 <span>{{ card.phaseText }}</span>
               </div>
@@ -181,6 +182,7 @@
             <template v-else>
               <div class="pcard__fail-reason">{{ failReasonText(card) }}</div>
               <div class="pcard__actions">
+                <span class="pcard__badge" :class="badgeCls(card)">{{ statusLabel(card) }}</span>
                 <button type="button" class="btn-primary" :class="{ 'btn-primary--off': retrying === card.id }" @click.stop="doRetry(card)">
                   <span v-if="retrying === card.id" class="spinner spinner--sm"></span>
                   {{ retrying === card.id ? buildGenerationRetryCopy(card.retryType).pending : card.retryLabel }}
@@ -271,7 +273,7 @@ import MkSelect from '@/components/mk/MkSelect.vue';
 import PathCardMenu from './PathCardMenu.vue';
 import PathRenameDialog from './PathRenameDialog.vue';
 import PathInlineConfirm from './PathInlineConfirm.vue';
-import { normalizePathCard, phaseTextOf, type CardKind, type PathCard } from './learningPathCardModel';
+import { normalizePathCard, phaseTextOf, titleSegments, type CardKind, type PathCard } from './learningPathCardModel';
 import { buildGenerationRetryCopy, isDesignPollingActive } from './learningPathProgress';
 import { focusAfterPathRemoved, focusPathActionsTrigger } from './pathInlineConfirm';
 
@@ -888,14 +890,10 @@ onBeforeUnmount(() => {
 .pcard__title {
   margin: 0; font-size: calc(15px * var(--mk-fs-scale)); font-weight: 700; line-height: 1.4;
   min-width: 0;
-  /* 2026-12-02 走查：三栏网格下 295px 标题盒会把 18 字路径名切成
-     「…违约金判 / 读」——第二行只剩一个字，且首行右缘贴住 ⋯ 菜单。
-     balance 让两行长度接近，消除单字孤行。
-     2026-12-09 4K 走查复核后保留 balance：当时的「换行太早」不是它单独造成的，
-     病根是下面的卡片最小宽度没跟字号档一起放大（详见 .cards 注释）。盒宽修好后
-     再对比同一条 21 字标题——balance 断在「·」分隔处（10/11），
-     pretty 会留 19+2 的孤尾「设计」，两害相权仍取 balance。 */
-  text-wrap: balance;
+  /* HOME-08（2027-01-01）：balance 会把「伯努利」折成「伯努 / 利」；改为模板 <wbr> 只在标点/空格后断行，
+     keep-all 保词完整，anywhere 仅作超长无标点标题的兜底。徽章移出标题行后盒宽 224→284。 */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
 /* 2026-12-18 BC 视觉走查：多列首行被第 3 张 2 行标题撑高（186 vs 164），其余卡 foot 的 auto 上边距堆出空带 → 桌面/平板统一预留 2 行标题 */ @media (min-width: 1024px) { .pcard__title { min-height: 2.8em; } }

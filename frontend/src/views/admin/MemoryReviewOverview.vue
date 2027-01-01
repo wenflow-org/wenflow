@@ -867,7 +867,7 @@ function openLearner(userId: string) {
   /* 列表数字是账号级全路径口径：落到详情必须带「全部路径汇总」，否则详情默认的当前路径
      可能是 0 条记忆，读者会以为待复习 13 条凭空消失。 */
   void router.push({
-    path: detailPathOf('learner-state', 'learner', userId),
+    path: detailPathOf('memory-review', 'learner', userId),
     query: { tab: LEARNER_DETAIL_LANDING.memoryReview, pathScope: 'all' },
   })
 }
@@ -877,7 +877,7 @@ function openOps(userId: string) {
   /* 这些数字同样是账号级全路径口径（待确认 20 等），不能落到详情默认的当前单路径；
      与整行点击同一落点，并显式带 pathScope=all（memory-ops 由 normalizeLdTab 归一到 memory）。 */
   void router.push({
-    path: detailPathOf('learner-state', 'learner', userId),
+    path: detailPathOf('memory-review', 'learner', userId),
     query: { tab: 'memory-ops', pathScope: 'all' },
   })
 }
@@ -891,7 +891,7 @@ onMounted(async () => {
   const queryUserId = typeof route.query.userId === 'string' ? route.query.userId : ''
   if (queryUserId) {
     const { userId: _drop, ...rest } = route.query
-    router.replace({ path: detailPathOf('learner-state', 'learner', queryUserId), query: { ...rest, tab: LEARNER_DETAIL_LANDING.memoryReview, pathScope: 'all' } })
+    router.replace({ path: detailPathOf('memory-review', 'learner', queryUserId), query: { ...rest, tab: LEARNER_DETAIL_LANDING.memoryReview, pathScope: 'all' } })
     return
   }
   await loadOverview()

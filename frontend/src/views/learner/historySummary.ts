@@ -74,6 +74,18 @@ function parseJson(value: unknown): unknown {
   }
 }
 
+/** GL-09（2027-01-01）：超时/降级会话的兜底占位摘要（后端固定模板）在列表里连续重复、
+ *  不含任何学习内容。识别后不再把它当摘要展示，改走消息兜底或留空，避免同句刷屏。 */
+const PLACEHOLDER_SUMMARY_MARKS = [
+  '本次会话未正常结束',
+  '本次学习记录生成遇到问题',
+  '为你保留了基础总结',
+  '为你保留了基础学习记录',
+];
+export function isPlaceholderSummary(text: string): boolean {
+  return PLACEHOLDER_SUMMARY_MARKS.some((mark) => text.includes(mark));
+}
+
 /**
  * 会话摘要：当堂 topicSummary（教学态 / wrapup，真实数据的 summary 在 wrapup.summary.topicSummary）
  * 优先，没有才退回最后一条消息原文；两条来源都走 cleanSummaryText，再按 60 字截断。
@@ -90,13 +102,13 @@ export function sessionSummaryOf(session: SummarySource, max = 60): string {
     || wrapup?.summary?.topicSummary || wrapup?.topicSummary || state?.knowledgeSummary;
   if (typeof rawTopic === 'string') {
     const topic = cleanSummaryText(rawTopic);
-    if (topic) return snippetText(topic, max);
+    if (topic && !isPlaceholderSummary(topic)) return snippetText(topic, max);
   }
   const msg = parseJson(session.messages);
   if (Array.isArray(msg) && msg.length) {
     const last = msg[msg.length - 1] as { content?: unknown; text?: unknown } | null;
     const text = cleanSummaryText(String(last?.content || last?.text || ''));
-    if (text) return snippetText(text, max);
+    if (text && !isPlaceholderSummary(text)) return snippetText(text, max);
   }
   return '';
 }

@@ -244,6 +244,7 @@ import { TERMS } from './terms'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import ModelChainHealthCard from './health/ModelChainHealthCard.vue'
+import { degradationLines } from './health/degradationLabels'
 import MkSkeleton from '@/components/mk/MkSkeleton.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
@@ -566,54 +567,14 @@ function visibleDetail(item: HealthCenterItem): string[] {
   const lines = item.id === 'runtime-prompt'
     ? runtimePromptLines(item)
     : item.id === 'runtime-degradation'
-      ? degradationLines(item)
+      ? degradationLines(item.detail)
       : item.detail
   return detailAllOpenIds.value.has(item.id) ? lines : lines.slice(0, DETAIL_LIMIT)
 }
-/* 降级事件的故障类别 → 人话。后端按 `来源/类别 × 次数` 聚合（health-center-summary.service.ts），
-   类别是内部英文码（枚举与释义见 backend/src/skills/degradation-telemetry.ts）——
-   原样印出来读者判断不出这是什么问题（2026-11-02 评审）。
-   注意：后端这一项只有次数、没有逐次发生时间，行内不编时间，时间窗由检查项标题「近 7 天」承担。 */
-const DEGRADATION_FAULT_LABELS: Record<string, string> = {
-  NETWORK_TIMEOUT: '上游请求超时',
-  SCHEMA_VIOLATION: '返回的数据结构不符合约定',
-  RATE_LIMITED: '被上游限流',
-  UPSTREAM_EMPTY: '上游返回空内容',
-  DB_READ_FAILED: '数据库读取失败',
-  DB_WRITE_FAILED: '数据库写入失败',
-  PARSE_FAILED: '返回内容解析失败',
-  MODEL_ARITHMETIC_MISMATCH: '模型算式与判分结果不一致',
-  MODEL_ANSWER_LEAK: '模型把答案写进了学生可见的文本',
-  MODEL_AFFIRMATION_MISMATCH: '判错的作答回合里老师回复仍出现肯定语',
-  MODEL_AFFIRMATION_AFTER_FAILED_CHECKPOINT: '判分失败后的回合仍出现肯定语',
-  MODEL_NEGATION_ON_PASSED_CHECKPOINT: '判对的作答回合里老师回复仍出现否定语',
-  MODEL_OUTPUT_REWRITTEN: '模型输出已按规则自动改写（非故障，仅留痕）',
-  MODEL_ANSWER_KEY_WEAK: '简答答案键判分力偏弱',
-  MODEL_ANSWER_KEY_MISSING: '检查点缺少可用答案键（已跳过展示）',
-  MODEL_CHECKPOINT_MISSING_OPTIONS: '检查点题目缺少选项或材料（已跳过展示）',
-  MODEL_CONTRADICTED_ANSWER_CLAIM: '判错回合回复指认了正确答案',
-  MODEL_QUESTION_UNFURNISHED: '题目缺少必要前置信息',
-  MODEL_QUESTION_REPEATED: '教师重复了同一问句',
-  WRAPUP_MASTERY_CONTRADICTED: '课后总结「已掌握」与课内判错证据矛盾',
-  WRAPUP_MASTERY_UNSUPPORTED: '课后总结「已掌握」缺少正面证据',
-  WRAPUP_ADVICE_UNFOUNDED: '课后总结建议缺少课内问题依据',
-  WRAPUP_RETENTION_UNSUPPORTED: '课后总结引用了无依据的保持率数值',
-  BOARD_REFRESH_STALE_OVERLAP: '跳过板面刷新以避免画面与话术打架',
-  ANCHOR_CANDIDATE_SKIPPED: '锚点候选因时间戳不匹配被跳过（仅留痕）',
-  CHECKPOINT_SUPPRESSED: '检查点已按规则抑制（重复或题型降级）',
-  CONTENT_DEDUP_DROPPED: '跨阶段近似标题任务已去重（仅留痕）',
-  PATH_SEMANTIC_GUARD_OBSERVED: '路径语义护栏命中观测（仅留痕，未触发重试）',
-  UNKNOWN: '未分类原因',
-}
-/** 降级明细本地化：`来源/类别 × 次数` → `人话 × 次数（来源）`；非该形态的行（读取失败的说明）原样返回 */
-function degradationLines(item: HealthCenterItem): string[] {
-  return item.detail.map((line) => {
-    const m = /^(.*)\/([A-Z_]+) × (\d+)$/.exec(line)
-    if (!m) return line
-    // 列表只留可读摘要；source/category 原始串在「查看原始来源」抽屉里逐字保留。
-    return `${DEGRADATION_FAULT_LABELS[m[2]] || m[2]} × ${m[3]}`
-  })
-}
+/* 降级事件本地化已抽到 health/degradationLabels.ts（OPS-04 补全枚举 / OPS-05 保留来源维度）：
+   后端按 `来源/类别 × 次数` 聚合，列表输出 `人话 × 次数（来源：中文短名）`；
+   原始 source/category 仍逐字保留在「查看原始来源」抽屉里。后端该项只有次数、没有逐次时间，
+   行内不编时间，时间窗由检查项标题「近 7 天」承担。 */
 /** 运行时遥测明细本地化：后端 `agent ×N @ ISO` → `agent ×N｜最近 9月6日 10:14` */
 function runtimePromptLines(item: HealthCenterItem): string[] {
   return item.detail.map((line) => {

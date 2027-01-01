@@ -276,3 +276,72 @@
   .goal .goal-hydrating__chat .goal-hydrating__bar,
   .goal .goal-hydrating__bubble { animation: none; }
 }
+
+/* ---------- GL-01 / GL-13（2027-01-01）：入口态窄屏滚动与短视口压缩 ----------
+   窄屏入口由 .goal 自身滚动（壳层已按 --v2-dock-h 预留底部 dock），但此前移动档
+   justify-content:center 会让超出一屏的叙事块上下同时溢出：标题被顶到导航下、
+   末条最近会话落到滚动区外，elementFromPoint 命中 dock；且无底部留白/滚动提示。
+   修法：safe center（溢出时顶对齐）+ 底部滚动余量 + 可发现的下滑提示（见 GoalEntryState）。 */
+@media (max-width: 1100px) {
+  /* flex:1 0 auto：内容不足一屏时撑满（safe center 居中），超出一屏时不收缩、按内容高度延展，
+     这样 padding-bottom 才落在溢出内容之后，滚动到底时末条会话与 dock 之间留出呼吸位。 */
+  .goal.goal--entry .entry { flex: 1 0 auto; justify-content: safe center; padding-bottom: 44px; }
+  /* 壳层把 .v2-page 原生滚动槽隐藏了；入口态单独恢复细滚动条，给「下面还有内容」一个信号。 */
+  html .v2-page.goal.goal--entry:has(> .v2nav__dock) { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 22%, transparent) transparent; }
+  html .v2-page.goal.goal--entry:has(> .v2nav__dock)::-webkit-scrollbar { width: 6px; height: 0; }
+  html .v2-page.goal.goal--entry:has(> .v2nav__dock)::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--ink) 20%, transparent); border-radius: 999px; }
+  html .v2-page.goal.goal--entry:has(> .v2nav__dock)::-webkit-scrollbar-track { background: transparent; }
+}
+.goal .entry__scroll-hint {
+  display: none;
+  position: fixed;
+  /* 不用 transform 居中：全局 v2-rise 入场动画的 fill 是 both，结束态 transform:none 会盖掉
+     translateX(-50%)，按钮会偏到屏幕中线右侧（实测 left=195 而非 121）。改左右 16 + auto 居中。 */
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--v2-dock-h, 0px) + 12px);
+  width: fit-content;
+  margin: 0 auto;
+  z-index: 30;
+  align-items: center;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--blue) 34%, var(--line));
+  border-radius: var(--wf-radius-pill);
+  background: var(--surface);
+  color: var(--blue-deep);
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--wf-shadow-overlay, 0 8px 24px rgba(20, 40, 80, 0.16));
+  cursor: pointer;
+}
+.goal .entry__scroll-hint:active { opacity: .82; }
+@media (max-width: 1023.98px) {
+  .goal .entry__scroll-hint { display: inline-flex; }
+}
+/* 1440×900 等短视口：入口内容收紧一档，5 条最近会话 + 页脚不再把文档撑出视口。 */
+@media (min-width: 1101px) and (max-height: 940px) {
+  .goal .entry { gap: 20px; padding-top: 24px; padding-bottom: 20px; }
+  .goal .entry__hero { margin-bottom: 10px; }
+  .goal .entry__cards { margin-top: 20px; }
+}
+/* GL-03：恢复失败内联错误条（长文案可折行，重试按钮不被挤掉）。 */
+.goal .errorbar--resume { flex-wrap: wrap; justify-content: space-between; }
+.goal .errorbar--resume .errorbar__text { flex: 1 1 220px; min-width: 0; line-height: 1.55; }
+.goal .errorbar--resume .errorbar__retry { flex: none; }
+/* GL-02：确认动作的系统注记（不是用户气泡，不参与左右对齐的聊天气泡节奏）。 */
+/* width:auto 压过桌面档 `.chat__scroll > * { width:100% }`，让注记胶囊按内容宽居中而不是通栏。 */
+.goal .msg--action { align-self: center; width: auto; max-width: 100%; }
+.goal .msg__action-text {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 12px;
+  border: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  border-radius: var(--wf-radius-pill);
+  background: color-mix(in srgb, var(--surface) 70%, transparent);
+  color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 600;
+  line-height: 1.5;
+}

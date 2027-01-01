@@ -1,39 +1,24 @@
 <template>
   <div class="mk-page tc-page">
-    <!-- 页头：页名 + 动作区（账号范围 / 时间窗 / 统计方式 / 导出）。读数归下方 KPI 卡，页头不复述。
-         2026-12-05：「统计截至 HH:mm」从动作区中间挪到页名旁的副文——它夹在三个控件之间时
-         把一排控件读断，本身又不参与操作。 -->
+    <!-- 页头：页名 + 动作区（账号范围 / 时间窗 / 统计方式 / 导出）；读数归下方 KPI 卡，页头不复述。 -->
     <MkPageHead title="成本分析" :sub="statsAt ? `统计截至 ${statsAt} · ${appTimeZoneLabel(summary?.timeZone)}` : ''">
       <template #actions>
-        <!-- 时间窗口（2026-10-16 用户走查「这个地方不应该这么设计」）：
-             原为独立一张通栏描边筛选条——1300px 宽只放 337px 控件，读作一张空卡，
-             且全站仅此一处用「自己的卡装筛选」。现已收进页头动作区；
-             账号口径 2026-12-02 重新做成三档（全部 / 仅真实 / 仅仿真）：
-             仿真花费要能单独看，也要能和真实消耗合成总额。 -->
-        <!-- 账号口径（2026-12-05 统一为全站三段器）：真实 / 仿真 / 全部。
-             此前是本地 mk-seg，文案里重复「仅」字、激活态刷亮底，与 Quiet UI 打架；
-             现在与学习业务五页共用 ScopeSegmentedControl（明暗差材质、与工具条同一档高度）。
-             顺序也改成与其他页一致的「窄 → 窄 → 宽」，默认落「真实」——
-             先看真人花了多少，再决定要不要把仿真一起算进来。 -->
+        <!-- 账号口径（2026-12-05 统一为全站三段器）：真实 / 测试 / 全部，与学习业务五页共用
+             ScopeSegmentedControl（明暗差材质、与工具条同档高度）；顺序与其他页一致。 -->
         <ScopeSegmentedControl
           :model-value="scopeSegValue"
           :labels="['真实', '测试', '全部']"
           :title="scopeHint"
           @update:model-value="setScopeSeg"
         />
-        <!-- 时间窗口（2026-10-16 收进页头；2026-10-27 用户「需要统一调整」：
-             与执行日志同一控件——维度下拉，不再用一排常驻 chip）。
-             2026-12-05：去掉下拉内的「时间范围」前缀——按钮本身就写着「近 7 天」，
-             前缀只是把页头右侧挤满。 -->
+        <!-- 时间窗口：与执行日志同一控件（维度下拉），按钮本身已写「近 7 天」，不再加前缀。 -->
         <MkSelect
           v-model="rangeSelect"
           aria-label="时间范围"
           :options="rangeOptions"
         />
-        <!-- 比例口径（2026-12-05 走查）：同页三张表的占比条此前各说一套——Skill 明细按成本、
-             两张排行按 Token，多模型混跑时读成「排名靠前 = 花得多」
-             （实测 Token 占 34.7% 的行成本只占 9.3%）。改为整页一个开关，趋势柱与三表同源。
-             去掉「统计方式」前缀，只留当前值「按成本」。 -->
+        <!-- 比例口径（2026-12-05）：整页一个开关，趋势柱与三表同源；只留当前值「按成本」。
+             OPS-03：未配置单价时由 useCostFallback 自动回落「按 Token」（用户手动选过不覆盖）。 -->
         <MkSelect
           v-model="shareBySelect"
           aria-label="统计方式"
@@ -43,16 +28,11 @@
         <button type="button" class="mk-btn mk-btn--sm" :disabled="!summary || summaryEmpty || !bySkill.length" @click="exportCsv">
           导出报表
         </button>
-        <!-- 2026-10-23：刷新走顶栏广播（liveRefreshSeq → refreshAll，summary/趋势/三表一起重拉），
-             页头不再出第二颗；金额卡恢复同样由它兜住 -->
+        <!-- 刷新走顶栏广播（liveRefreshSeq → refreshAll），页头不再出第二颗 -->
       </template>
     </MkPageHead>
 
-    <!-- 调用成本 2026-09-29 收编进概览区（原私有 cost-strip 金额条与全站 KPI 语言不一致；
-         单价未配置/加载失败态由 KPI 卡 hint + tone 承担）。2026-10-01 成本批：成本升为第一张卡 -->
-
-    <!-- 加载失败（优先于空态）——审核 #113：补 tone="error"（role=alert + 错误配色，全站失败态统一），
-         并给重试按钮 actionBusy 反馈（与 ExecLogs 失败态对齐） -->
+    <!-- 调用成本已收编进概览 KPI 区（第一张卡）；加载失败态 tone="error" + 重试 actionBusy。 -->
     <MkEmptyState
       v-if="loadFailed && !summary"
       tone="error"
@@ -106,6 +86,8 @@
         <span class="mk-alert__msg">成本数据刷新失败，以下为上次加载结果</span>
         <button type="button" class="mk-alert__btn" :disabled="loading" @click="load(true)">{{ loading ? '重试中…' : '重试' }}</button>
       </div>
+      <!-- OPS-03：未配置模型单价 → 页级统一提示（KPI 之上）+ 自动回落按 Token；见 tokenCostPricingFallback.ts -->
+      <TcPricingNotice v-if="costUnavailable" :switched="shareBy === 'tokens'" @config="goModelConfig" />
       <!-- 概览卡（共享 .mk-kpi-grid + MkKpi）：调用成本 / 已定价调用 / 总 Token / 失败。
            2026-12-04：每卡大数字下补一行副指标（缓存省 / 缓存命中 / 失败率），
            把卡右半边的空洞填成可核对的分母；副指标走 valueNote（行内注记），不新开一行。 -->
@@ -363,6 +345,8 @@ import { directoryIdsFromSkillItems, skillScopeHintOf, skillScopeLabelOf, skillS
 import MkKpi from '@/components/mk/MkKpi.vue'
 import OvBars from './OvBars.vue'
 import TcRankTable, { type RankRow } from './TcRankTable.vue'
+import TcPricingNotice from './TcPricingNotice.vue'
+import { useCostFallback } from './tokenCostPricingFallback'
 /* 模型排行改用两行紧凑列表（2026-12-04）：右上 38% 窄卡放不下 8 列表格，硬塞会压字 */
 import TcModelList from './TcModelList.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
@@ -587,9 +571,11 @@ const totalTokens = computed(() => summary.value?.totals.tokens || 0)
     窗口内一笔都没配单价时自动回落 Token（否则整列都是「—」，读成坏数据）。 */
 type ShareBy = 'tokens' | 'cost'
 const shareBy = ref<ShareBy>('cost')
+/** OPS-03：用户是否手动改过「统计方式」；改过后自动回落不再覆盖他的选择 */
+const manualShareBy = ref(false)
 const shareBySelect = computed<string>({
   get: () => shareBy.value,
-  set: (v) => { shareBy.value = v === 'cost' ? 'cost' : 'tokens' },
+  set: (v) => { manualShareBy.value = true; shareBy.value = v === 'cost' ? 'cost' : 'tokens' },
 })
 const shareByOptions = [
   { value: 'cost', label: '按成本 ($)' },
@@ -865,6 +851,15 @@ const costPricingKnown = ref(false)
 const costPricedCalls = ref(0)
 const costMissingCalls = ref(0)
 const missingPricingModels = ref<string[]>([])
+/* OPS-03（2027-01-01 B 端审查）：窗口内没有任何已定价调用时，成本口径整体不可用——
+   展示口径自动回落到「按 Token」（用户手动选过不覆盖），并把 Skill 明细默认排序从成本让给 Token；
+   costUnavailable 同时驱动 KPI 之上的页级提示条 TcPricingNotice。 */
+const { costUnavailable } = useCostFallback({
+  loading: () => costLoading.value, failed: () => costFailed.value, hasData: () => !!summary.value,
+  usd: () => costUsd.value, pricedCalls: () => costPricedCalls.value, manual: () => manualShareBy.value,
+  shareBy: () => shareBy.value, setShareBy: (v) => { shareBy.value = v },
+  skillSortKey: () => skillSortKey.value, setSkillSortKey: (k) => { skillSortKey.value = k as SkillSortKey },
+})
 
 /* P1#25 失败调用活卡（原「缓存命中率」死卡位）：totals.failed 后端已返回，
    失败率 = failed / calls（窗口随 pills），失败信号值得首屏一位 */

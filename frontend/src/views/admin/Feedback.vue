@@ -79,6 +79,7 @@
           </span>
         </div>
 
+        <MobileTableHint v-if="filtered.length" />
         <div v-if="filtered.length" class="mk-table-scroll">
         <!-- 固定列宽（2026-10-22 与教学组三表同判例）：用户/评论两列在 auto 布局下按当页最长
              内容分宽，翻页整表跳动；fixed 后按表头定死，余量按权重摊开。长评论仍由
@@ -198,6 +199,7 @@ import { useTableSort } from './useTableSort'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import FeedbackDetail from './FeedbackDetail.vue'
+import MobileTableHint from './MobileTableHint.vue'
 import { detailFieldsOf, hasDetailFields, type FeedbackDetailFieldPatch, type FeedbackRow as Row, type FeedbackStatus } from './feedback/detail'
 import { agentText, fmtDateTime, statusBadge, statusLabel, strategyText } from './feedback/text'
 

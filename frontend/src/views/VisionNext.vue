@@ -8,6 +8,8 @@
         <div class="vn-hero__copy">
           <span class="vn-pill">WenFlow 学习观</span>
           <h1>旧的学习方式，<br /><span class="vn-keep">越来越难</span>回应新的问题。</h1>
+          <!-- PUB-12：≤600px 顶栏文字 CTA 收起时，首屏仍要有可达入口（移动端 CTA 组件内隐藏/显示） -->
+          <VisionHeroCta :logged-in="loggedIn" />
         </div>
         <div class="vn-hero__body">
           <p>
@@ -110,7 +112,7 @@
           <div class="vn-end__acts">
             <router-link :to="primaryPath" class="vn-btn vn-btn--primary vn-btn--lg">{{ primaryLabel }}</router-link>
             <!-- 与首页尾屏同口径（2026-11-11）：已登录时不再显示「已有账号，登录」并把人送回登录页 -->
-            <router-link :to="loggedIn ? '/dashboard' : '/login'" class="vn-btn vn-btn--light vn-btn--lg">{{ loggedIn ? '回到学习台' : '已有账号，登录' }}</router-link>
+            <router-link v-if="showSecondary" :to="secondaryPath" class="vn-btn vn-btn--light vn-btn--lg">{{ loggedIn ? '回到学习台' : '已有账号，登录' }}</router-link>
             <router-link to="/" class="vn-end__back">← 返回首页</router-link>
           </div>
         </div>
@@ -137,13 +139,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { hasUserSession } from '@/utils/api'
 import { useIsDark } from '@/composables/useIsDark'
 import MarketingNav from '@/components/MarketingNav.vue'
+import VisionHeroCta from '@/components/VisionHeroCta.vue'
+import { usePublicSession } from '@/composables/usePublicSession'
+import { usePublicCta } from '@/composables/usePublicCta'
 
-const loggedIn = ref(false)
 const isDark = useIsDark()
+/* 登录态（含仅 Cookie 时的自举，PUB-04）与 CTA 的注册开关口径（PUB-06）。 */
+const { loggedIn } = usePublicSession()
+const { primaryPath, primaryLabel, secondaryPath, showSecondary } = usePublicCta(loggedIn)
 
 const caps = [
   { n: '01', t: '为什么没有预置课程', d: '许多学习中途停滞，往往源于通用课程与个人当下的实际问题错位，学到一半发现难以应用。WenFlow 从具体问题出发，先澄清目标，再按需生成学习路径与单节内容。' },
@@ -156,21 +161,6 @@ function capHtml(text: string) {
   return text.replace(capKeepWords, (word) => `<span class="vn-keep">${word}</span>`)
 }
 
-const primaryPath = computed(() => (loggedIn.value ? '/goal-conversation' : '/register'))
-const primaryLabel = computed(() => (loggedIn.value ? '规划新目标' : '从一个问题开始'))
-
-function syncAuthState() {
-  loggedIn.value = hasUserSession()
-}
-
-onMounted(() => {
-  syncAuthState()
-  window.addEventListener('storage', syncAuthState)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('storage', syncAuthState)
-})
 </script>
 
 <style scoped>

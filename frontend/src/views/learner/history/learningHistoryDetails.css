@@ -1,0 +1,51 @@
+/* GL-10（2027-01-01）：展开「查看每次会话」后的明细行原先 12px 灰字、与主行副文同级，
+   2560 高分屏下读成一片。这里把明细收成一块浅底缩进面板：左侧色条 + 行分隔 + 加粗时刻 +
+   13px 正文，主行/明细层级一眼可分；触控热区仍由基础样式的 44px 保证。 */
+.history__subs { margin-top: 6px; }
+.history__subs > summary {
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  font-weight: 700;
+  color: var(--blue-deep);
+}
+.history__sublist {
+  margin: 8px 0 2px;
+  padding: 8px 10px 8px 12px;
+  gap: 0;
+  border-left: 2px solid color-mix(in srgb, var(--blue) 34%, var(--line));
+  border-radius: 0 var(--wf-radius-sm) var(--wf-radius-sm) 0;
+  background: color-mix(in srgb, var(--canvas) 42%, var(--surface));
+}
+.history__sublist li {
+  gap: 6px 12px;
+  padding: 8px 0;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+  font-size: calc(13px * var(--mk-fs-scale));
+}
+.history__sublist li:first-child { border-top: 0; padding-top: 3px; }
+.history__sublist li:last-child { padding-bottom: 3px; }
+.history__sub-time {
+  min-width: 44px;
+  font-size: calc(13px * var(--mk-fs-scale));
+  font-weight: 800;
+  color: var(--ink);
+  letter-spacing: 0.01em;
+}
+.history__sub-min {
+  font-size: calc(12.5px * var(--mk-fs-scale));
+  font-weight: 600;
+  color: var(--muted);
+}
+.history__sublist .uc-badge {
+  font-size: calc(12px * var(--mk-fs-scale));
+  padding: 0;
+  background: none;
+}
+.history__sublist .history__feedback {
+  margin-left: auto;
+  font-size: calc(12.5px * var(--mk-fs-scale));
+}
+@media (max-width: 640px) {
+  .history__sublist { padding: 6px 8px 6px 10px; }
+  .history__sublist li { gap: 4px 8px; padding: 7px 0; }
+  .history__sublist .history__feedback { margin-left: 0; }
+}

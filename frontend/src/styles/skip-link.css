@@ -1,0 +1,16 @@
+/* PUB-13：App.vue 的 .skip-link 是全局第一个可聚焦元素，但原先靠 visibility:hidden 隐藏，
+   浏览器会把它排除在 Tab 顺序之外（正向 Tab 永远到不了）。隐藏态改用 clip 技术：
+   仍可聚焦、聚焦时由 App.vue 的 :focus-visible 规则显示出来。
+   本规则与 App.vue 的 .skip-link 同为单类选择器，靠加载顺序（main.css 在组件样式前）与
+   App.vue 的 :focus-visible 覆盖；非聚焦态保持不可见但可 Tab 到达。 */
+.skip-link:not(:focus-visible) {
+  visibility: visible !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}

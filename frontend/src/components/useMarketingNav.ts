@@ -1,6 +1,7 @@
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useIsDark } from '@/composables/useIsDark'
+import { usePublicCta } from '@/composables/usePublicCta'
 import { applyDocumentTheme, writeTheme } from '@/utils/theme'
 
 /** MarketingNav 的交互/主题/路由状态（从 SFC 拆出，模板绑定保持同名）。 */
@@ -22,10 +23,8 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
     writeTheme(next ? 'dark' : 'light')
   }
 
-  const primaryPath = computed(() => (props.loggedIn ? '/goal-conversation' : '/register'))
-  const secondaryPath = computed(() => (props.loggedIn ? '/dashboard' : '/login'))
-  const primaryLabel = computed(() => (props.loggedIn ? '规划新目标' : '从一个问题开始'))
-  const secondaryLabel = computed(() => (props.loggedIn ? '回到学习台' : '登录'))
+  /* CTA 跟随登录态 + 注册开关（PUB-06）：注册关闭时未登录主 CTA 改送 /login 并隐藏重复的「登录」 */
+  const { primaryPath, secondaryPath, primaryLabel, secondaryLabel, showSecondary } = usePublicCta(() => props.loggedIn)
 
   function closeMenu() {
     menuOpen.value = false
@@ -41,6 +40,18 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && menuOpen.value) closeMenu()
+  }
+
+  /* PUB-13：公开页是首次加载（afterEach 不抢焦），从 BODY 按 Tab 会先经过全局 .skip-link，
+     再 Tab 到页头品牌 Logo；若照常走，还要依次穿过主题切换/登录/注册/汉堡才到正文。
+     Logo 上按 Tab（非 Shift）时把焦点直接交给主内容第一个可聚焦元素；Shift+Tab 维持回退。 */
+  function onLogoKeydown(e: KeyboardEvent) {
+    if (e.key !== 'Tab' || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return
+    const main = document.querySelector<HTMLElement>('.hn main, .vn main, main')
+    const first = main?.querySelector<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')
+    if (!first) return
+    e.preventDefault()
+    first.focus()
   }
 
   watch(menuOpen, (open) => {
@@ -69,7 +80,9 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
     secondaryPath,
     primaryLabel,
     secondaryLabel,
+    showSecondary,
     closeMenu,
     onNavHome,
+    onLogoKeydown,
   }
 }

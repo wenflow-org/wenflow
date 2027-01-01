@@ -9,7 +9,6 @@ import { useRoute, useRouter } from 'vue-router';
 import { useUserStore } from '@/stores/user';
 import { currentUserId } from '@/utils/sessionCleanup';
 import { askConfirm } from '@/views/admin/useConfirm';
-import { toast } from '@/utils/toast';
 import { proposalEntryCopy } from '@/views/learner/goalStageCopy';
 import { useGoalLive } from '@/views/learner/useGoalLive';
 import { getMaterialLibrary } from '@/api/materials';
@@ -77,6 +76,14 @@ export function useGoalConversation() {
   /** R14：只有「这一条 route id 的 resume 确实失败了」才允许回落入口态；上一次会话的
       resume 失败残留（failed='resume'）不能把新打开的带 id 深链首帧误判成失败而闪空态。 */
   const resumeFailedId = ref('');
+  /** GL-03（2027-01-01）：恢复失败的内联错误状态（保留原 cid 供「重试」；地址栏清理后仍可重试）。 */
+  const resumeFailure = ref<{ cid: string; status: number | null } | null>(null);
+  const resumeFailureText = computed(() => {
+    if (!resumeFailure.value) return '';
+    return resumeFailure.value.status === 404
+      ? '原会话不存在或已被删除，可能已过期。可以重试，或直接开始新的规划。'
+      : '原会话暂时无法恢复，可能是服务或网络波动。可以重试，或直接开始新的规划。';
+  });
   const hydrating = computed(() => isGoalHydrating({
     loggedIn: loggedIn.value,
     started: live.started,
@@ -283,6 +290,7 @@ export function useGoalConversation() {
   function resetToEntry() {
     live.resetView();
     resumeFailedId.value = '';
+    resumeFailure.value = null;
     proposal.phase.value = 'preview';
     /* 新开一条规划：确认后应该弹「路径已创建」结果面板。 */
     proposal.autoOpenDone.value = true;
@@ -319,13 +327,20 @@ export function useGoalConversation() {
        ——那是上一次生成的回执，不是这次操作的结果。只有本页内新确认/新完成才自动弹。 */
     proposal.autoOpenDone.value = false;
     resumeFailedId.value = '';
+    resumeFailure.value = null;
     void live.resumeById(cid).then((ok) => {
-      if (!ok) {
-        resumeFailedId.value = cid;
-        proposal.autoOpenDone.value = true;
-        if (!live.hasSession()) toast.error('原会话未能恢复，请从最近会话重试或开始规划');
+      if (ok) return;
+      resumeFailedId.value = cid;
+      resumeFailure.value = { cid, status: live.resumeErrorStatus };
+      proposal.autoOpenDone.value = true;
+      /* 坏 cid 不再留在地址栏：刷新/分享不会反复失败；重试由 resumeFailure 记住原 cid。 */
+      if (typeof route.params.conversationId === 'string' && route.params.conversationId) {
+        void router.replace({ name: 'V2GoalConversation' });
       }
     });
+  }
+  function retryResumeFailure() {
+    if (resumeFailure.value) resumeFromRoute(resumeFailure.value.cid);
   }
 
   // 会话 ID 变化时同步视图状态（分享链接 / 恢复旧会话）
@@ -447,6 +462,8 @@ export function useGoalConversation() {
     applySeed,
     hydrating,
     routeHasConversationId,
+    resumeFailureText,
+    retryResumeFailure,
     doRetry,
     doResume,
     doReset,

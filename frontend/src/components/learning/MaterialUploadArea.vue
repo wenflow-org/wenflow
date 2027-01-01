@@ -11,6 +11,11 @@
       @change="onPick"
     />
 
+    <!-- GL-07（2027-01-01）：只挂名字贴片像已上传文件，补一句「已带入 N 份资料」说明它已挂到本次目标；
+         文件名仍单行省略，完整名称在 title/摘除按钮上可达。 -->
+    <p v-if="attached.length" class="mat-upload__attached-note">
+      已带入 <strong>{{ attached.length }}</strong> 份资料，将随本次目标一起生成学习路径
+    </p>
     <!-- 已挂载资料 chips：× = 从本次目标摘掉（不动资料库文件；管理在 /library） -->
     <div v-if="attached.length" class="mat-upload__chips">
       <span

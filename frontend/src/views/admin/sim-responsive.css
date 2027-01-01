@@ -1,0 +1,368 @@
+/* SIM 区域体验审查修复（2027-01-01）——SIM-01..14。
+   只作用于本区域页面根类（.skills-host / .vlc-page / .vl-host / .sa / .orch-host / .cd），
+   不改共享原语与 admin-shell。 */
+
+/* ===== SIM-08：2560 大屏限宽阅读区 / 卡片栅格升级 ===== */
+@media (min-width: 2000px) {
+  .mk-page.skills-host,
+  .mk-page.vl-host,
+  .mk-page.vlc-page,
+  .mk-page.sa,
+  .mk-page.orch-host {
+    width: 100%;
+    margin-inline: auto;
+  }
+  .mk-page.skills-host { max-width: 1720px; }
+  .mk-page.vl-host { max-width: 1720px; }
+  .mk-page.vlc-page { max-width: 1960px; }
+  .mk-page.sa { max-width: 1520px; }
+  .mk-page.orch-host { max-width: 2000px; }
+  .mk-page.vlc-page .vlc-wall { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+
+/* ===== SIM-01 / SIM-10：Skill 目录移动端 ===== */
+.mk-page.skills-host .sk-filter-toggle { display: none; }
+.mk-page.skills-host .sk-sort-group { display: contents; }
+
+@media (max-width: 720px) {
+  /* KPI 单行横滑，不再占 3 行 */
+  .mk-page.skills-host .mk-kpi-grid {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 8px;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+  }
+  .mk-page.skills-host .mk-kpi-grid > * { flex: 0 0 148px; }
+
+  /* 筛选收进「筛选」开关；搜索 + 排序两行工具条 */
+  .mk-page.skills-host .mk-card__head { flex-wrap: wrap; row-gap: 8px; }
+  .mk-page.skills-host .mk-filter { display: none; flex: 1 1 100%; flex-wrap: wrap; gap: 8px; }
+  .mk-page.skills-host .mk-filter--open { display: flex; }
+  .mk-page.skills-host .sk-filter-toggle { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .mk-page.skills-host .sk-filter-count {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--wf-radius-pill);
+    background: var(--mk-blue);
+    color: var(--mk-on-fill);
+    font-size: 10px;
+    line-height: 16px;
+    text-align: center;
+  }
+  .mk-page.skills-host .mk-card__head-right { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; gap: 8px; }
+  .mk-page.skills-host .mk-card__head-right .mk-search { flex: 1 1 120px; min-width: 0; }
+  .mk-page.skills-host .mk-card__head-right .mk-search > .mk-filter__input {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    field-sizing: fixed;
+  }
+  .mk-page.skills-host .sk-sort-group { flex: 1 1 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+
+  /* 宽表改「每行一张卡」：身份 + 归属/模型 + 更新/调用/成功率，全部字段不横滚 */
+  .mk-page.skills-host .sk-catalog { display: block; width: 100%; min-width: 0; }
+  .mk-page.skills-host .sk-catalog colgroup,
+  .mk-page.skills-host .sk-catalog thead { display: none; }
+  .mk-page.skills-host .sk-catalog tbody { display: block; }
+  .mk-page.skills-host .sk-catalog tbody tr {
+    position: relative;
+    display: grid;
+    /* 12 栏：元信息行按内容权重分配（归属 5 / 模型 7、更新 4 / 调用 4 / 成功率 4），
+       归属标签与 Agent 胶囊同行不折行（SIM-01/SIM-10）。 */
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    column-gap: 6px;
+    row-gap: 3px;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--mk-line);
+    min-height: 0;
+  }
+  .mk-page.skills-host .sk-catalog tbody tr:last-child { border-bottom: 0; }
+  .mk-page.skills-host .sk-catalog tbody td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    /* 全站 td 的 64px 行高下限在移动端卡片行里只会把一行撑成 219px；
+       重置后 7 个字段紧凑成一张卡（约 131px），一屏能看 4–5 条记录（SIM-01/SIM-10）。 */
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-info { grid-column: 1 / -1; padding-right: 128px; }
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-agent { grid-column: 1 / span 5; display: block; }
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-model { grid-column: 6 / span 7; display: block; }
+  /* 归属/模型：标签与值同行（行高 47px → 24px），窄屏不再把「归属」单独占一行 */
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-agent,
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-model {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 5px;
+  }
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-agent .sk-agent-tag { height: 24px; max-width: calc(100% - 30px); }
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-updated { grid-column: 1 / span 4; }
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-calls { grid-column: 5 / span 4; }
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-rate { grid-column: 9 / span 4; }
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-act { position: absolute; top: 9px; right: 12px; }
+  .mk-page.skills-host .sk-catalog tbody td[data-label]::before {
+    content: attr(data-label);
+    margin-right: 5px;
+    font-size: var(--mk-fs-micro);
+    font-weight: 400;
+    color: var(--mk-faint);
+  }
+  .mk-page.skills-host .sk-catalog tbody td.sk-c-act .mk-actions { justify-content: flex-end; }
+  .mk-page.skills-host .sk-catalog .sk-name-link { padding-block: 2px; margin-block: -2px; }
+  .mk-page.skills-host .sk-catalog .sk-version-link { padding-block: 2px; margin-block: -2px; }
+}
+
+/* ===== SIM-02 / SIM-07 / SIM-09 / SIM-11：学习者卡库移动端 ===== */
+.mk-page.vlc-page .vlc-filter-toggle { display: none; }
+.mk-page.vlc-page .vlc-filter-body { display: contents; }
+
+@media (max-width: 720px) {
+  /* 筛选收进「筛选」开关；搜索 + 批量选择压成一行，首张卡提前出现 */
+  .mk-page.vlc-page .vlc-head { flex-wrap: nowrap; align-items: center; gap: 6px; padding: 10px 12px; }
+  .mk-page.vlc-page .vlc-head--filters-open { flex-wrap: wrap; }
+  .mk-page.vlc-page .vlc-filters { flex: 0 0 auto; flex-wrap: nowrap; gap: 6px; }
+  .mk-page.vlc-page .vlc-filters--open { flex: 1 1 100%; flex-wrap: wrap; }
+  .mk-page.vlc-page .vlc-filter-toggle { display: inline-flex; align-items: center; gap: 4px; flex: none; padding-inline: 10px; }
+  .mk-page.vlc-page .vlc-filter-count {
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: var(--wf-radius-pill);
+    background: var(--mk-blue);
+    color: var(--mk-on-fill);
+    font-size: 10px;
+    line-height: 16px;
+    text-align: center;
+  }
+  .mk-page.vlc-page .vlc-filter-body { display: none; }
+  .mk-page.vlc-page .vlc-filters--open .vlc-filter-body {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 100%;
+  }
+  .mk-page.vlc-page .vlc-derivedonly { margin-left: 0; }
+  .mk-page.vlc-page .vlc-head .mk-card__head-right {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    gap: 6px;
+    min-width: 0;
+  }
+  .mk-page.vlc-page .vlc-head .mk-card__head-right .mk-search { flex: 1 1 80px; min-width: 0; }
+  .mk-page.vlc-page .vlc-head .mk-card__head-right .mk-search > .mk-filter__input {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    field-sizing: fixed;
+  }
+  .mk-page.vlc-page .vlc-head .mk-card__head-right .mk-btn { flex: none; }
+
+  /* 卡片墙：角标单独一行，不再把标题拆成「…大一工科 • 已派生 1 / 生陈宇」 */
+  .mk-page.vlc-page .vlc-wall { padding: 12px; gap: 10px; }
+  .mk-page.vlc-page .vlc-card__head { flex-wrap: wrap; }
+  .mk-page.vlc-page .vlc-derived-soft { order: -1; flex: 0 0 100%; }
+  .mk-page.vlc-page .vlc-card__foot { align-items: flex-end; }
+
+  /* 表格视图：移动端改成紧凑列表（标题 / 元信息+操作 / 场景目标），不再一次只看一列 */
+  .mk-page.vlc-page .vlc-table { --mk-list-row-h: 0px; overflow: visible; }
+  .mk-page.vlc-page .vlc-table .mk-table { display: block; width: 100%; min-width: 0; }
+  .mk-page.vlc-page .vlc-table thead { display: none; }
+  .mk-page.vlc-page .vlc-table tbody { display: block; }
+  .mk-page.vlc-page .vlc-table tbody tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 6px;
+    height: auto;
+    min-height: 0;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--mk-line);
+  }
+  .mk-page.vlc-page .vlc-table tbody tr:last-child { border-bottom: 0; }
+  .mk-page.vlc-page .vlc-table tbody td {
+    display: block;
+    width: auto;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .mk-page.vlc-page .vlc-table td.vlc-c-check { order: 0; flex: none; }
+  .mk-page.vlc-page .vlc-table td.vlc-c-id { order: 1; flex: 1 1 100%; }
+  .mk-page.vlc-page .vlc-table td.vlc-c-source { order: 2; }
+  .mk-page.vlc-page .vlc-table td.vlc-c-tier { order: 3; }
+  .mk-page.vlc-page .vlc-table td.vlc-c-task { order: 4; }
+  .mk-page.vlc-page .vlc-table td.vlc-c-derived { order: 5; }
+  .mk-page.vlc-page .vlc-table td.mk-c-act { order: 6; margin-left: auto; }
+  .mk-page.vlc-page .vlc-table td.vlc-row-goal { order: 7; flex: 1 1 100%; }
+  .mk-page.vlc-page .vlc-table td.vlc-c-task::before,
+  .mk-page.vlc-page .vlc-table td.vlc-c-derived::before,
+  .mk-page.vlc-page .vlc-table td.vlc-row-goal::before {
+    content: attr(data-label);
+    margin-right: 4px;
+    font-size: var(--mk-fs-micro);
+    font-weight: 400;
+    color: var(--mk-faint);
+  }
+  .mk-page.vlc-page .vlc-table .vlc-row-name { max-width: 100%; }
+  .mk-page.vlc-page .vlc-table .vlc-row-goal { max-width: none; }
+  .mk-page.vlc-page .vlc-table td.mk-c-act .vlc-derive-btn { height: 30px; padding-inline: 10px; }
+}
+
+/* ===== SIM-04：虚拟学习者列表移动端 ===== */
+.mk-page.vl-host .vl-narrow-meta { display: none; }
+
+@media (max-width: 720px) {
+  /* 列配置浮层锚到卡头右组（视口内），不再从触发钮向左溢出 */
+  .mk-page.vl-host .vl-card .mk-card__head { position: relative; }
+  /* 浮层挂在 .mk-card__head-right（自身 position:relative）上，宽度会被右组限制成 237px；
+     改为相对卡头定位，左右各 12px 铺满 324px，选项文字不再被挤（SIM-04）。 */
+  .mk-page.vl-host .vl-card .mk-card__head-right { position: static; }
+  .mk-page.vl-host .vl-card .mk-cols { position: static; }
+  .mk-page.vl-host .vl-card .mk-cols__menu {
+    left: 12px;
+    right: 12px;
+    min-width: 0;
+    top: calc(100% + 4px);
+  }
+  /* 三列收进 348px，操作列表头不再落到屏外 */
+  .mk-page.vl-host .vl-table-scroll .vl-table { width: 100%; }
+  .mk-page.vl-host .vl-table .vl-c-name { width: auto; }
+  .mk-page.vl-host .vl-table .vl-c-running { width: 70px; }
+  .mk-page.vl-host .vl-table .mk-c-act { width: auto; }
+  .mk-page.vl-host .vl-table th,
+  .mk-page.vl-host .vl-table td { padding-inline: 6px; }
+  .mk-page.vl-host .vl-narrow-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px 5px;
+    margin-top: 3px;
+    white-space: normal;
+  }
+  .mk-page.vl-host .vl-cell .mk-cell-main { overflow: visible; }
+  .mk-page.vl-host .vl-narrow-meta__story { white-space: normal; }
+  .mk-page.vl-host .vl-narrow-meta__story { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
+  .mk-page.vl-host .vl-narrow-meta .vl-abn { margin-left: 0; padding: 0 5px; font-size: 11px; }
+}
+
+/* ===== SIM-05 / SIM-06 / SIM-14：会话评审报告 ===== */
+@media (max-width: 720px) {
+  /* 批量条左右等距铺满（不再 x=72..390 贴右），折行时居中分布 */
+  .mk-page.sa > .mk-batchbar {
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-width: none;
+    margin: 0;
+    justify-content: center;
+    /* 390 单行收口（SIM-05）：默认 12px 间隙 + 20px 内衬会把「生成选中」折到第二行；
+       收紧间隙/内衬并隐藏装饰竖线，五个元素与 1440 一样排成一行。 */
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .mk-page.sa > .mk-batchbar .mk-batchbar__sep { display: none; }
+  .mk-page.sa > .mk-batchbar .mk-batchbar__count,
+  .mk-page.sa > .mk-batchbar .mk-link { font-size: 12px; white-space: nowrap; }
+  .mk-page.sa > .mk-batchbar .sa-batchbar__confirm { flex: 1 1 100%; max-width: none; text-align: center; }
+}
+
+/* ===== SIM-03：字段流转移动端画布提示（组件见 orchestrator/OrchCanvasNav.vue） ===== */
+.orch-canvas-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px 0;
+  font-size: var(--mk-fs-micro);
+  color: var(--mk-muted);
+}
+.orch-canvas-nav__hint::before { content: '↔ '; }
+.orch-canvas-nav__btns { display: flex; gap: 6px; flex: none; }
+.orch-canvas-nav__btns .mk-btn { min-width: 32px; padding-inline: 8px; }
+
+/* SIM-14：会话列表完整 ID + 复制入口（行仍是 button，复制钮作为兄弟节点，避免嵌套按钮） */
+.mk-page.sa .sa-recent__item { grid-template-columns: 18px minmax(0, 1fr) auto; }
+.mk-page.sa .sa-recent__sid {
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  letter-spacing: 0;
+}
+.mk-page.sa .sa-recent__copy {
+  flex: none;
+  padding: 4px 8px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--wf-radius-sm);
+  background: transparent;
+  color: var(--mk-blue-text);
+  font: inherit;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.4;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.mk-page.sa .sa-recent__copy:hover { background: var(--mk-hover-surface); }
+.mk-page.sa .sa-recent__copy:focus-visible { outline: 2px solid var(--mk-blue); outline-offset: 1px; }
+@media (max-width: 760px) {
+  .mk-page.sa .sa-recent__row { grid-template-columns: minmax(0, 1fr) auto; }
+  .mk-page.sa .sa-recent__meta { flex-wrap: wrap; row-gap: 0; }
+  .mk-page.sa .sa-recent__item { gap: 6px; padding-left: 6px; }
+}
+
+/* SIM-03：窄屏画布从最左（学习者起点）开始横向滚动，不再居中裁掉 01 阶段与起点 */
+@media (max-width: 1024px) {
+  .mk-page.orch-host .orch-canvas { padding: 14px 16px; }
+  .mk-page.orch-host .orch-diagram { min-width: 960px; margin: 0; }
+  .mk-page.orch-host .orch-tier--trunk { justify-content: flex-start; }
+}
+
+/* ===== SIM-12 / SIM-13：学习者卡详情 ===== */
+/* 人设基础属性改 flex 换行：末行字段自动撑满，不再露出容器底色的大块空白格 */
+.mk-page.cd .cd-basic {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  background: transparent;
+  border-top: 1px solid var(--mk-line);
+  border-left: 1px solid var(--mk-line);
+}
+.mk-page.cd .cd-basic__cell {
+  flex: 1 1 150px;
+  min-width: 0;
+  border-right: 1px solid var(--mk-line);
+  border-bottom: 1px solid var(--mk-line);
+}
+/* 故事池教材/考纲：结构化键值、完整换行 */
+.mk-page.cd .cd-story__anchor {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--mk-line);
+  border-radius: var(--wf-radius-md);
+  background: var(--mk-surface-2);
+}
+.mk-page.cd .cd-story__anchor-row {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.55;
+}
+.mk-page.cd .cd-story__anchor-k { color: var(--mk-muted); }
+.mk-page.cd .cd-story__anchor-v { color: var(--mk-ink); overflow-wrap: anywhere; }

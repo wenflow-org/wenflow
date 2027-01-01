@@ -683,8 +683,12 @@ void reload()
 @media (min-width: 1600px) {
   .nt-c-msg { width: 55%; }
 }
-/* 嵌入模式（宿主 flex 列内）：按内容增高、由宿主整页滚动（2026-12-05 走查；内滚会截断行）。 */
-.nt-embedded { flex: 0 0 auto; height: auto; overflow: visible; }
+/* 嵌入模式（宿主 flex 列内）：与 Announcements .an-embedded 同口径——占满剩余高度，
+   空态由共享 .mk-card--fill > .mk-empty--min { flex:1; min-height:0 } 居中，列表区由
+   .mk-card--fill > .mk-table-scroll 接管纵向滚动（OPS-02，2027-01-01：此前本页按内容增高 +
+   min-height: min(520px, calc(100vh - 210px))，2560 下空态卡仅约 388px、下方留白约 530px，
+   与同宿主公告页铺满不一致，切页签卡底跳动）。窄屏（<=900px）由全局 fill 规则退回整页滚动。 */
+.nt-embedded { flex: 1 1 auto; min-height: 0; overflow: hidden; }
 /* 筛选行本体走共享 .mk-filter（2026-10-26：本页原私有的 .nt-filter 只差 gap 10 vs 8，
    两份 flex 声明没必要并存）；这里只保留本页特有的「定向用户」片段与已读率行。 */
 /* 「仅未读」开关：布尔开关不是维度筛选，与胶囊并列但不套下拉。
@@ -698,20 +702,8 @@ void reload()
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
 }
-/* 列表区不再内滚（见 .nt-embedded 注释）：随内容增高，滚动交给宿主的整页滚动。
-   底部仍留 16px —— 分页条紧随其后，最后一行不能贴住它。
-   选择器带上 .nt-embedded 前缀是必要的一步：全局 `.mk-card--fill > .mk-table-scroll`
-   （fill 布局契约，含 flex:1 + overflow-y:auto）特异性高于单个 .nt-list，只在后面写
-   .nt-list 压不住它。 */
-.nt-embedded .mk-card--fill { flex: 0 0 auto; min-height: min(520px, calc(100vh - 210px)); overflow: visible; }
-.nt-embedded .mk-card--fill > .mk-table-scroll { flex: 0 0 auto; min-height: 0; overflow: visible; }
-.nt-embedded .mk-card--fill > .mk-table-scroll {
-  padding-bottom: var(--mk-space-4);
-  /* 内滚取消后，全局给「还有内容」的底部渐隐没有意义（它原本提示盒内还有行）。
-     宿主的整页滚动本身就是可见的提示，留着会在卡片底缘糊一条灰边。 */
-  mask-image: none;
-  -webkit-mask-image: none;
-}
+/* 列表区滚动/渐隐/底部留白全部交回全局 fill 契约（.mk-card--fill > .mk-table-scroll），
+   与 Announcements 一致；不再用 .nt-embedded 私有覆盖压掉（OPS-02）。 */
 /* 工具栏读数（2026-12-05 走查合并）：总量 / 未读 / 已读率在同一处，中间用细分隔点。
    与页头状态条的 .mk-status__meta 同级字号，但不借用那个类（它按父级 .mk-status 排版）。 */
 .nt-stats {

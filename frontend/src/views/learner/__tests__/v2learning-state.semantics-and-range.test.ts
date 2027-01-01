@@ -121,7 +121,7 @@ describe('学习状态：读者能回答「今天该学还是该休息」', () =
 
     const text = w.text();
     expect(text).not.toContain('整体状态偏低');
-    expect(text).toContain('整体状态充沛');
+    expect(text).toContain('整体状态精力充沛');
     const lsb = w.findAll('.vitals__item').find((n) => n.text().includes('整体状态'));
     expect(lsb?.text()).toContain('精力充沛');
     expect(lsb?.text()).not.toContain('需要休息');

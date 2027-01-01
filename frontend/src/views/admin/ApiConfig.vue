@@ -252,9 +252,11 @@
           <span
             v-if="defaultModel"
             class="ac-llm-default"
-            :title="`默认主用模型：${defaultModelLabel || defaultModel}（未单独指定模型的教学环节都使用它）`"
+            :class="{ 'ac-llm-default--orphan': defaultModelNotMounted }"
+            :title="defaultModelTitle"
           >
             默认 <span class="mono ac-llm-default__v">{{ defaultModel }}</span>
+            <span v-if="defaultModelNotMounted" class="ac-llm-default__warn">· 未在列表</span>
           </span>
           <span
             v-if="defaultModel && defaultLlmTest"
@@ -405,6 +407,19 @@ const defaultModelLabel = computed(() => {
   const m = llmModels.value.find((x) => x.id === defaultModel.value)
   if (!m) return defaultModel.value
   return m.label && m.label !== m.id ? `${m.id} · ${m.label}` : m.id
+})
+/** 默认模型不在本页已挂载列表（SYS-01）：DB 默认仍是字面量且照常生效，卡头须标出「未在列表」并给出去哪改 */
+const defaultModelNotMounted = computed(() => {
+  const d = defaultModel.value
+  if (!d) return false
+  if (!llmModels.value.length) return false
+  return !llmModels.value.some((x) => x.id === d || x.id === `platform/${d}` || `platform/${x.id}` === d)
+})
+const defaultModelTitle = computed(() => {
+  const head = `默认主用模型：${defaultModelLabel.value || defaultModel.value}（未单独指定模型的教学环节都使用它）`
+  return defaultModelNotMounted.value
+    ? `${head}\n该模型不在本页已挂载模型列表中，但默认仍生效；可在下方模型行点「设为默认」改回已挂载模型，或用「手动填写 ID」把它加入列表`
+    : head
 })
 
 /**
@@ -1122,6 +1137,17 @@ async function resetConfig() {
   color: var(--mk-muted);
 }
 .ac-llm-default__v { color: var(--mk-ink); font-weight: 600; margin-left: 4px; }
+/* 默认模型不在已挂载列表（SYS-01）：卡头可见警示，不只靠悬停 title */
+.ac-llm-default--orphan {
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--mk-amber) 50%, var(--mk-line));
+  border-radius: var(--wf-radius-pill);
+  background: var(--mk-amber-bg);
+  color: var(--mk-amber);
+  font-weight: 600;
+}
+.ac-llm-default--orphan .ac-llm-default__v { color: var(--mk-ink); }
+.ac-llm-default__warn { margin-left: 4px; color: var(--mk-amber); font-weight: 700; white-space: nowrap; }
 .ac-llm-probe { margin-left: 2px; }
 
 /* 顶部单行接口栏：挂在标准 mk-card__head 上，只补换行与无正文时的无边线 */

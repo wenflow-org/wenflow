@@ -28,9 +28,7 @@
 
       <input ref="fileInput" type="file" class="library__input" multiple :accept="MATERIAL_UPLOAD_ACCEPT" @change="onPick" />
 
-      <div v-if="uploadErrors.length" class="library__error" role="alert">
-        <p v-for="(message, index) in uploadErrors" :key="index">{{ message }}</p>
-      </div>
+      <LibraryUploadErrors :errors="uploadErrors" @dismiss="uploadErrors = []" />
 
       <div v-if="items.length" class="library__tools">
         <!-- 2026-12-16 设计契约：资料筛选页签统一走 MkSubTabs 下划线式（键盘 roving/方向键由原语承担）。 -->
@@ -199,6 +197,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { Eye, Search, Trash2, Upload, X } from 'lucide-vue-next';
 import V2Nav from './V2Nav.vue';
 import V2Footer from './V2Footer.vue';
+import LibraryUploadErrors from './library/LibraryUploadErrors.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
@@ -1119,3 +1118,5 @@ onMounted(load);
   }
 }
 </style>
+
+<style scoped src="./library/libraryPreview.css"></style>

@@ -6,8 +6,8 @@
       <p>暂不可继续学习，如需恢复请联系管理员。</p>
     </div>
   </section>
-  <!-- 生成中/失败横幅 -->
-  <section v-if="lifecycle && lifecycle.phase !== 'ready'" class="genbar card" :class="`genbar--${lifecycleFailed ? 'failed' : 'working'}`">
+  <!-- 生成中/失败横幅：已下线路径只留离线说明，不再叠加「准备中/失败/重试」动作 -->
+  <section v-if="!pathOffline && lifecycle && lifecycle.phase !== 'ready'" class="genbar card" :class="`genbar--${lifecycleFailed ? 'failed' : 'working'}`">
     <template v-if="lifecycleFailed">
       <div class="genbar__text">
         <strong>{{ retryCopy.title }}</strong>
@@ -28,9 +28,10 @@
   </section>
 
   <!-- KC 降级（2026-12-01）：课程可上，但图谱/复习/证据密度不完整。与生成中横幅互斥，
-       避免同一屏两条“准备中/失败”提示打架。 -->
+       避免同一屏两条“准备中/失败”提示打架。
+       HOME-03（2027-01-01）：已下线路径不可开课，图谱补全按钮已无意义且与「已下线」自相矛盾 → 隐藏。 -->
   <section
-    v-if="kcDegraded && (!lifecycle || lifecycle.phase === 'ready')"
+    v-if="!pathOffline && kcDegraded && (!lifecycle || lifecycle.phase === 'ready')"
     class="genbar card genbar--muted"
     role="status"
   >

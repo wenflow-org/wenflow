@@ -82,12 +82,16 @@ describe('R11-C · 表格「操作」列与表头对齐', () => {
 describe('R11-D · 设置页进入不抢焦点', () => {
   it('onMounted 不再 focus 当前密码；校验失败时的聚焦仍在', () => {
     const src = read('../../user/Settings.vue');
+    // ACC-07/08：改密/停用逻辑抽到 useSettingsSecurity.ts（Settings.vue 冻结只许减行）；
+    // 行为锁随源码位置一起看两份文件：页面挂载不 focus，用户提交校验失败才 focus。
+    const security = read('../../user/useSettingsSecurity.ts');
     const onMounted = src.slice(src.indexOf('onMounted(async () => {'), src.indexOf('const loadApiConfig'));
     expect(onMounted).not.toContain('pwdOldEl.value?.focus');
     expect(onMounted).not.toContain('.focus(');
-    // 用户点「更新密码」校验失败时仍把焦点送到出错字段（用户主动触发，不抢初始焦点）
-    expect(src).toContain('pwdOldEl.value?.focus({ preventScroll: true })');
-    expect(src).toContain('pwdNewEl.value?.focus({ preventScroll: true })');
-    expect(src).toContain('pwdConfirmEl.value?.focus({ preventScroll: true })');
+    expect(security).not.toContain('onMounted');
+    // 用户点「修改密码」校验失败时仍把焦点送到出错字段（用户主动触发，不抢初始焦点）
+    expect(security).toContain('pwdOldEl.value?.focus({ preventScroll: true })');
+    expect(security).toContain('pwdNewEl.value?.focus({ preventScroll: true })');
+    expect(security).toContain('pwdConfirmEl.value?.focus({ preventScroll: true })');
   });
 });

@@ -33,6 +33,22 @@
       </div>
       <p v-if="limitError" id="ael-limit-error" class="mk-field__err ael-limit-err" role="alert">{{ limitError }}</p>
 
+      <!-- OPS-08：本页此前把内部枚举/布尔值（off / lexical-guard / none / false）直出且无任何口径说明，
+           管理员读不出「检测关闭」与「检测通过」的差别。折叠口径说明默认收起，不占首屏。 -->
+      <details class="ael-notes">
+        <summary class="ael-notes__sum">口径说明：这页记录什么、各字段怎么看（原始枚举见单元格悬停）</summary>
+        <div class="ael-notes__body">
+          <p><strong>何时记录：</strong>学习者发出一条消息、系统做「是否独立思考」判定时，用该消息与此前的教师消息比对是否已泄露答案；每次判定记一条，只存元数据与诊断（不含学习者原文）。</p>
+          <ul>
+            <li><strong>模式：</strong>关闭（<code>off</code>，不做语义检测，仅词法护栏）／影子（<code>shadow</code>，跑语义裁判但只记录、不改写）／开启（<code>on</code>，语义裁判可实际拦截）。</li>
+            <li><strong>决策来源：</strong>词法护栏（<code>lexical-guard</code>）／语义裁判（<code>semantic-llm</code>）／不可用（<code>unavailable</code>，语义裁判调用失败）。模式为关闭或影子时，决策来源固定为词法护栏。</li>
+            <li><strong>上限（cap / 词法上限 / 语义上限）：</strong>未触发（<code>none</code>）／提示（<code>cued</code>，给了关键提示）／告知（<code>told</code>，直接说出答案）；最终上限取词法与语义中更严的一档。</li>
+            <li><strong>语义判定：</strong>是（<code>semanticOk=true</code>，语义裁判正常给出判定）／否（<code>semanticOk=false</code>，语义裁判失败或无有效判决）／—（未运行语义裁判）。</li>
+            <li><strong>语义裁判不可用：</strong>是（<code>exposureUnavailable=true</code>）＝语义裁判不可用，按 fail-open <strong>未拦截</strong>（此时最终上限为「未触发」）；否＝本次未出现该情形。</li>
+          </ul>
+        </div>
+      </details>
+
       <!-- 区块级失败：保留旧行并给就地重试（不把「加载失败」写成「暂无数据」） -->
       <div v-if="error && items.length" class="mk-alert mk-alert--row ael-error-banner" role="alert">
         <span class="mk-alert__msg">{{ error }}</span>
@@ -72,13 +88,13 @@
               <th scope="col">路径 ID</th>
               <th scope="col">会话 ID</th>
               <th scope="col" class="mk-num">消息 ID</th>
-              <th scope="col" title="mode">模式</th>
-              <th scope="col" title="decisionSource">决策来源</th>
-              <th scope="col" title="cap">上限</th>
-              <th scope="col" title="lexicalCap">词法上限</th>
-              <th scope="col" title="semanticCap">语义上限</th>
-              <th scope="col" title="semanticOk">语义判定</th>
-              <th scope="col" title="exposureUnavailable">暴露不可用</th>
+              <th scope="col" title="mode：模式（off 关闭 / shadow 影子（仅记录）/ on 开启）">模式</th>
+              <th scope="col" title="decisionSource：决策来源（lexical-guard 词法护栏 / semantic-llm 语义裁判 / unavailable 不可用）">决策来源</th>
+              <th scope="col" title="cap：最终上限（none 未触发 / cued 提示 / told 告知）">上限</th>
+              <th scope="col" title="lexicalCap：词法护栏上限（none 未触发 / cued 提示 / told 告知）">词法上限</th>
+              <th scope="col" title="semanticCap：语义裁判上限（none 未触发 / cued 提示 / told 告知；未运行时为 —）">语义上限</th>
+              <th scope="col" title="semanticOk：语义裁判是否正常给出判定（true 是 / false 否 / null 未运行）">语义判定</th>
+              <th scope="col" title="exposureUnavailable：语义裁判是否不可用（true 是＝按 fail-open 未拦截；false 否）">语义裁判不可用</th>
             </tr>
           </thead>
           <tbody>
@@ -88,22 +104,22 @@
               <td class="ael-c-path mono" :title="row.pathId || ''"><span class="ael-id">{{ row.pathId || '—' }}</span></td>
               <td class="ael-c-session mono" :title="row.sessionId || ''"><span class="ael-id">{{ row.sessionId || '—' }}</span></td>
               <td class="ael-c-message mk-num">{{ row.messageId }}</td>
-              <td class="ael-c-mode"><span class="mk-badge mk-badge--sm mk-badge--muted">{{ row.mode || '—' }}</span></td>
-              <td class="ael-c-source"><span class="mk-badge mk-badge--sm" :class="sourceBadge(row.decisionSource)">{{ row.decisionSource || '—' }}</span></td>
-              <td class="ael-c-cap"><span class="mk-badge mk-badge--sm" :class="capBadge(row.cap)">{{ row.cap || '—' }}</span></td>
-              <td class="ael-c-lexical"><span class="mk-badge mk-badge--sm" :class="capBadge(row.lexicalCap)">{{ row.lexicalCap || '—' }}</span></td>
+              <td class="ael-c-mode"><span class="mk-badge mk-badge--sm mk-badge--muted" :title="exposureRawTitle('mode', row.mode)">{{ exposureModeLabel(row.mode) }}</span></td>
+              <td class="ael-c-source"><span class="mk-badge mk-badge--sm" :class="sourceBadge(row.decisionSource)" :title="exposureRawTitle('decisionSource', row.decisionSource)">{{ exposureSourceLabel(row.decisionSource) }}</span></td>
+              <td class="ael-c-cap"><span class="mk-badge mk-badge--sm" :class="capBadge(row.cap)" :title="exposureRawTitle('cap', row.cap)">{{ exposureCapLabel(row.cap) }}</span></td>
+              <td class="ael-c-lexical"><span class="mk-badge mk-badge--sm" :class="capBadge(row.lexicalCap)" :title="exposureRawTitle('lexicalCap', row.lexicalCap)">{{ exposureCapLabel(row.lexicalCap) }}</span></td>
               <td class="ael-c-semantic">
-                <span v-if="row.semanticCap" class="mk-badge mk-badge--sm" :class="capBadge(row.semanticCap)">{{ row.semanticCap }}</span>
+                <span v-if="row.semanticCap" class="mk-badge mk-badge--sm" :class="capBadge(row.semanticCap)" :title="exposureRawTitle('semanticCap', row.semanticCap)">{{ exposureCapLabel(row.semanticCap) }}</span>
                 <span v-else class="mk-na">—</span>
               </td>
               <td class="ael-c-semantic-ok">
-                <span v-if="row.semanticOk === true" class="mk-badge mk-badge--ok mk-badge--sm" title="semanticOk=true：语义裁判成功">true</span>
-                <span v-else-if="row.semanticOk === false" class="mk-badge mk-badge--bad mk-badge--sm" title="semanticOk=false：语义裁判失败或无有效判决">false</span>
+                <span v-if="row.semanticOk === true" class="mk-badge mk-badge--ok mk-badge--sm" title="semanticOk=true：语义裁判正常给出判定（原始值 true）">{{ exposureBoolLabel(row.semanticOk) }}</span>
+                <span v-else-if="row.semanticOk === false" class="mk-badge mk-badge--bad mk-badge--sm" title="semanticOk=false：语义裁判失败或无有效判决（原始值 false）">{{ exposureBoolLabel(row.semanticOk) }}</span>
                 <span v-else class="mk-na" title="semanticOk=null：未运行语义裁判">—</span>
               </td>
               <td class="ael-c-unavailable">
-                <span v-if="row.exposureUnavailable" class="mk-badge mk-badge--warn mk-badge--sm" title="exposureUnavailable=true：语义裁判不可用，按 fail-open 记 none">true</span>
-                <span v-else class="mk-badge mk-badge--muted mk-badge--sm" title="exposureUnavailable=false">false</span>
+                <span v-if="row.exposureUnavailable" class="mk-badge mk-badge--warn mk-badge--sm" title="exposureUnavailable=true：语义裁判不可用，按 fail-open 未拦截（cap=none）">{{ exposureBoolLabel(row.exposureUnavailable) }}</span>
+                <span v-else class="mk-badge mk-badge--muted mk-badge--sm" title="exposureUnavailable=false：本次未出现语义裁判不可用（原始值 false）">{{ exposureBoolLabel(row.exposureUnavailable) }}</span>
               </td>
             </tr>
           </tbody>
@@ -126,6 +142,13 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import { adminAnswerExposureLogsApi, type AnswerExposureLogItem, type AnswerExposureLogQuery } from '@/api/adminApi'
 import { errMsg } from './live/core'
+import {
+  exposureBoolLabel,
+  exposureCapLabel,
+  exposureModeLabel,
+  exposureRawTitle,
+  exposureSourceLabel,
+} from './answerExposureLabels'
 
 const PAGE_PATH = '/admin/execution-logs'
 const FILTER_KEYS = ['userId', 'pathId', 'sessionId', 'limit'] as const
@@ -338,4 +361,13 @@ onBeforeUnmount(() => {
 .ael-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ael-id { display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
 .ael-table td { white-space: nowrap; }
+/* OPS-08 口径说明：默认折叠，展开后在暗色下仍用共享文字/边框 token 可读。 */
+.ael-notes { margin: 0 16px 8px; border: 1px solid var(--mk-line); border-radius: var(--mk-radius-sm, 8px); background: var(--mk-surface-2); }
+.ael-notes__sum { cursor: pointer; padding: 8px 12px; font-size: var(--mk-admin-fs-aux); color: var(--mk-ink-soft); list-style-position: inside; }
+.ael-notes__sum:hover { color: var(--mk-blue-text); }
+.ael-notes__body { padding: 0 12px 10px; font-size: var(--mk-admin-fs-aux); line-height: 1.65; color: var(--mk-muted); }
+.ael-notes__body p { margin: 0 0 6px; }
+.ael-notes__body ul { margin: 0 0 6px; padding-left: 18px; display: grid; gap: 4px; }
+.ael-notes__body strong { color: var(--mk-ink); }
+.ael-notes__body code { font-family: var(--mk-font-mono, ui-monospace, monospace); font-size: 0.94em; padding: 1px 4px; border-radius: 4px; background: var(--mk-surface); color: var(--mk-ink-soft); }
 </style>

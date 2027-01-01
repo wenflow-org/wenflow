@@ -107,6 +107,18 @@ export function useLearningHistoryMonth() {
     && (hasAnyHistory.value !== null || sessions.value.length > 0 || monthLoadedFor.value === currentMonthKey.value)
   );
 
+  /* GL-08（2027-01-01）：日期筛选走整月 limit=500 数据（见 visibleGroups），不再依赖列表分页。
+     因此筛选态下「加载更多」没有意义——它只会去翻与当天无关的下一页；月历读取失败时才回退到
+     已加载的列表，此时保留加载更多作为补数据出口。 */
+  const showLoadMore = computed(() => hasMore.value && (!selectedDate.value || monthFailed.value));
+  const showListEnd = computed(() => sessions.value.length > 0 || (!!selectedDate.value && !monthFailed.value));
+  const listEndText = computed(() => {
+    if (selectedDate.value) {
+      return monthFailed.value ? '— 月历读取失败，以上为已加载的记录 —' : '— 已显示该日全部记录 —';
+    }
+    return '— 已加载本月全部记录 —';
+  });
+
   const monthLabel = computed(() => `${monthCursor.value.year}年${monthCursor.value.month + 1}月`);
   /** 月标题的机器口径（title 悬停）：YYYY-MM，与列表 M月D日的展示规则互补 */
   const monthLabelIso = computed(
@@ -430,6 +442,7 @@ export function useLearningHistoryMonth() {
     showMonthEmpty, showMonthCard, latestMonth, latestMonthLabel,
     monthLabel, monthLabelIso, isCurrentMonth, monthScopeLabel,
     monthTotals, monthTotalParts, prevMonthCount, monthCells,
+    showLoadMore, showListEnd, listEndText,
     setDayFilter, shiftMonth, toggleDay, loadMonth, retryHistory, goLatestMonth, loadMore,
   };
 }

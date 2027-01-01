@@ -8,7 +8,7 @@
            2026-12-16 设计契约首批：外轨 12px、分段项 8px、高 36px；
            右侧插槽放页面级总计量（学习历史页的「累计 N 天 · N 次 · N 分钟」），
            同行排布不再单独占一行。 -->
-      <div class="uc__segrow">
+      <div class="uc__segrow" :class="{ 'uc__segrow--narrow': narrowRail }">
         <nav class="uc__seg" aria-label="个人中心分区">
           <router-link
             v-for="t in tabs"
@@ -84,6 +84,11 @@ function ariaCurrent(t: { to: string }): 'page' | undefined {
 }
 
 const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
+
+/* ACC-06（2560 版心错位）：账户 / 设置两页的正文是 760px 窄列居中（Profile / Settings），
+   分段器若仍贴内容区最左缘（x=508）会与卡片左缘（x=900）错开近 400px。
+   这两页给 segrow 同一 760 轨居中，分段器左缘 = 正文左缘；成就 / 学习历史保持整幅左对齐不变。 */
+const narrowRail = computed(() => route.path === '/user/account' || route.path === '/user/settings')
 </script>
 
 <style scoped>
@@ -128,6 +133,11 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   flex-wrap: wrap;
 }
 .uc__segrow:has(.uc__seg-right) { justify-content: space-between; }
+.uc__segrow--narrow {
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
 .uc__seg {
   display: inline-grid;
   grid-template-columns: repeat(4, minmax(0, auto));

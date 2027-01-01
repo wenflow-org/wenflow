@@ -1,35 +1,118 @@
 <template>
-  <div class="not-found-page">
-    <div class="not-found-card">
+  <!-- ACC-11：404 不再脱离应用壳层。
+       已登录：挂 V2Nav + V2Footer（移动端有返回按钮与底部 dock），主按钮回学习台 /dashboard；
+       未登录：保留独立页，但补品牌栏与返回首页出口，避免无品牌、无出口的裸卡片。 -->
+  <div v-if="loggedIn" class="v2-page nf-app">
+    <V2Nav />
+    <main class="not-found-page not-found-page--app">
+      <div class="not-found-card">
+        <p class="not-found-code">404</p>
+        <h1 class="not-found-title">页面不存在</h1>
+        <p class="not-found-desc">你访问的页面可能已被移动、删除，或链接有误。</p>
+        <div class="not-found-actions">
+          <router-link to="/dashboard" class="nf-btn nf-btn--primary">返回学习台</router-link>
+          <router-link to="/learning-paths" class="nf-btn nf-btn--ghost">查看学习路径</router-link>
+          <router-link v-if="adminSession" to="/admin/overview" class="nf-btn nf-btn--ghost">前往管理控制台</router-link>
+        </div>
+      </div>
+    </main>
+    <V2Footer />
+  </div>
+
+  <div v-else class="not-found-page not-found-page--guest">
+    <header class="nf-guest__bar">
+      <router-link to="/" class="nf-guest__brand" aria-label="问流 WenFlow 首页">
+        <img :src="isDark ? '/logo-dark.png' : '/logo.png'" alt="" class="nf-guest__logo" />
+      </router-link>
+      <router-link to="/" class="nf-guest__home">返回首页</router-link>
+    </header>
+    <main class="not-found-card">
       <p class="not-found-code">404</p>
       <h1 class="not-found-title">页面不存在</h1>
       <p class="not-found-desc">你访问的页面可能已被移动、删除，或链接有误。</p>
       <div class="not-found-actions">
         <router-link to="/" class="nf-btn nf-btn--primary">返回首页</router-link>
-        <router-link to="/dashboard" class="nf-btn nf-btn--ghost">前往学习台</router-link>
+        <router-link to="/login?redirect=/dashboard" class="nf-btn nf-btn--ghost">前往学习台</router-link>
         <!-- 管理员打错路径时不再只有学习者侧出口（/admin/<未知> 由 AdminConsole 吞掉并提示，
              走不到这里，所以本出口只兜「/admn/xxx」这类彻底写错的路径） -->
         <router-link v-if="adminSession" to="/admin/overview" class="nf-btn nf-btn--ghost">前往管理控制台</router-link>
       </div>
-    </div>
+    </main>
+    <footer class="nf-guest__foot">问流 WenFlow · 从问题到学习路径</footer>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue';
 import { hasAdminSession } from '@/api/adminApi';
+import { useUserStore } from '@/stores/user';
+import { useIsDark } from '@/composables/useIsDark';
+import V2Nav from '@/views/learner/V2Nav.vue';
+import V2Footer from '@/views/learner/V2Footer.vue';
 
 const adminSession = hasAdminSession();
+const userStore = useUserStore();
+/** 登录态以本地会话标记为准（公开页/404 不走守卫自举，与 V2Nav / 公开页口径一致） */
+const loggedIn = computed(() => userStore.hasSession);
+const isDark = useIsDark();
 </script>
 
 <style scoped>
 .not-found-page {
-  min-height: 100vh;
-  min-height: 100dvh;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 24px;
   background: var(--canvas, var(--bg-body, #f5f7fa));
+}
+/* 应用壳内：吃满 nav 与 footer 之间的剩余高度，内容仍居中 */
+.not-found-page--app {
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+}
+.not-found-page--guest {
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.nf-guest__bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--wf-space-3);
+  max-width: min(92vw, var(--vp-container, 1360px));
+  margin: 0 auto;
+  padding: 16px 28px;
+}
+.nf-guest__brand { display: inline-flex; align-items: center; }
+.nf-guest__logo { height: 44px; width: auto; display: block; }
+.nf-guest__home {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: var(--wf-radius-md);
+  font-size: calc(13px * var(--mk-fs-scale));
+  font-weight: 700;
+  color: var(--muted, var(--text-secondary));
+  text-decoration: none;
+}
+.nf-guest__home:hover { color: var(--blue-deep, var(--color-primary-dark)); }
+.nf-guest__foot {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--faint, var(--muted));
 }
 
 .not-found-card {
@@ -139,5 +222,8 @@ const adminSession = hasAdminSession();
   .not-found-code { font-size: calc(56px * var(--mk-fs-scale)); }
   .not-found-desc { margin-bottom: 20px; }
   .nf-btn { padding: 9px 17px; font-size: calc(13.5px * var(--mk-fs-scale)); }
+  .nf-guest__bar { padding: 12px 16px; }
+  .nf-guest__logo { height: 38px; }
+  .nf-guest__foot { padding: 12px; }
 }
 </style>

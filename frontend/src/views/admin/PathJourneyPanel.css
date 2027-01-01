@@ -55,8 +55,12 @@
   font-size: var(--mk-fs-micro);
   color: var(--mk-ink);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  /* L-08：无资料包的外部引用以 sectionTitle/quote 作名称，允许两行展示（title 仍有全文） */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .pjp-mat__meta { min-width: 0; overflow-wrap: anywhere; font-size: var(--mk-fs-micro); color: var(--mk-muted); font-variant-numeric: tabular-nums; }
 .pjp-side__empty { margin: 0; font-size: var(--mk-fs-micro); color: var(--mk-faint); }

@@ -214,9 +214,9 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
   <section
     v-if="groups.length"
     class="ecp"
-    :class="{ 'ecp--popover': isPopover, 'ecp--open': isPopover && open }"
+    :class="{ 'ecp--popover': isPopover, 'ecp--open': isPopover && open, 'ecp--bare': bare }"
     :data-theme="resolvedTheme"
-    :aria-label="isTeacher ? '课堂补充发现（待验证）' : '课堂涌现候选'"
+    :aria-label="sectionAriaLabel"
     @keydown.esc="isPopover && closePopover()"
   >
     <!-- popover 变体：折叠时只留一行「补充发现 N 条 · 待验证 · 不计入本课目标」触发条 -->
@@ -233,7 +233,7 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
     </button>
 
     <template v-if="!isPopover || open">
-      <header class="ecp__head">
+      <header v-if="!bare" class="ecp__head">
         <div class="ecp__heading">
           <h3 class="ecp__title">{{ panelTitle }}</h3>
           <span class="ecp__pending">待验证</span>
@@ -250,7 +250,7 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
       </header>
       <p v-if="showScopeNote" class="ecp__scope-note">补充线索 · 待验证 · 不计入本课目标</p>
 
-      <div :id="popoverId" class="ecp__groups" tabindex="0" role="region" aria-label="候选分组，可滚动查看">
+      <div :id="popoverId" class="ecp__groups" tabindex="0" role="region" aria-label="线索分组，可滚动查看">
       <div
         v-for="group in groups"
         :key="group.key"
@@ -267,7 +267,7 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
             <span class="ecp__anchor-mark" aria-hidden="true" />
             <span class="ecp__anchor-label">{{ group.label }}</span>
           </span>
-          <span class="ecp__anchor-note">{{ group.unanchored ? '尚未挂接现有概念' : '锚点概念' }} · {{ group.items.length }} 条候选</span>
+          <span class="ecp__anchor-note">{{ group.unanchored ? '尚未挂接现有概念' : '锚点概念' }} · {{ group.items.length }} 条线索</span>
         </div>
 
         <ul class="ecp__nodes">
@@ -279,7 +279,7 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
                   <span v-if="item.kindLabel" class="ecp__kind">{{ item.kindLabel }}</span>
                 </header>
                 <p class="ecp__claim" :title="item.claim">{{ item.claim }}</p>
-                <ul class="ecp__tags" aria-label="候选分诊标签">
+                <ul class="ecp__tags" aria-label="线索分诊标签">
                   <li class="ecp__tag" :class="{ 'ecp__tag--unsettled': item.relationUnsettled }">
                     <span class="ecp__tag-key">关系</span>{{ item.relationLabel }}
                   </li>
@@ -300,7 +300,7 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
                 <p
                   v-if="item.suggestedAnchor"
                   class="ecp__suggested"
-                  title="模型为这条候选提出的锚点，在主图概念节点中未找到；仅作弱线索，不算已挂接概念"
+                  title="模型为这条线索提出的锚点，在主图概念节点中未找到；仅作弱线索，不算已挂接概念"
                 >模型提出锚点：{{ item.suggestedAnchor }}（主图未找到）</p>
               </div>
               <div class="ecp__card-side">
@@ -310,7 +310,7 @@ export function groupEmergentCandidates(candidates: EmergentCandidate[]): Emerge
                 <footer class="ecp__foot">
                   <span class="ecp__source"><span class="ecp__foot-key">来源</span>{{ item.sourceLabel }}</span>
                   <span v-if="!isAdmin && item.createdAtText" class="ecp__record">课堂记录 · {{ item.createdAtText }}</span>
-                  <dl v-if="isAdmin" class="ecp__prov" aria-label="候选出处">
+                  <dl v-if="isAdmin" class="ecp__prov" aria-label="线索出处">
                     <div v-if="item.sessionId" class="ecp__prov-item"><dt>会话</dt><dd :title="item.sessionId">{{ item.sessionId }}</dd></div>
                     <div v-if="item.messageId" class="ecp__prov-item"><dt>消息</dt><dd>#{{ item.messageId }}</dd></div>
                     <div v-if="item.taskId" class="ecp__prov-item"><dt>任务</dt><dd :title="item.taskId">{{ item.taskId }}</dd></div>
@@ -349,12 +349,16 @@ const props = withDefaults(
     variant?: 'section' | 'popover'
     /** 主题：不传则跟随 <html data-theme>（与 MkGraph/MkGraphExplorer 同款） */
     theme?: 'light' | 'dark'
+    /** bare：宿主（知识图谱页）已用摘要条承担标题/计数/展开收起时，面板只渲染线索本体，
+     *  不再重复一遍标题与说明（2027-01-01 HOME-07）。 */
+    bare?: boolean
   }>(),
   {
     candidates: () => [],
     audience: 'learner',
     variant: 'section',
     theme: undefined,
+    bare: false,
   }
 )
 
@@ -366,6 +370,9 @@ const isAdmin = computed(() => props.audience === 'admin')
 const isTeacher = computed(() => props.audience === 'teacher')
 const isPopover = computed(() => props.variant === 'popover')
 const panelTitle = computed(() => (isTeacher.value ? '补充发现' : (isAdmin.value ? '课堂涌现候选' : '课堂延伸发现')))
+const sectionAriaLabel = computed(() => (isTeacher.value
+  ? '课堂补充发现（待验证）'
+  : (isAdmin.value ? '课堂涌现候选' : '课堂延伸发现（待验证）')))
 const panelDesc = computed(() => (isTeacher.value
   ? '课堂里出现、待进一步确认的新理解或问题；可供下节课或后续路径参考，不计入本课目标与掌握度'
   : (isAdmin.value

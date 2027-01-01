@@ -55,6 +55,7 @@
       <div class="sa-confirm__actions">
         <button type="button" class="mk-btn mk-btn--primary mk-btn--sm" @click="confirmPendingAudit">开始生成</button>
         <button type="button" class="mk-btn mk-btn--sm" @click="dismissPendingAudit">取消</button>
+        <button type="button" class="mk-btn mk-btn--sm" @click="backToRecent">返回列表</button>
       </div>
     </div>
 
@@ -74,7 +75,7 @@
          首屏看不到任何结果反馈。这一页不需要「垫满一屏」，内容跟着表单走。 -->
     <!-- 空态改成「最近可评审的会话」入口（2026-12-10）：此前只有粘贴框，没有会话 ID 的人
          打开这页无从下手。列表 = 已终止的黑盒运行（裁判硬性要求），带报告去重标记。 -->
-    <div v-else-if="!hasReport && !generating && !pendingAudit" class="mk-card sa-recent">
+    <div v-else-if="!hasReport && !generating" class="mk-card sa-recent">
       <div class="mk-card__head sa-recent__head">
         <h3 class="mk-card__title">最近可评审的会话</h3>
         <div class="sa-recent__head-actions">
@@ -123,13 +124,14 @@
             <span class="sa-recent__identity">
               <span class="sa-recent__name">{{ s.profileName }}</span>
               <span class="sa-recent__meta">
-                <span class="sa-recent__sid mono">{{ shortId(s.id) }}</span>
+                <span class="sa-recent__sid mono" :title="s.id">{{ s.id }}</span>
                 <span class="sa-recent__dot" aria-hidden="true">·</span>
                 <span class="sa-recent__time">{{ timeAgo(s.completedAt || s.createdAt) }}</span>
               </span>
             </span>
             <span class="mk-badge mk-badge--sm" :class="badgeTone(s)">{{ badgeText(s) }}</span>
           </button>
+          <button type="button" class="sa-recent__copy" :aria-label="`复制会话 ID ${s.id}`" title="复制完整会话 ID" @click="copySessionId(s.id)">复制</button>
         </li>
       </ul>
       <MkEmptyState
@@ -315,6 +317,8 @@ import type { FilterOption } from '@/components/mk/adminFilterSelect'
 import { errMsg, shortId, timeAgo, liveRefreshSeq } from './live'
 import { detailPathOf } from './admin-shell/detailPaths'
 import { localStorageSafe } from '@/utils/storage'
+import { copySessionId } from './sessionAuditCopy'
+import './sim-responsive.css'
 
 /* ===== 报告数据形状（与后端 referee/actorAudit 落库记录对齐；字段可能缺省，读取全部宽容） ===== */
 interface ReportIntegrity {
@@ -497,6 +501,7 @@ function confirmPendingAudit(): void {
 }
 function dismissPendingAudit(): void {
   pendingAudit.value = null
+  removeSessionQuery()
 }
 /* ===== 批量生成（只对「未生成」条目；串行 + 先确认） ===== */
 const selected = ref<Set<string>>(new Set())
@@ -980,11 +985,7 @@ watch(() => route.query.session, (val) => {
 </script>
 
 <style scoped>
-/* 页面内容随控制台内容区铺满（2026-12-11 二轮走查）。
-   上午刚给本页加了 1120px 居中限宽，1920 / 4K 下整页像一张浮在空白中央的窄卡，
-   与运营中心 / 教学会话等其他一级场景（都吃满内容区）不在同一套版式里。
-   本页主体是「会话列表 + 报告卡」，不是长文阅读页：列表需要横向空间对齐状态列，
-   报告卡内部已有 4 列读数网格与卡片内衬，铺满后行宽仍受卡片约束，不需要外层再收一道。 */
+/* 页面内容随控制台内容区铺满（2026-12-11 二轮走查）；>2000px 的限宽见 sim-responsive.css。 */
 .sa-query,
 .sa-confirm,
 .sa-pending,
@@ -1027,8 +1028,7 @@ watch(() => route.query.session, (val) => {
 @media (max-width: 640px) {
   .sa--batch-open { padding-bottom: 128px; }
 }
-/* 卡头右侧：报告状态筛选，贴右（2026-12-12：筛选从「不可筛」补进卡头；
-   2026-12-13：卡内刷新钮撤除，右侧只剩筛选） */
+/* 卡头右侧：报告状态筛选，贴右 */
 .sa-recent__head-actions {
   display: flex; align-items: center; gap: var(--wf-space-2);
   margin-left: auto; flex: none;
@@ -1057,9 +1057,7 @@ watch(() => route.query.session, (val) => {
 .sa-recent__list { list-style: none; margin: 0; padding: 4px 8px 8px; display: grid; gap: var(--wf-space-1); }
 .sa-recent__item { display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: var(--wf-space-2); padding-left: 8px; }
 .sa-recent__check { margin: 0; }
-/* 2026-12-11 用户走查：单行四列把 sid/时间推到屏幕最右侧，1900px 下名称与元数据隔着
-   一整屏空白，像两段不相干的内容。改成「名称 + 次行元数据」两行组，徽章留在行尾——
-   阅读顺序先是谁，再看哪次运行，最后看报告状态。 */
+/* 「名称 + 次行元数据」两行组，徽章与复制入口留在行尾 */
 .sa-recent__row {
   width: 100%;
   display: grid;

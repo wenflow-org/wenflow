@@ -5,10 +5,8 @@
          页头之下补 4 卡 KPI 带（记录总数 / 失败记录 / 失败率 / 失败动作）。 -->
     <MkPageHead title="审计日志" :sub="timeZoneNote">
       <template #actions>
-        <!-- 2026-11-07 用户「时间范围在执行日志里在页头，到审计日志却掉到表格下方工具栏」：
-             它同时管顶部 4 张统计卡与下方表格，位置必须与执行日志一致（页头，导出左侧）。
-             2026-12-05 页头统一：去掉「时间范围」前缀（按钮本身写着「全部时间」），
-             并撤掉只为对齐而存在的外层 .logs-window 包裹。 -->
+        <!-- 2026-11-07：时间范围同时管顶部 4 张统计卡与下方表格，位置与执行日志一致（页头，导出左侧）。
+             2026-12-05 页头统一：去掉「时间范围」前缀（按钮本身写着「全部时间」），撤外层 .logs-window 包裹。 -->
         <MkPillSelect
           :model-value="timeRange"
           aria-label="时间范围"
@@ -31,8 +29,8 @@
          （按动作下钻，选项自带次数）；卡头不再挂一排动作胶囊。
          2026-10-27 用户「kpi 和 tab 位置反了」：KPI 是页面级读数，放在页签之上；
          页签下才是筛选头与表体。
-         2026-11-02 评审：三张与失败同源的卡（失败记录 / 失败率 / 失败动作）同一套着色，
-         此前「失败动作」是白字，同排三个读数用两种强调方式。 -->
+          2026-11-02 评审：三张与失败同源的卡同一套着色；OPS-07（2027-01-01）卡面正名「失败记录数」
+          「失败动作种类」，后者改中性色，避免与失败率同屏三红。 -->
     <!-- 2026-11-22 审计 P2：stats 随筛选同口径变化。2026-11-29 降噪：披露行收进 KPI 区 title。 -->
     <AdminKpiStrip
       label="审计日志统计"
@@ -45,7 +43,7 @@
       />
       <MkKpi
         clickable
-        label="失败记录"
+        label="失败记录数"
         :value="statsLoading || statsError ? '—' : failedCount.toLocaleString()"
         :tone="failedCount && !statsError ? 'bad' : ''"
         :class="{ 'al-kpi--on': failedOnly }"
@@ -60,9 +58,8 @@
       />
       <MkKpi
         v-if="tab === 'operation'"
-        label="失败动作"
+        label="失败动作种类"
         :value="statsLoading || statsError ? '—' : failureByAction.length"
-        :tone="failureByAction.length && !statsError ? 'bad' : ''"
         :title="`失败记录里出现过的不同动作种类数，不是失败次数；按动作拆的明细在「失败动作」下拉里`"
       />
     </AdminKpiStrip>
@@ -176,6 +173,8 @@
       <button type="button" class="mk-alert__btn" :disabled="statsLoading" @click="fetchStats">{{ statsLoading ? '重试中…' : '重试' }}</button>
     </div>
 
+    <!-- OPS-01：<=900px 横滑提示 + 操作列吸右（MobileTableHint；桌面不占位） -->
+    <MobileTableHint v-if="!loadError && !loading && rows.length" />
     <!-- 加载失败错误态 + 重试（role=tabpanel：页签关联，审核 #154） -->
     <MkEmptyState
       v-if="loadError"
@@ -196,7 +195,7 @@
 
     <!-- 操作审计列表：<template> 使 .mk-table-scroll 与 <Pagination> 成为 .mk-card--fill 的直接
          子元素（不再被 .log-body 多包一层）——表格区 flex:1 接管纵向滚动、表头 sticky 锚在真正的
-         滚动体上，分页器随卡片吸底。与 ExecLogs.vue:157/356 同判例。 -->
+         滚动体上，分页器随卡片吸底（OPS-01：<=900px 表前给横滑提示、操作列吸右，见 MobileTableHint）。 -->
     <template v-else-if="tab === 'operation' && logs.length">
       <div ref="scrollEl" :id="panelId" role="tabpanel" :aria-labelledby="tabId" class="mk-table-scroll">
         <!-- 固定列宽（2026-10-22 与教学组三表同判例）：动作 / 目标两列在 auto 布局下按当页最长
@@ -553,6 +552,7 @@ import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkEmptyState from '@/components/mk/MkEmptyState.vue'
+import MobileTableHint from './MobileTableHint.vue'
 import AdminSkeletonTable from './SkeletonTable.vue'
 import { useIsNarrow } from './useIsNarrow'
 import MkCols from '@/components/mk/MkCols.vue'

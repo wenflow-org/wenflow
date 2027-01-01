@@ -1,0 +1,50 @@
+/* GL-05（2027-01-01）：资料原文预览的 Markdown 表格样式。
+   此前只有段落/标题/列表样式，table 完全走浏览器默认（无边框/内边距/表头强调），
+   4 列速查表被读成连排文字；这里补上可扫读的表格语言并与明暗主题令牌同步。 */
+.lib-preview__text :deep(table) {
+  width: 100%;
+  max-width: 100%;
+  margin: 12px 0 14px;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--ink);
+}
+.lib-preview__text :deep(thead) {
+  display: table-header-group;
+}
+.lib-preview__text :deep(th),
+.lib-preview__text :deep(td) {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.lib-preview__text :deep(th) {
+  background: color-mix(in srgb, var(--blue) 9%, var(--surface));
+  color: var(--ink);
+  font-weight: 800;
+  white-space: nowrap;
+}
+.lib-preview__text :deep(tbody tr:nth-child(even)) {
+  background: color-mix(in srgb, var(--ink) 2.5%, transparent);
+}
+.lib-preview__text :deep(tbody tr:hover) {
+  background: color-mix(in srgb, var(--blue) 5%, transparent);
+}
+.lib-preview__text :deep(td:first-child) {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-weight: 600;
+}
+@media (max-width: 640px) {
+  .lib-preview__text :deep(table) { font-size: calc(12px * var(--mk-fs-scale)); }
+  .lib-preview__text :deep(th),
+  .lib-preview__text :deep(td) { padding: 6px 6px; }
+  .lib-preview__text :deep(th) { white-space: normal; }
+  .lib-preview__text :deep(td:first-child) { white-space: normal; }
+}

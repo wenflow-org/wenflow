@@ -162,12 +162,23 @@ export async function getConceptGraphHandler(
       if (path.userId !== userId) {
         throw new ForbiddenError('无权访问此路径');
       }
+      // 已归档（已下线）路径不再提供图谱读取：学习端路径列表与图谱下拉都已不返回它，
+      // 旧链接/书签直达时按「不存在」处理（404 → 页面给出「查看全部图谱」出口），
+      // 不把下架路径的旧概念图重新露出来（C 端体验审查 HOME-01/02/03）。
+      if (path.status === 'archived') {
+        throw new NotFoundError('路径已下线');
+      }
     }
     const view = await conceptGraphService.buildGraphView(userId, { pathId });
     // 涌现候选只读 overlay：失败 fail-open 返回空数组并记 warn，绝不破坏主图响应。
     let emergentCandidates: EmergentCandidateGraphItem[] = [];
     try {
       emergentCandidates = await listEmergentCandidateGraph(userId, { pathId, anchorNodes: view.nodes });
+      // 聚合视图的候选同样只保留可见（未归档）路径：避免图谱排除归档路径后，候选面板仍混入下架路径线索。
+      if (!pathId && view.meta.paths.length > 0) {
+        const visiblePathIds = new Set(view.meta.paths.map((item) => item.id));
+        emergentCandidates = emergentCandidates.filter((item) => !item.pathId || visiblePathIds.has(item.pathId));
+      }
     } catch (error) {
       logger.warn('[learning/concept-graph] 涌现候选 overlay 读取失败，已降级为空列表', {
         userId,

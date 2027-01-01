@@ -22,10 +22,10 @@
 
         <!-- 2026-12-20 P2：页脚 Demo 不再指回站点根（https://wenflow.org/ 是本站，等同重载首页）；
              给 Hero 交互演示一个本页锚点，页脚「产品演示」落到这里。 -->
-        <aside id="demo" class="hn-stage" aria-label="产品演示" ref="stageEl">
-          <div class="hn-stage__chat">
+        <aside id="demo" class="hn-stage" aria-label="产品演示（静态示例，不可交互）" ref="stageEl">
+          <div class="hn-stage__chat" aria-hidden="true">
             <div class="hn-stage__bar">
-              <span>目标规划</span>
+              <span>目标规划<em class="hn-demo-sample">示例演示</em></span>
               <span class="hn-chip">澄清问题</span>
             </div>
             <div class="hn-bubble hn-bubble--user" :class="{ 'hn-demo--off': phase < 1 }">翻开上市公司财报就懵，想系统看懂企业真实盈利质量</div>
@@ -37,7 +37,7 @@
                 <div v-if="phase < 3" class="hn-typing__dots" aria-label="正在输入"><i /><i /><i /></div>
                 <p :class="{ 'hn-demo--hidden': phase < 3 }">先不急着背指标。你现在卡在哪一步？</p>
                 <div class="hn-tags" :class="{ 'hn-demo--hidden': phase < 3 }">
-                  <span class="hn-tag" :class="{ 'hn-tag--on': phase >= 4 }">分不清三张表勾稽</span>
+                  <span class="hn-tag" :class="{ 'hn-tag--on': phase >= 4 }">✓ 分不清三张表勾稽</span>
                   <span class="hn-tag">看不出利润水分</span>
                 </div>
               </div>
@@ -48,9 +48,9 @@
               <em>约 2 分钟</em>
             </div>
           </div>
-          <div class="hn-stage__desk">
+          <div class="hn-stage__desk" aria-hidden="true">
             <div class="hn-stage__bar">
-              <span>学习台</span>
+              <span>学习台<em class="hn-demo-sample">示例演示</em></span>
               <span class="hn-chip hn-chip--green">今日行动</span>
             </div>
             <p class="hn-stage__from">来自「系统读懂公司财报」</p>
@@ -60,7 +60,7 @@
               <span>约 25 分钟</span>
             </div>
             <div class="hn-stage__prog"><i style="--w: 11%" /></div>
-            <span class="hn-stage__go">开始学习</span>
+            <span class="hn-stage__go">下一步 · 开始学习</span>
           </div>
         </aside>
       </section>
@@ -137,7 +137,7 @@
           <div class="hn-end__acts">
             <router-link :to="primaryPath" class="hn-btn hn-btn--primary hn-btn--lg">{{ primaryLabel }}</router-link>
             <!-- 原型 wf-pend：主 CTA「从一个问题开始」→ 注册；次 CTA「已有账号，登录」→ 登录 -->
-            <router-link :to="loggedIn ? '/dashboard' : '/login'" class="hn-btn hn-btn--light hn-btn--lg">{{ loggedIn ? '回到学习台' : '已有账号，登录' }}</router-link>
+            <router-link v-if="showSecondary" :to="secondaryPath" class="hn-btn hn-btn--light hn-btn--lg">{{ loggedIn ? '回到学习台' : '已有账号，登录' }}</router-link>
           </div>
         </div>
       </section>
@@ -164,15 +164,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useIsDark } from '@/composables/useIsDark';
 import { scrollToDemo, scrollToHow } from '@/utils/homeDemoAnchor';
 
 const isDark = useIsDark();
-import { hasUserSession } from '@/utils/api'
 import MarketingNav from '@/components/MarketingNav.vue'
+import { usePublicSession } from '@/composables/usePublicSession'
+import { usePublicCta } from '@/composables/usePublicCta'
 
-const loggedIn = ref(false)
+/* 登录态：本地标记 + 仅 Cookie 有效时的会话自举（PUB-04）；CTA 跟随注册开关（PUB-06）。 */
+const { loggedIn } = usePublicSession()
+const { primaryPath, primaryLabel, secondaryPath, showSecondary } = usePublicCta(loggedIn)
 
 const steps = [
   { t: '澄清目标', d: '从最近卡住的事开始。\n把范围收到今天能动手。', where: '目标规划' },
@@ -180,13 +183,6 @@ const steps = [
   { t: '回合学习', d: '讲、问、检查，白板随讲解更新\n答偏了当场指出。', where: '学习台' },
   { t: '复习与状态', d: '薄弱点按遗忘曲线回头练。\n状态低就放缓节奏。', where: '学习状态' }
 ]
-
-const primaryPath = computed(() => (loggedIn.value ? '/goal-conversation' : '/register'))
-const primaryLabel = computed(() => (loggedIn.value ? '规划新目标' : '从一个问题开始'))
-
-function syncAuthState() {
-  loggedIn.value = hasUserSession()
-}
 
 /* Hero 对话演示：用户提问 → 正在输入 → AI 回复 → 选中标签 → 高亮结果，然后停在结果上。
    phase 99 = 全部静态可见（reduced-motion 时的兜底，不跑时间轴）。
@@ -242,8 +238,6 @@ function runDemoStep() {
 }
 
 onMounted(() => {
-  syncAuthState()
-  window.addEventListener('storage', syncAuthState)
   if (phase.value === 99) return
   /* 只在舞台首次进入视口时启动时间轴；播完即停（不重播，见上方注释）。
      离屏期间不必暂停——时间轴最多 4 秒就跑完，没有常驻空转。 */
@@ -261,7 +255,6 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
-  window.removeEventListener('storage', syncAuthState)
   stopDemo()
   demoObserver?.disconnect()
 })
@@ -597,22 +590,29 @@ main {
 .hn-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 12px;
   margin-top: 8px;
 }
 .hn-tag {
   font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 700;
   color: var(--muted);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  padding: 4px 9px;
-  border-radius: var(--wf-radius-pill);
+  /* PUB-11：静态演示文本去胶囊外观，不再像可点选的筛选按钮（整卡标「示例演示」并 aria-hidden） */
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
 }
 .hn-tag--on {
   color: var(--blue-deep);
-  border-color: color-mix(in srgb, var(--blue) 36%, transparent);
-  background: color-mix(in srgb, var(--blue) 8%, transparent);
+}
+.hn-demo-sample {
+  font-style: normal;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--wf-radius-pill);
+  color: var(--faint);
+  font-weight: 700;
 }
 /* 下一步结果条（原型外有意增强）：配色跟 --on 卡同语言 —— 蓝 5% 实底 + 蓝 18% 描边 */
 .hn-stage__result {
@@ -759,14 +759,10 @@ main {
 }
 .hn-stage__go {
   display: inline-flex;
-  padding: 9px 15px;
-  /* 演示卡里的伪按钮（视觉/命中同按钮）→ 2026-12-16 设计契约首批：控件档 8px */
-  border-radius: var(--wf-radius-md);
-  font-size: calc(13px * var(--mk-fs-scale));
+  /* PUB-11：改为静态「下一步」提示（原蓝底实心按钮外观让访客误以为可点，实际不可交互） */
+  font-size: calc(12px * var(--mk-fs-scale));
   font-weight: 800;
-  color: var(--text-on-primary);
-  /* 演示卡片里的伪按钮：主色实心化，不再用渐变 */
-  background: var(--blue);
+  color: var(--blue-deep);
 }
 
 /* Band full-bleed：对照原型 .wf-pband（1015-1023）——卡片无 hover 位移 */

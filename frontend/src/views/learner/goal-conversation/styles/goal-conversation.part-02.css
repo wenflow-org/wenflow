@@ -13,7 +13,8 @@
      左栏被压到 284 后文字处处截断；放宽后左栏 292、右侧阅读幅约 700–780。 */
   max-width: 1180px;
   margin: 0 auto;
-  padding: 12px 20px 16px;
+  /* GL-04（2027-01-01）：顶栏下/视口底各留 16/20，工作台不再贴浏览器边缘。 */
+  padding: 16px 20px 20px;
   display: grid;
   grid-template-columns: 292px minmax(0, 1fr);  /* 左栏 292：280–300 档内，值可两行折行 */
   grid-template-rows: minmax(0, 1fr);

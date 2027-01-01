@@ -1,5 +1,5 @@
 <template>
-  <div class="mk-page mk-page--fill">
+  <div class="mk-page mk-page--fill lc-host">
     <!-- 2026-10-04 用户拍板：学习状态从「用户账号」宿主 tab 释放为独立页（/admin/learner-state，
          同 2026-09-29 教学三页拆页先例）；旧深链 /admin/people?tab=state 与 /admin/learner-center、
          /admin/profile-learner-models 由路由/宿主重定向兼容。一屏工作台：观测栏（KPI + 可点置信分段条）
@@ -1054,13 +1054,13 @@ defineExpose({ progressMainTitle, progressNote })
    宽度按 1280 现值校准并留余量，1200 档无横滚。 */
 /* 2026-10-24 视觉修复：趋势/置信/更新三列在多数行是短读数，把宽度让给学习者、当前进度
    与风险摘要（风险文案此前 150px 内被 ellipsis 截成半句）；总宽基本不变避免 1280 横滚。 */
-.lc-c-learner { width: 160px; }
+.lc-c-learner { width: 200px; }
 .lc-c-progress { width: 190px; }
-.lc-c-trend { width: 72px; }
-.lc-c-fatigue { width: 56px; }
+.lc-c-trend { width: 66px; }
+.lc-c-fatigue { width: 52px; }
 .lc-c-conf { width: 115px; }
-.lc-c-risk { width: 180px; }
-.lc-c-updated { width: 72px; }
+.lc-c-risk { width: 174px; }
+.lc-c-updated { width: 68px; }
 @media (max-width: 1279px) {
   /* 1200 档：学习者/进度/风险三列各收一档，表格不横滚、操作列保持可见 */
   .lc-c-learner { width: 115px; }

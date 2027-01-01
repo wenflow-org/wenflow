@@ -206,6 +206,30 @@ describe('AdminConsole 导航冒烟', { timeout: 90_000 }, () => {
     expect(wrapper.findComponent(Overview).exists()).toBe(true);
   });
 
+  it('多段未知管理路径同样在管理壳层内提示并回退 overview（SH-06）', async () => {
+    const { wrapper, router } = await mountConsole('/admin/foo/bar');
+    await settle();
+    expect(toastWarning).toHaveBeenCalledWith('未知管理页「foo/bar」，已回到总览');
+    expect(router.currentRoute.value.path).toBe('/admin/overview');
+    expect(wrapper.findComponent(Overview).exists()).toBe(true);
+  });
+
+  it('每个场景/详情路由的 meta.title 可按页区分（SH-08：不再统一「管理控制台」）', () => {
+    const router = makeRouter();
+    const sceneTitles: Record<string, string> = {
+      '/admin/overview': '平台总览',
+      '/admin/people': '用户账号',
+      '/admin/system-settings': '系统设置',
+      '/admin/execution-logs': '执行日志',
+      '/admin/glossary': '运营术语表'
+    };
+    for (const [path, title] of Object.entries(sceneTitles)) {
+      expect(router.resolve(path).meta.title, path).toBe(title);
+    }
+    expect(router.resolve('/admin/people/users/u_1').meta.title).toBe('用户详情 · 用户账号');
+    expect(router.resolve('/admin/skills/teaching-turn').meta.title).toBe('Skill 详情 · Skill 目录');
+  });
+
   it('深链 /admin/overview 不被残留 intent 改写（URL 权威，QA ISSUE-001）', async () => {
     // 模拟模块级单例残留：上一次跨页意图仍是 execution-logs
     intent.scene = 'execution-logs';

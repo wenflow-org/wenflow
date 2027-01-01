@@ -149,9 +149,8 @@
         @action="retryLoad"
       />
       <div v-else-if="filtered.length" class="mk-table-scroll ul-tablewrap" :class="{ 'ul-scroll--batch': selected.length > 0 }">
-        <!-- 固定列宽（2026-10-22 与教学组三表同判例）：自动布局下用户/邮箱两列按当页最长内容
-             分宽，翻页整表跳动；改 fixed + 逐列表头宽度，余量按权重摊开。
-             单元格 nowrap 不变，长邮箱/长昵称仍由 max-width 截断兜底 -->
+        <p class="ul-swipe-hint" aria-hidden="true">左右滑动查看全部列（操作已固定在右侧）</p>
+        <!-- 固定列宽（2026-10-22）：fixed + 逐列表头宽度，翻页不跳动；窄屏列宽/操作列吸右见 users-mobile.css -->
         <table class="mk-table mk-table--click mk-table--nowrap mk-table--fixed ul-table">
           <thead>
             <tr>
@@ -328,6 +327,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import UserFormDialog, { type EditableUser } from './UserFormDialog.vue'
 import { adminAuthApi, adminUsersApi, getDeletedUsers, restoreUser } from '@/api/adminApi'
 import { useIsNarrow } from './useIsNarrow'
+import './users-mobile.css'
 import { toast } from '@/utils/toast'
 import { isRealAccountUser, isVirtualLearnerAccount, levelFromXp, levelBadgeZh, useListQueryState } from './learner-profile'
 
@@ -538,12 +538,11 @@ const ulColDefs = [
 ] as const
 const hiddenCols = ref<Set<string>>(new Set())
 
-/* 移动端仅保留「名称 / 状态 / 操作」：隐藏勾选列与时间/邮箱等次要列，避免多列挤进横向滚动。
-   中屏（≤1320，覆盖最常见的 1280 笔记本减侧栏后的内容区）再收起「邮箱 / 注册时间」——
-   列全开时操作列会被截出可视区（1280 实测），优先保行内操作可达 */
+/* 移动端隐藏勾选与时间等次要列；邮箱 / 角色 / 路径保留在横滚区（操作列已 sticky 固定，见 users-mobile.css）。
+   中屏（≤1320，覆盖 1280 笔记本减侧栏后的内容区）再收起「邮箱 / 注册时间」——优先保行内操作可达 */
 const isNarrow = useIsNarrow()
 const isMedium = useIsNarrow(1320)
-const MOBILE_HIDDEN_COLS = new Set(['check', 'role', 'email', 'created', 'lastlogin'])
+const MOBILE_HIDDEN_COLS = new Set(['check', 'created', 'lastlogin'])
 const MEDIUM_HIDDEN_COLS = new Set(['created', 'email'])
 const showCol = (key: string) =>
   !hiddenCols.value.has(key) &&

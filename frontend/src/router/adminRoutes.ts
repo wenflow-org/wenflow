@@ -79,12 +79,27 @@ export function skillDetailTabGuard(to: RouteLocationNormalized): RouteLocationR
   return { path: to.path, query, replace: true }
 }
 
+/** 详情类型 → 浏览器标签可读名（SH-08：子路由 meta.title 覆盖父级「管理控制台」） */
+const DETAIL_TITLES: Record<string, string> = {
+  learner: '学习者详情',
+  user: '用户详情',
+  virtual: '虚拟学习者详情',
+  session: '会话监控',
+  'session-real': '课堂详情',
+  path: '学习路径详情',
+  skill: 'Skill 详情',
+  card: '学习者卡详情',
+  'card-import': '导入学习者卡',
+}
+
 function sceneRoute(scene: AdminSceneRouteDef): RouteRecordRaw {
   return {
     path: scene.id,
     component: AdminSceneOutlet,
     meta: {
       sceneId: scene.id,
+      // SH-08：每个场景自带标题，多标签页并行处置时可按页区分（此前统一「管理控制台」）
+      title: scene.label,
       // 隐藏场景（glossary / skill-workbench）只在路由表里，侧栏仍由 manifest 决定
       hidden: scene.hidden,
       detailViews: scene.detailViews
@@ -103,7 +118,11 @@ function sceneRoute(scene: AdminSceneRouteDef): RouteRecordRaw {
         component: detail.component,
         // Skill 详情兼容旧 ?tab=（新键 skdTab）；其余详情不设守卫
         beforeEnter: detail.view === 'skill' ? skillDetailTabGuard : undefined,
-        meta: { subPageView: detail.view }
+        meta: {
+          subPageView: detail.view,
+          // SH-08：详情页也带「详情名 · 场景名」，不再和列表页共用一个标签标题
+          title: `${DETAIL_TITLES[detail.view] || '详情'} · ${scene.label}`
+        }
       }))
     ]
   }
@@ -116,10 +135,29 @@ const unknownSceneRoute: RouteRecordRaw = {
   // 仅为满足 RouteRecordRaw 的联合类型；beforeEnter 一定会改投总览，本组件不会被渲染。
   component: { render: () => null },
   // 放在所有场景子路由之后：具体场景优先，只有完全不认识的单段路径才落到这里。
-  // 多段未知路径不在此列（旧 /admin/:page? 同样匹配不到，交给全局 NotFound）。
   beforeEnter: (to) => {
     const raw = to.params.page
     const page = Array.isArray(raw) ? String(raw[0] || '') : String(raw || '')
+    toast.warning(`未知管理页「${page}」，已回到总览`)
+    return { path: '/admin/overview', replace: true }
+  }
+}
+
+/**
+ * 多段未知管理路径的兜底（SH-06，2027-01-01）：
+ * 原先 /admin/foo/bar 匹配不到任何管理端路由，掉到全局 NotFound（用户侧 404 卡片，
+ * 没有侧栏/顶栏/术语表/页面搜索）；而单段未知路径会 toast + 回总览。两者口径不一致。
+ * 现在在管理端布局路由内补一条 catch-all：同样提示未知管理页并 replace 到 /admin/overview，
+ * 保留管理壳层；真正的管理端静态路由/场景详情更具体，始终优先命中。
+ * 放在 :page 之后；若 :page 已命中单段路径，则不会走到这里。
+ */
+const unknownDeepSceneRoute: RouteRecordRaw = {
+  path: ':pathMatch(.*)*',
+  name: 'AdminUnknownDeep',
+  component: { render: () => null },
+  beforeEnter: (to) => {
+    const raw = to.params.pathMatch
+    const page = (Array.isArray(raw) ? raw : [raw]).map((part) => String(part || '')).filter(Boolean).join('/')
     toast.warning(`未知管理页「${page}」，已回到总览`)
     return { path: '/admin/overview', replace: true }
   }
@@ -134,7 +172,8 @@ const adminLayoutRoute: RouteRecordRaw = {
     // /admin 与 /admin/ 都归一到总览（与旧静态 redirect 一致）
     { path: '', redirect: '/admin/overview' },
     ...ADMIN_SCENES.map<RouteRecordRaw>(sceneRoute),
-    unknownSceneRoute
+    unknownSceneRoute,
+    unknownDeepSceneRoute
   ]
 }
 

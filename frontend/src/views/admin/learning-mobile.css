@@ -1,0 +1,253 @@
+/* 2027-01-01 fix-learning：B 端学习业务域移动端（≤760px）可用性修复（L-01/L-02/L-03/L-04）
+ *
+ * 背景（b-end-experience-audit-20270101 L-01/L-02 P1）：390 下三张列表（目标对话 .gc-table /
+ * 学习路径 .oc-table / 教学会话 .ts-table）与学习者详情证据 tab 的概念表（.ld-ce__table）都是
+ * table-layout:fixed 的宽表，首列（目标摘要/路径/课堂/概念）被压成 0px / 单字竖排，整列不可读。
+ * 修法沿用公告列表判例（announcements/ann-mobile.css）：≤760px 表格改卡片——隐藏表头、
+ * 首列整行作标题、其余列用 td[data-label]::before 回显列名、操作列整行垫底；桌面表格零改动。
+ *
+ * L-03/L-04（P2）：五个列表页（.gc-host/.oc-host/.ts-host/.lc-host/.mr）在 390 下 KPI 卡
+ * 2 列×3 行占满首屏、工具栏搜索框半屏右对齐悬空。统一为：KPI 单行横向滚动紧凑卡（省 ~150px），
+ * 卡头右组整行、搜索独占一行、其余按钮左对齐（与学习状态页既有形态一致）。
+ *
+ * 本文件由 styles/main.css @import 一次（最小增量），全局加载以便跨组件（证据表在
+ * LearnerEvidenceTab 内）生效；所有规则都以页面根类限定，不影响其它区域。 */
+@media (max-width: 760px) {
+  /* ---- 滚动容器：卡片不再横溢，关掉 .mk-table-scroll 的右缘/底部渐隐遮罩 ---- */
+  .gc-host .mk-card--fill > .mk-table-scroll,
+  .oc-host .mk-card--fill > .mk-table-scroll,
+  .ts-host .mk-card--fill > .mk-table-scroll,
+  .ld-ce > .mk-table-scroll {
+    overflow-x: visible;
+    -webkit-mask-image: none;
+    mask-image: none;
+    animation: none;
+  }
+  .gc-host .gc-table.mk-table,
+  .gc-host .gc-table.mk-table tbody,
+  .oc-host .oc-table.mk-table,
+  .oc-host .oc-table.mk-table tbody,
+  .ts-host .ts-table.mk-table,
+  .ts-host .ts-table.mk-table tbody,
+  .ld-ce .ld-ce__table.mk-table,
+  .ld-ce .ld-ce__table.mk-table tbody { display: block; width: 100%; }
+  .gc-host .gc-table.mk-table thead,
+  .oc-host .oc-table.mk-table thead,
+  .ts-host .ts-table.mk-table thead,
+  .ld-ce .ld-ce__table.mk-table thead { display: none; }
+  .gc-host .gc-table.mk-table tbody tr,
+  .oc-host .oc-table.mk-table tbody tr,
+  .ts-host .ts-table.mk-table tbody tr,
+  .ld-ce .ld-ce__table.mk-table tbody tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 14px;
+    margin-bottom: 10px;
+    padding: 12px;
+    border: 1px solid var(--mk-line);
+    border-radius: var(--wf-radius-lg);
+    background: var(--mk-surface);
+  }
+  .gc-host .gc-table.mk-table tbody tr:last-child,
+  .oc-host .oc-table.mk-table tbody tr:last-child,
+  .ts-host .ts-table.mk-table tbody tr:last-child,
+  .ld-ce .ld-ce__table.mk-table tbody tr:last-child { margin-bottom: 0; }
+  .gc-host .gc-table.mk-table tbody tr > td,
+  .oc-host .oc-table.mk-table tbody tr > td,
+  .ts-host .ts-table.mk-table tbody tr > td,
+  .ld-ce .ld-ce__table.mk-table tbody tr > td {
+    display: block;
+    flex: 0 0 auto;
+    width: auto;
+    height: auto;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow: visible;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  /* 首列（主标识）整行置顶：取消桌面省略号，标题在卡片内完整换行可读。 */
+  .gc-host .gc-table.mk-table tbody tr > td:first-child,
+  .oc-host .oc-table.mk-table tbody tr > td:first-child,
+  .ts-host .ts-table.mk-table tbody tr > td:first-child,
+  .ld-ce .ld-ce__table.mk-table tbody tr > td:first-child {
+    flex: 1 1 100%;
+    margin-bottom: 4px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--mk-line);
+  }
+  .gc-host .gc-table.mk-table tbody tr > td:first-child .mk-cell-text--wrap {
+    min-width: 0;
+    max-width: 100%;
+    -webkit-line-clamp: 4;
+  }
+  .oc-host .oc-table.mk-table tbody tr > td:first-child .mk-cell-main strong,
+  .ts-host .ts-table.mk-table tbody tr > td:first-child .mk-cell-main strong,
+  .ld-ce .ld-ce__table.mk-table tbody tr > td:first-child strong {
+    max-width: 100%;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: anywhere;
+  }
+  .oc-host .oc-table.mk-table tbody tr > td:first-child .mk-cell-sub,
+  .ts-host .ts-table.mk-table tbody tr > td:first-child .mk-cell-sub,
+  .ts-host .ts-table.mk-table tbody tr > td:first-child .ts-title-row {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  /* 其余列：label 由 data-label 回显，值与徽章横向跟随，宽度不够自动换行。 */
+  .gc-host .gc-table.mk-table tbody tr > td[data-label],
+  .oc-host .oc-table.mk-table tbody tr > td[data-label],
+  .ts-host .ts-table.mk-table tbody tr > td[data-label],
+  .ld-ce .ld-ce__table.mk-table tbody tr > td[data-label] {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .gc-host .gc-table.mk-table tbody tr > td[data-label]::before,
+  .oc-host .oc-table.mk-table tbody tr > td[data-label]::before,
+  .ts-host .ts-table.mk-table tbody tr > td[data-label]::before,
+  .ld-ce .ld-ce__table.mk-table tbody tr > td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--mk-muted);
+    font-size: var(--mk-fs-micro);
+    font-weight: 400;
+  }
+  /* 单元格内层块（进度条/知识胶囊/时长等）在卡片里铺满可用宽，不再被 40px 桌面列宽压扁。 */
+  .oc-host .oc-table.mk-table tbody tr > td .oc-progress,
+  .oc-host .oc-table.mk-table tbody tr > td .mk-meter,
+  .ts-host .ts-table.mk-table tbody tr > td .ts-ia,
+  .ts-host .ts-table.mk-table tbody tr > td .ts-out,
+  .ts-host .ts-table.mk-table tbody tr > td .ts-track { max-width: 100%; min-width: 0; }
+  .oc-host .oc-table.mk-table tbody tr > td .oc-progress { min-width: 150px; }
+  /* 操作列固定在卡片尾部整行：详情 / ⋯ 始终可见可点，不再依赖横向滚动。 */
+  .gc-host .gc-table.mk-table tbody tr > td:last-child,
+  .oc-host .oc-table.mk-table tbody tr > td:last-child,
+  .ts-host .ts-table.mk-table tbody tr > td:last-child {
+    flex: 1 1 100%;
+    align-items: center;
+    margin-top: 6px;
+    padding-top: 8px;
+    border-top: 1px solid var(--mk-line);
+  }
+  .gc-host .gc-table.mk-table .mk-actions,
+  .oc-host .oc-table.mk-table .mk-actions,
+  .ts-host .ts-table.mk-table .mk-actions {
+    justify-content: flex-start;
+    min-width: 0;
+    gap: 12px;
+  }
+  .gc-host .gc-table.mk-table .mk-actions .mk-link,
+  .oc-host .oc-table.mk-table .mk-actions .mk-link,
+  .ts-host .ts-table.mk-table .mk-actions .mk-link {
+    padding: 8px 10px;
+    font-size: var(--mk-admin-fs-body);
+  }
+  .gc-host .gc-table.mk-table .mk-menu__btn,
+  .oc-host .oc-table.mk-table .mk-menu__btn,
+  .ts-host .ts-table.mk-table .mk-menu__btn { width: 36px; height: 36px; }
+  /* 证据表：状态胶囊/证据链接在卡片里按内容宽度展示，不再被 mk-num 的 min-width 撑开。 */
+  .ld-ce .ld-ce__table.mk-table tbody tr > td .mk-num { min-width: 0; }
+  .ld-ce .ld-ce__table.mk-table tbody tr > td .ld-ce__ev { padding: 6px 2px; }
+}
+
+/* L-03/L-04：手机（≤560）统一学习五页的 KPI 带与列表工具栏。 */
+@media (max-width: 560px) {
+  /* KPI 带：单行横向滚动紧凑卡（原 2 列×3 行约 230px 占满首屏）。 */
+  .gc-host .mk-kpi-grid,
+  .oc-host .mk-kpi-grid,
+  .ts-host .mk-kpi-grid,
+  .lc-host .mk-kpi-grid,
+  .mr .mk-kpi-grid {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    gap: var(--wf-space-2);
+    max-width: 100%;
+    min-width: 0;
+  }
+  .gc-host .mk-kpi-grid::-webkit-scrollbar,
+  .oc-host .mk-kpi-grid::-webkit-scrollbar,
+  .ts-host .mk-kpi-grid::-webkit-scrollbar,
+  .lc-host .mk-kpi-grid::-webkit-scrollbar,
+  .mr .mk-kpi-grid::-webkit-scrollbar { display: none; }
+  .gc-host .mk-kpi-grid > *,
+  .oc-host .mk-kpi-grid > *,
+  .ts-host .mk-kpi-grid > *,
+  .lc-host .mk-kpi-grid > *,
+  .mr .mk-kpi-grid > * {
+    flex: 0 0 auto;
+    min-width: 112px;
+    max-width: 168px;
+    width: auto;
+  }
+  .gc-host .mk-kpi-grid > .mk-kpi,
+  .oc-host .mk-kpi-grid > .mk-kpi,
+  .ts-host .mk-kpi-grid > .mk-kpi,
+  .lc-host .mk-kpi-grid > .mk-kpi,
+  .mr .mk-kpi-grid > .mk-kpi { padding: 8px 11px; gap: 2px; }
+  .gc-host .mk-kpi-grid > .mk-kpi .mk-kpi__label,
+  .oc-host .mk-kpi-grid > .mk-kpi .mk-kpi__label,
+  .ts-host .mk-kpi-grid > .mk-kpi .mk-kpi__label,
+  .lc-host .mk-kpi-grid > .mk-kpi .mk-kpi__label,
+  .mr .mk-kpi-grid > .mk-kpi .mk-kpi__label { font-size: var(--mk-fs-micro); line-height: 1.3; }
+  .gc-host .mk-kpi-grid > .mk-kpi .mk-kpi__num,
+  .oc-host .mk-kpi-grid > .mk-kpi .mk-kpi__num,
+  .ts-host .mk-kpi-grid > .mk-kpi .mk-kpi__num,
+  .lc-host .mk-kpi-grid > .mk-kpi .mk-kpi__num,
+  .mr .mk-kpi-grid > .mk-kpi .mk-kpi__num { font-size: var(--mk-fs-emphasis); line-height: 1.2; }
+  .gc-host .mk-kpi-grid > .mk-kpi .mk-kpi__num-note,
+  .oc-host .mk-kpi-grid > .mk-kpi .mk-kpi__num-note,
+  .ts-host .mk-kpi-grid > .mk-kpi .mk-kpi__num-note,
+  .lc-host .mk-kpi-grid > .mk-kpi .mk-kpi__num-note,
+  .mr .mk-kpi-grid > .mk-kpi .mk-kpi__num-note {
+    display: block;
+    margin-left: 0;
+    font-size: var(--mk-fs-micro);
+    line-height: 1.3;
+    white-space: normal;
+  }
+  /* 卡头右组：整行、搜索独占一行、其余控件左对齐（与学习状态页既有形态统一）。 */
+  .gc-host .mk-card__head > .mk-card__head-right,
+  .oc-host .mk-card__head > .mk-card__head-right,
+  .ts-host .mk-card__head > .mk-card__head-right,
+  .lc-host .mk-card__head > .mk-card__head-right,
+  .mr .mk-card__head > .mk-card__head-right {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    margin-left: 0;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  .gc-host .mk-card__head-right .mk-search,
+  .oc-host .mk-card__head-right .mk-search,
+  .ts-host .mk-card__head-right .mk-search,
+  .lc-host .mk-card__head-right .mk-search,
+  .mr .mk-card__head-right .mk-search { flex: 1 1 100%; min-width: 0; }
+  .gc-host .mk-card__head-right .mk-search > .mk-filter__input,
+  .oc-host .mk-card__head-right .mk-search > .mk-filter__input,
+  .ts-host .mk-card__head-right .mk-search > .mk-filter__input,
+  .lc-host .mk-card__head-right .mk-search > .mk-filter__input,
+  .mr .mk-card__head-right .mk-search > .mk-filter__input {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    field-sizing: fixed;
+  }
+  .gc-host .mk-card__head-right .mk-card__meta,
+  .oc-host .mk-card__head-right .mk-card__meta,
+  .ts-host .mk-card__head-right .mk-card__meta,
+  .lc-host .mk-card__head-right .mk-card__meta,
+  .mr .mk-card__head-right .mk-card__meta { flex: 1 1 100%; }
+}

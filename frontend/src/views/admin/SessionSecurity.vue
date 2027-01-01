@@ -86,6 +86,7 @@
         </div>
       </div>
 
+      <p class="ss-swipe-hint" aria-hidden="true">左右滑动查看全部列（操作已固定在右侧）</p>
       <AdminSkeletonTable v-if="loading && !sessions.length" :cols="8" :rows="6" flat />
 
       <div v-else-if="sortedRows.length" class="mk-table-scroll">
@@ -206,15 +207,14 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import { appTimeZoneNote, formatAppDateTime } from './appClock'
+import './session-security-mobile.css'
 
 /** 嵌入模式：作为「系统设置」页「会话安全」tab 渲染（仅去掉外层状态条；宿主承载刷新）。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 
 /* 文案单源（R6 复读单源化）：审计深链横幅与常驻分工说明的同一跳转钮、表格/卡片两种视图的同一「当前」标 */
 const AUDIT_LINK_LABEL = '审计日志 · 登录审计 →'
-/* 深链横幅卡根释义（原为屏上一句「仅列登录成功产生的会话，可强制下线。完整登录历史含失败
-   尝试，在〔审计日志〕」，2026-11-02 收进 title）：本页只列成功登录产生的会话，而审计日志的
-   登录尝试含失败，两页计数因此不同源——读到两处数字不等时先看这条，别当成丢数据。 */
+/* 深链横幅卡根释义（2026-11-02 收进 title）：本页只列成功登录产生的会话，审计日志含失败尝试。 */
 const DEEPLINK_SCOPE_HINT = '仅列登录成功产生的会话（审计日志的登录尝试含失败，两页计数不同源）'
 const CURRENT_TAB_HINT = '当前登录标签页的会话，不可下线'
 

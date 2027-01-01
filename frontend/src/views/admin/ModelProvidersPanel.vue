@@ -1,14 +1,9 @@
 <template>
-  <!-- 对话模型卡（BYOK，2026-10-18 起；2026-11-11 路径 A 收敛为单通道）。
-       一条通道 = 页顶「服务连接」（地址 + Key），本卡只管这条通道下挂了哪些对话模型：
-       模型清单可增删改、「设为默认」、行内测试与上游清单勾选。
-       2026-11-11 用户「这页已经概念打架」：供应商 Tab / 供应商设置 / 「地址与密钥沿用服务连接」
-       全撤——没有独立 Key 的「供应商」只是个文件夹，不值得占一层导航。多供应商仍可在
-       backend/config/llm-providers.json 里配置并由运行时解析，只是不在这页做切换入口。
-       编辑是**即时保存**：点保存就落盘并热生效，不并入页脚保存条；连接的保存与重试策略
-       留在页顶那张「服务连接」卡里。
-       运行面读数（配置漂移告警）另取 GET /admin/model-registry：编辑面只有配置值，
-       把「这个模型现在能不能用」也算在这里会让两个接口互相复述。 -->
+  <!-- 对话模型卡（BYOK，2026-10-18；2026-11-11 路径 A 收敛为单通道）：一条通道 = 页顶「服务连接」
+       （地址 + Key），本卡只管挂了哪些对话模型（增删改 / 设为默认 / 行内测试 / 上游勾选）。
+       供应商 Tab 与供应商设置全撤（没有独立 Key 的供应商只是文件夹）；多供应商仍可由
+       backend/config/llm-providers.json 配置。编辑即时保存，连接的保存与重试策略留在页顶卡；
+       运行面读数另取 GET /admin/model-registry，不与编辑面互相复述。 -->
   <section class="mk-card mpp">
     <!-- 2026-10-27 用户「这个重新设计，可以先放到第三个」：卡头承接通道身份与状态——
          平台通道 + 平台内置 + 连接状态，右侧是写盘状态与本页动作；详情里不再单起一行标题。
@@ -74,6 +69,14 @@
         <section id="mpp-platform-panel-models" class="mpp-models">
           <!-- 上游拉取失败（清单状态不再单独上屏）与卡头徽标同源，跟着列表一起看 -->
           <slot name="models-meta" />
+          <DefaultModelNotice
+            :default-model="defaultModel"
+            :model-ids="selected.models.map((m) => m.id)"
+            :usage-state="usageState"
+            :inherited="defaultModelUsage.inherited"
+            :explicit="defaultModelUsage.explicit"
+            @open-skills="emit('openSkills', $event)"
+          />
 
           <!-- 空模型时的下一步（2026-10-28 新人视角）：不丢一张空表，直接说清先做什么。
                2026-11-05 合并弹窗后，连接与模型清单在同一处，「去配置连接」不再指向卡头，
@@ -181,6 +184,8 @@
                 </button>
                 <span v-else-if="usageState === 'loading'" class="mpp-cell-empty" title="路由覆盖读取中">…</span>
                 <span v-else-if="usageState === 'failed'" class="mpp-cell-empty" title="路由覆盖读取失败">—</span>
+                <!-- 默认行 usage 为 0：默认本身仍在生效（未单独指定的 Skill 继承它），不能写成「未使用」 -->
+                <span v-else-if="isDefaultModel(m)" class="mpp-cell-empty mpp-cell-default" title="平台当前默认模型：没有 Skill 显式指定它；未单独指定模型的 Skill 仍继承它">默认继承</span>
                 <span v-else class="mpp-cell-empty" title="没有 Skill 使用这个模型">未使用</span>
               </div>
               <div class="mpp-rowacts">
@@ -276,7 +281,8 @@ import { testFailureReason } from './modelTestHints'
 import { askConfirm } from './useConfirm'
 import { errMsg } from './live'
 import { useRowMenu } from './useRowMenu'
-import { aggregateModelUsage, type ModelUsage } from './modelRoutingUsage'
+import { aggregateModelUsage, normalizeModelRef, type ModelUsage } from './modelRoutingUsage'
+import DefaultModelNotice from './DefaultModelNotice.vue'
 import { toast } from '@/utils/toast'
 
 /** 注册表编辑视图（后端 services/admin/model-providers.service.ts 的 ProviderRegistryView） */
@@ -404,6 +410,8 @@ const pullAddTitle = '按服务通道中的地址与密钥向上游拉取模型�
 
 /* ---------- 路由使用（2026-12-03） ---------- */
 const EMPTY_USAGE: ModelUsage = { inherited: 0, explicit: 0, total: 0 }
+/** 平台默认模型（可能不在已挂载列表）的路由使用：按裸 id 查聚合表，供告警条显示继承数量与下钻 */
+const defaultModelUsage = computed<ModelUsage>(() => usageByModel.value.get(normalizeModelRef(props.defaultModel)) ?? EMPTY_USAGE)
 function usageOf(m: ModelLike): ModelUsage {
   return usageByModel.value.get(m.id) ?? EMPTY_USAGE
 }
@@ -709,19 +717,10 @@ function openManualAdd(): void {
   modelEditor.value?.openWith({ providerId: selected.value.id, model: null })
 }
 
-/**
- * 勾选即引入（2026-11-07 用户「砍掉」二层「确认模型能力」弹窗）。
- *
- * 历史：2026-11-04 曾要求「让用户自己去勾选能力」，于是引入前多一层核对弹窗。
- * 实测那次点击的收益远小于成本——弹窗本体是四列表格 + 一个手敲档位的输入框，
- * 与「配置」里那套胶囊选择器还不是同一种语言；而真正要调能力的人本来就会去点「配置」。
- * 现在按模型名预判的能力**直接入库**，一次点击完成引入；要精修就去行内「配置」。
- *
- * 风险已知并接受：supportsThinking / vision 是运行时的硬闸门，
- * 预判错了不会立刻报错（会在带图 / 带思考参数的调用上才暴露）。缓解手段是引入时的
- * toast 明说「能力与常用参数已预填」，且每行都有「配置」可当场改。
- * 2026-11-29：前端只上报为真的能力，限额 / 价格 / 已知推理挡位由后端只读预设补齐。
- */
+/** 勾选即引入（2026-11-07 砍掉二层能力确认弹窗）：按模型名预判的能力直接入库，一次点击完成引入。
+ *  风险已知：supportsThinking / vision 是运行时硬闸门，预判错了要到带图/带思考调用才暴露；
+ *  缓解是引入 toast 明说已预填、每行「配置」可当场改。2026-11-29 起前端只上报为真能力，
+ *  限额/价格/已知推理挡位由后端只读预设补齐。 */
 type InferredModelInput = {
   id: string
   supportsThinking?: boolean

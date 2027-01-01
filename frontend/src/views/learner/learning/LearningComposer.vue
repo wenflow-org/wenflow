@@ -64,7 +64,7 @@
         rows="1"
         maxlength="800"
         :disabled="completed || finalizing"
-        :placeholder="checkpoint && !completed ? '想聊别的，直接说…' : exitTicket?.status === 'pending' ? '在这里独立作答课末题…' : '写下你的判断或卡点…'"
+        :placeholder="placeholderText"
         @keydown.enter.exact.prevent="emit('send')"
         @paste="emit('paste', $event)"
       ></textarea>
@@ -117,9 +117,10 @@
 </template>
 
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { clearBoardInteraction, lastBoardTelemetry } from '@/utils/boardTelemetry';
 
-defineProps<{
+const props = defineProps<{
   checkpointTakesComposer: boolean;
   pendingImages: Array<{ id: string; url: string }>;
   completed: boolean;
@@ -135,6 +136,25 @@ defineProps<{
 }>();
 
 const input = defineModel<string>('input', { required: true });
+
+/* CL-01 配套（2027-01-01）：伴学按钮回到同行后，320–390 的输入框可用宽从 ~160px 收窄到
+   63–133px，原先「压到 11 字内」的占位仍会在 390 被切掉尾字、在 320 只剩 4 个字。
+   窄屏（≤420）改用更短的完整短句（不折行、不截断），宽屏文案保持不变。 */
+const narrow = ref(false);
+let narrowMq: MediaQueryList | null = null;
+const syncNarrow = (event?: MediaQueryListEvent) => { narrow.value = event ? event.matches : !!narrowMq?.matches; };
+onMounted(() => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+  narrowMq = window.matchMedia('(max-width: 420px)');
+  syncNarrow();
+  narrowMq.addEventListener?.('change', syncNarrow);
+});
+onBeforeUnmount(() => { narrowMq?.removeEventListener?.('change', syncNarrow); });
+const placeholderText = computed(() => {
+  if (props.checkpoint && !props.completed) return narrow.value ? '想聊别的…' : '想聊别的，直接说…';
+  if (props.exitTicket?.status === 'pending') return narrow.value ? '独立作答课末题…' : '在这里独立作答课末题…';
+  return narrow.value ? '写下你的判断…' : '写下你的判断或卡点…';
+});
 
 const emit = defineEmits<{
   (e: 'send'): void;

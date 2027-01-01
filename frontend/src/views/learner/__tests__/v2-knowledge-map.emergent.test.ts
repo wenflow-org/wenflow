@@ -128,15 +128,25 @@ describe('V2KnowledgeMap · 课堂涌现候选接入', () => {
     expect(stub.exists()).toBe(true)
     expect(stub.attributes('data-error')).toBe('')
     expect(stub.attributes('data-path')).toBe('p1')
-    // 候选面板接在图卡下方，根上带 km--emergent（宿主据此解除一屏定高）
+    // 2027-01-01 HOME-07：候选摘要条常驻在图卡下方，候选面板默认收起（点「展开线索」才展开），
+    // 两者统一用「课堂延伸发现 / 线索」；根上带 km--emergent。
     const main = w.find('.km__main')
     const children = Array.from(main.element.children).map((el) => el.className)
     expect(children).toContain('km__card')
-    expect(children[children.length - 1]).toContain('ecp')
+    expect(children[children.length - 1]).toContain('km__emergent-bar')
+    expect(w.find('.ecp').exists(), '候选面板默认展开又拉长一屏').toBe(false)
+    expect(w.find('.km__emergent-bar').text()).toContain('课堂延伸发现')
+    expect(w.find('.km__emergent-bar').text()).toContain('1 条线索')
+    expect(w.find('.km__emergent-toggle').text()).toBe('展开线索')
     expect(w.find('.km').classes()).toContain('km--emergent')
-    expect(w.find('.ecp__title').text()).toBe('课堂延伸发现')
-    expect(w.find('.ecp__pending').text()).toBe('待验证')
-    expect(w.find('.ecp__desc').text()).toBe('课堂里出现、待进一步确认的新理解或问题；不计入掌握度')
+    await w.find('.km__emergent-toggle').trigger('click')
+    // HOME-07 bare 模式：标题 / 待验证 / 说明只由常驻摘要条承担一次，展开后的面板只渲染线索本体，不再重复一套
+    expect(w.find('.ecp__title').exists()).toBe(false)
+    expect(w.find('.ecp__pending').exists()).toBe(false)
+    expect(w.find('.ecp__desc').exists()).toBe(false)
+    expect(w.find('.km__emergent-bar').text()).toContain('待验证')
+    expect(w.find('.km__emergent-bar').text()).toContain('只读线索，不计入图谱节点与掌握度')
+    expect(w.find('.km__emergent-toggle').text()).toBe('收起线索')
     expect(w.find('.ecp__label').text()).toBe('学习率与步长')
     expect(w.find('.ecp__claim').text()).toBe(CAND_A.claim)
     expect(w.find('.ecp__quote').text()).toContain(CAND_A.quote)
@@ -183,12 +193,14 @@ describe('V2KnowledgeMap · 课堂涌现候选接入', () => {
       .mockResolvedValueOnce(graphPayload({ emergentCandidates: [] }))
 
     const w = await mountMap({ pathId: 'p1' })
+    await w.find('.km__emergent-toggle').trigger('click')
     expect(w.find('.ecp__label').text()).toBe('学习率与步长')
 
     await w.find('.ge-switch').trigger('click')
     await flushPromises()
     expect(getConceptGraph).toHaveBeenLastCalledWith({ pathId: 'path-2' })
     expect(replaceMock).toHaveBeenCalledWith({ query: { pathId: 'path-2' } })
+    await w.find('.km__emergent-toggle').trigger('click')
     expect(w.find('.ecp__label').text()).toBe('正则化')
     expect(w.text()).not.toContain('学习率与步长')
     // 无 anchor 的候选归到「未挂接现有概念」
@@ -215,10 +227,11 @@ describe('V2KnowledgeMap · 课堂涌现候选接入', () => {
     const w = await mountMap({ pathId: 'p1' })
     await w.find('.ge-switch').trigger('click')
     await flushPromises()
+    await w.find('.km__emergent-toggle').trigger('click')
     expect(w.find('.ecp__label').text()).toBe('正则化')
 
     await w.find('.ge-switch-empty').trigger('click')
-    // 请求尚未返回：旧路径候选不能残留在新路径下
+    // 请求尚未返回：旧路径候选不能残留在新路径下（且新路径默认收起）
     expect(w.find('.ecp').exists()).toBe(false)
     expect(w.find('.km').classes()).not.toContain('km--emergent')
     expect(resolveThird).not.toBeNull()
@@ -236,7 +249,7 @@ describe('V2KnowledgeMap · 课堂涌现候选接入', () => {
       .mockResolvedValueOnce(graphPayload({ nodes: [], emergentCandidates: [] }))
 
     const w = await mountMap({ pathId: 'p1' })
-    expect(w.find('.ecp').exists()).toBe(true)
+    expect(w.find('.km__emergent-bar').exists()).toBe(true)
 
     await w.find('.ge-switch').trigger('click')
     await flushPromises()
@@ -257,41 +270,40 @@ describe('V2KnowledgeMap · 课堂涌现候选接入', () => {
 
 /* ===== A11：候选层摘要条 + 展开/收起（只读；不计入图谱节点与掌握度） ===== */
 describe('V2KnowledgeMap · 候选层摘要条（A11）', () => {
-  it('有候选：摘要条显示「补充发现 / 待验证 / N 条候选 / 不计入图谱节点与掌握度」，可收起/展开候选面板', async () => {
+  it('有候选：摘要条显示「课堂延伸发现 / 待验证 / N 条线索 / 不计入图谱节点与掌握度」，默认收起、可展开/收起', async () => {
     getConceptGraph.mockResolvedValueOnce(graphPayload({ emergentCandidates: [CAND_A, CAND_B] }))
     const w = await mountMap({ pathId: 'p1' })
 
     const bar = w.find('.km__emergent-bar')
     expect(bar.exists()).toBe(true)
     const barText = bar.text().replace(/\s+/g, ' ')
-    expect(barText).toContain('补充发现')
+    expect(barText).toContain('课堂延伸发现')
     expect(barText).toContain('待验证')
-    expect(barText).toContain('2 条候选')
+    expect(barText).toContain('2 条线索')
     expect(barText).toContain('不计入图谱节点与掌握度')
-    // 候选面板默认展开，且 aria-controls 指向面板 id
+    // 2027-01-01 HOME-07：候选面板默认收起（摘要条与面板措辞统一，不再默认把一屏图谱拉成多屏）
     const toggle = w.find('.km__emergent-toggle')
-    expect(toggle.attributes('aria-expanded')).toBe('true')
-    expect(toggle.text()).toBe('收起候选')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(toggle.text()).toBe('展开线索')
     expect(toggle.attributes('aria-controls')).toBe('km-emergent-panel')
-    expect(w.find('#km-emergent-panel').exists()).toBe(true)
-    expect(w.find('.ecp__label').text()).toBe('学习率与步长')
+    expect(w.find('#km-emergent-panel').exists()).toBe(false)
+    expect(w.find('.ecp').exists()).toBe(false)
 
     await toggle.trigger('click')
+    expect(w.find('#km-emergent-panel').exists()).toBe(true)
+    expect(w.find('.ecp__label').text()).toBe('学习率与步长')
+    expect(w.find('.km__emergent-toggle').attributes('aria-expanded')).toBe('true')
+    expect(w.find('.km__emergent-toggle').text()).toBe('收起线索')
+
+    await w.find('.km__emergent-toggle').trigger('click')
     // 收起只隐藏候选面板；摘要条仍在（页面仍保持 km--emergent 的纵向流，不跳回一屏定高）
     expect(w.find('.ecp').exists()).toBe(false)
     expect(w.find('#km-emergent-panel').exists()).toBe(false)
     expect(w.find('.km__emergent-bar').exists()).toBe(true)
     expect(w.find('.km').classes()).toContain('km--emergent')
-    expect(w.find('.km__emergent-toggle').attributes('aria-expanded')).toBe('false')
-    expect(w.find('.km__emergent-toggle').text()).toBe('展开候选')
     // 主图仍在、不受候选收起影响
     expect(w.find('.ge-stub').exists()).toBe(true)
     expect(w.find('.ge-stub').attributes('data-error')).toBe('')
-
-    await w.find('.km__emergent-toggle').trigger('click')
-    expect(w.find('.ecp').exists()).toBe(true)
-    expect(w.find('.ecp__label').text()).toBe('学习率与步长')
-    expect(w.find('.km__emergent-toggle').attributes('aria-expanded')).toBe('true')
     w.unmount()
   })
 
@@ -307,6 +319,7 @@ describe('V2KnowledgeMap · 候选层摘要条（A11）', () => {
     w1.unmount()
 
     const w = await mountMap({ pathId: 'p1' })
+    await w.find('.km__emergent-toggle').trigger('click')
     expect(w.find('.ecp__label').text()).toBe('学习率与步长')
     await w.find('.km__emergent-toggle').trigger('click')
     expect(w.find('.ecp').exists()).toBe(false)
@@ -314,18 +327,18 @@ describe('V2KnowledgeMap · 候选层摘要条（A11）', () => {
     await w.find('.ge-switch').trigger('click')
     await flushPromises()
     expect(getConceptGraph).toHaveBeenLastCalledWith({ pathId: 'path-2' })
-    // 复位为展开：新路径候选直接可见
-    expect(w.find('.km__emergent-toggle').attributes('aria-expanded')).toBe('true')
-    expect(w.find('.ecp').exists()).toBe(true)
+    // 换路径后复位为默认收起：摘要条显示新路径的线索数，点开才见候选
+    expect(w.find('.km__emergent-toggle').attributes('aria-expanded')).toBe('false')
+    expect(w.find('.ecp').exists()).toBe(false)
+    expect(w.find('.km__emergent-bar').text()).toContain('1 条线索')
+    await w.find('.km__emergent-toggle').trigger('click')
     expect(w.find('.ecp__label').text()).toBe('正则化')
-    expect(w.find('.km__emergent-bar').text()).toContain('1 条候选')
     w.unmount()
   })
 
   it('learner 视角：摘要条/候选面板都不暴露原始 sessionId/messageId/taskId，也不显示掌握度读数', async () => {
     getConceptGraph.mockResolvedValueOnce(graphPayload({ emergentCandidates: [CAND_A] }))
     const w = await mountMap({ pathId: 'p1' })
-    await w.find('.km__emergent-toggle').trigger('click')
     await w.find('.km__emergent-toggle').trigger('click')
     const html = w.html()
     expect(html).not.toContain('sess-emergent-1')

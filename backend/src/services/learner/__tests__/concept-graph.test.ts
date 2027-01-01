@@ -365,6 +365,9 @@ describe('buildGraphView（图视图 + 路径筛选）', () => {
 
     const all = await svc.buildGraphView('u1', {});
     expect(all.meta.paths.map((p) => p.id)).toEqual(['p1']);
+    // 2027-01-01 HOME-01/02：已删除路径的节点/边同样不再混入聚合图（候选与画布口径一致）
+    expect(all.nodes.map((n) => n.label).sort()).toEqual(['A', 'B']);
+    expect(all.meta.edgeCount).toBe(1);
   });
 
   // 2026-11-30 学习状态走查：200 节点截断曾按「未掌握优先」排序，把仅有的几个
@@ -442,5 +445,72 @@ describe('buildGraphView（图视图 + 路径筛选）', () => {
     expect(labels).toContain('行为主义拒斥内省');
     expect(labels).not.toContain('孤岛流程动作');
     expect(labels).not.toContain('旧版残留节点');
+  });
+});
+
+describe('buildGraphView（归档路径过滤，2027-01-01 HOME-01/02）', () => {
+  const ann = (kcs: Array<[string, string]>, edges: Array<[string, string]>) => ({
+    kcGraph: {
+      nodes: kcs.map(([kcId, name]) => ({ kcId, name })),
+      edges: edges.map(([from, to]) => ({ from, to, relation: 'prerequisite' })),
+    },
+    conceptKcs: [],
+  });
+  function setStatuses(deps: ConceptGraphDeps, statuses: Record<string, string>) {
+    deps.listPathTitles = async (ids) =>
+      ids.map((id) => ({ id, title: `路径 ${id}`, status: statuses[id] ?? 'active' }));
+  }
+
+  it('聚合视图剔除归档路径的节点/关系/用户级投影，共享概念与在学路径保留；候选只列未归档路径', async () => {
+    const { deps, idOf } = makeDeps();
+    setStatuses(deps, { p1: 'active', p2: 'archived' });
+    const svc = new ConceptGraphService(deps);
+    await svc.materializePathGraph({ userId: 'u1', pathId: 'p1', kcAnnotation: ann([['a', 'A'], ['b', 'B']], [['a', 'b']]), cognitiveCore: null });
+    // p2 归档：C→D，且复用/引用 p1 的 A（A→C 这条边只属于归档路径）
+    await svc.materializePathGraph({
+      userId: 'u1', pathId: 'p2',
+      kcAnnotation: ann([['c', 'C'], ['d', 'D'], ['a', 'A']], [['c', 'd'], ['a', 'c']]),
+      cognitiveCore: null,
+    });
+
+    const all = await svc.buildGraphView('u1', {});
+    expect(all.meta.paths).toEqual([{ id: 'p1', title: '路径 p1' }]);
+    expect(all.nodes.map((n) => n.label).sort()).toEqual(['A', 'B']);
+    expect(all.meta.totalConcepts).toBe(2);
+    expect(all.meta.edgeCount).toBe(1);
+    expect(all.edges).toMatchObject([{ fromConceptId: idOf('A'), toConceptId: idOf('B'), relation: 'prerequisite', pathId: 'p1' }]);
+
+    // 按在学路径筛选：候选仍只有未归档路径（归档路径不给入口）
+    const onlyP1 = await svc.buildGraphView('u1', { pathId: 'p1' });
+    expect(onlyP1.meta.paths.map((p) => p.id)).toEqual(['p1']);
+    expect(onlyP1.nodes.map((n) => n.label).sort()).toEqual(['A', 'B']);
+  });
+
+  it('去练习锚点不落到归档路径：归档路径锚点被剔除，在学路径锚点优先', async () => {
+    const { deps, idOf } = makeDeps();
+    setStatuses(deps, { p1: 'active', p2: 'archived' });
+    const svc = new ConceptGraphService(deps);
+    await svc.materializePathGraph({ userId: 'u1', pathId: 'p1', kcAnnotation: ann([['a', 'A'], ['b', 'B']], [['a', 'b']]), cognitiveCore: null });
+    await svc.materializePathGraph({ userId: 'u1', pathId: 'p2', kcAnnotation: ann([['c', 'C'], ['d', 'D']], [['c', 'd']]), cognitiveCore: null });
+    deps.listPracticeAnchors = async (conceptIds: string[]) => {
+      const rows: Array<{ conceptId: string; pathId: string; taskId: string; taskTitle: string; milestoneTitle: string; taskStatus: string }> = [];
+      const row = (conceptId: string, pathId: string, taskId: string) => ({
+        conceptId, pathId, taskId, taskTitle: `t-${taskId}`, milestoneTitle: 'm', taskStatus: 'todo',
+      });
+      if (conceptIds.includes(idOf('B'))) rows.push(row(idOf('B'), 'p2', 't-b-archived'));
+      if (conceptIds.includes(idOf('A'))) {
+        rows.push(row(idOf('A'), 'p2', 't-a-archived'));
+        rows.push(row(idOf('A'), 'p1', 't-a-live'));
+      }
+      return rows;
+    };
+
+    const all = await svc.buildGraphView('u1', {});
+    const a = all.nodes.find((n) => n.label === 'A');
+    const b = all.nodes.find((n) => n.label === 'B');
+    expect(a?.practice?.pathId).toBe('p1');
+    expect(a?.practice?.taskId).toBe('t-a-live');
+    // B 只有归档路径下的任务锚点 → 不提供「去练习」入口（不能把人带进已下线路径）
+    expect(b?.practice).toBeNull();
   });
 });

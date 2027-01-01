@@ -9,7 +9,7 @@
  *
  * 不读会话、不结算、不判定完课——那些在 `useLearningPageStage` 与更晚的域里。
  */
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useIsDark } from '@/composables/useIsDark';
 import { useTeachingLayout } from '@/composables/learning/useTeachingLayout';
 import { useClassroomBoard } from '@/composables/learning/useClassroomBoard';
@@ -20,7 +20,7 @@ import type { ChatMsg, ChatSupplement } from './learningChat';
 import type { LearningPageRuntime } from './learningPageRuntime';
 
 export function useLearningPageFrame(rt: LearningPageRuntime) {
-  const { msgs, lessonPhase, pathId, knowledgePoints, visualZoom } = rt;
+  const { msgs, lessonPhase, pathId, knowledgePoints, visualZoom, resumedNotice } = rt;
 
   const isDark = useIsDark();
   const { htmlFor, onCodeCopy, scheduleMermaidRender, disposeMermaid } = useLearningMessageRender();
@@ -60,6 +60,37 @@ export function useLearningPageFrame(rt: LearningPageRuntime) {
   } = useTeachingLayout({
     msgs,
     getKpView: () => kpViewRef?.value ?? 'list',
+  });
+
+  /* CL-02（2027-01-01 走查）：恢复条吸顶时不能压住 sticky 的课堂阶段条。阶段条高度随视口与
+     换行变化（实测 390→45px、768→53px、2560→46px），CSS 里没有可靠变量可引用，这里量出
+     真实高度写到滚动容器的 --resume-sticky-top，供 workspace-a.css 的 top 使用；没有阶段条
+     时归 0。滚动区尺寸变化（阶段条出现/换行、视口变化）与恢复条出现时都重算一次。 */
+  let scrollBoxObserver: ResizeObserver | null = null;
+  function syncResumeStickyTop(): void {
+    const el = scrollEl.value;
+    if (!el) return;
+    const bar = Array.from(el.children).find(
+      (child): child is HTMLElement => child instanceof HTMLElement && child.classList.contains('lessonbar')
+    );
+    const h = bar ? Math.round(bar.getBoundingClientRect().height) : 0;
+    el.style.setProperty('--resume-sticky-top', `${h}px`);
+  }
+  watch(scrollEl, (el, prev) => {
+    scrollBoxObserver?.disconnect();
+    scrollBoxObserver = null;
+    if (prev) prev.style.removeProperty('--resume-sticky-top');
+    if (!el) return;
+    syncResumeStickyTop();
+    if (typeof ResizeObserver !== 'undefined') {
+      scrollBoxObserver = new ResizeObserver(syncResumeStickyTop);
+      scrollBoxObserver.observe(el);
+    }
+  }, { flush: 'post' });
+  watch(resumedNotice, () => { void nextTick(syncResumeStickyTop); }, { flush: 'post' });
+  onBeforeUnmount(() => {
+    scrollBoxObserver?.disconnect();
+    scrollBoxObserver = null;
   });
 
   function registerKpBtn(el: unknown): void {

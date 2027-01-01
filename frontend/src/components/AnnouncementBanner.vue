@@ -5,7 +5,7 @@
            第一条才轮到，用户读成「后台 2 条、C 端只有 1 条」）。每行各自可关；外层 .anb 仍是
            唯一 sticky 容器，高度变量 / 各浮层 `.anb` 底边量法自然覆盖整叠。 -->
       <div
-        v-for="a in visible"
+        v-for="(a, i) in shown"
         :key="a.id"
         class="anb__row"
         :class="`anb__row--${a.severity}`"
@@ -16,7 +16,21 @@
           <strong class="anb__title notice-title" :title="a.title">{{ a.title }}</strong>
           <span class="anb__body">{{ a.body }}</span>
         </div>
-        <button type="button" class="anb__close" :aria-label="`关闭公告：${a.title}`" @click="dismiss(a.id)">×</button>
+        <!-- 多条公告时首行给「展开/收起」与「全部关闭」：移动端默认只露第一条，
+             吸顶高度不再被 3 条叠放吃掉 1/4 视口；桌面端默认全露（ACC-04） -->
+        <div class="anb__actions">
+          <template v-if="i === 0 && visible.length > 1">
+            <button
+              type="button"
+              class="anb__toggle"
+              :aria-expanded="showAll"
+              :aria-label="showAll ? '收起多余公告' : `展开全部 ${visible.length} 条公告`"
+              @click="toggleAll"
+            >{{ showAll ? '收起' : `展开 ${visible.length - 1} 条` }}</button>
+            <button type="button" class="anb__dismiss-all" @click="dismissAll">全部关闭</button>
+          </template>
+          <button type="button" class="anb__close" :aria-label="`关闭公告：${a.title}`" @click="dismiss(a.id)">×</button>
+        </div>
       </div>
     </div>
   </Transition>
@@ -29,7 +43,7 @@
  * 数据：GET /api/announcements/active（需登录）
  * 2026-12-21 R11：同时列出全部未关闭的生效公告（最多 3 条，由接口 limit 约束）。
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import api from '@/utils/api'
 import { resolveVisualScale } from '@/utils/zoom'
@@ -101,6 +115,30 @@ const {
   reset: resetAnnouncements,
 } = usePageData<ActiveAnnouncement[]>({ initial: [] })
 const dismissedIds = ref<string[]>(loadDismissed())
+
+/* 多条公告的折叠（ACC-04）：≤640px 默认只露第一条（其余可展开），桌面默认全部展开。
+   用 matchMedia 判断窄屏，jsdom 无 matchMedia 时按桌面处理（既有测试行为不变）。 */
+const narrow = ref(false)
+let narrowMq: MediaQueryList | null = null
+function syncNarrow() { narrow.value = !!narrowMq?.matches }
+onMounted(() => {
+  if (typeof window.matchMedia !== 'function') return
+  narrowMq = window.matchMedia('(max-width: 640px)')
+  syncNarrow()
+  narrowMq.addEventListener?.('change', syncNarrow)
+})
+onBeforeUnmount(() => { narrowMq?.removeEventListener?.('change', syncNarrow) })
+/** null = 跟随视口默认（窄屏折叠/桌面展开）；用户点过展开/收起后固定为用户选择 */
+const expanded = ref<boolean | null>(null)
+const showAll = computed(() => expanded.value ?? !narrow.value)
+const shown = computed(() => (showAll.value ? visible.value : visible.value.slice(0, 1)))
+function toggleAll() { expanded.value = !showAll.value }
+function dismissAll() {
+  if (!visible.value.length) return
+  dismissedIds.value = [...new Set([...dismissedIds.value, ...visible.value.map((a) => a.id)])]
+  localStorageSafe.setItem(DISMISS_KEY, JSON.stringify(dismissedIds.value))
+  expanded.value = null
+}
 
 function loadDismissed(): string[] {
   try {
@@ -186,7 +224,9 @@ watch([visible, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px max(28px, calc((100% - min(92vw, var(--vp-container, 1360px)) + 56px) / 2));
+  /* 上 12 / 下 8：× 按钮 padding:12 + 负外边距后命中盒上沿正好落在 y=0（ACC-05），
+     行高与旧 10/10 相同，不抬吸顶高度 */
+  padding: 12px max(28px, calc((100% - min(92vw, var(--vp-container, 1360px)) + 56px) / 2)) 8px;
   font-size: calc(13px * var(--mk-fs-scale));
   border-bottom: 1px solid var(--mk-line);
 }
@@ -250,6 +290,35 @@ watch([visible, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   .anb__title { max-width: 68vw; }
 }
 .anb__body { opacity: 0.92; line-height: 1.5; }
+.anb__actions {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  flex: none;
+  /* 负外边距抵消按钮 36px 触控高度，首行行高不被操作组撑高 */
+  margin: -12px -6px -12px 0;
+}
+.anb__toggle,
+.anb__dismiss-all {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: calc(12px * var(--mk-fs-scale));
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 36px;
+  padding: 0 6px;
+  border-radius: var(--wf-radius-sm);
+  white-space: nowrap;
+  opacity: 0.9;
+}
+.anb__dismiss-all { text-decoration: underline; text-underline-offset: 2px; }
+.anb__toggle:hover,
+.anb__dismiss-all:hover {
+  opacity: 1;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
 .anb__close {
   border: 0;
   background: transparent;
@@ -257,14 +326,17 @@ watch([visible, bannerEl], () => void nextTick(watchBannerHeight), { immediate: 
   font-size: calc(16px * var(--mk-fs-scale));
   cursor: pointer;
   /* 触屏热区（P1 审计）：16px 字形 + padding 12px 四周 → ≥36px 命中盒（本仓触屏门禁），
-     负外边距抵消 padding 占位，横幅排版高度与 × 视觉位置均不变 */
+     actions 组已用负外边距抵消高度；按钮自身不再带负外边距，命中盒整块落在视口内（ACC-05） */
   padding: 12px;
-  margin: -12px;
+  margin: 0;
   /* 对比度修复：opacity 0.7 时 warning 色在浅黄底上约 2.8:1，低于 3:1 控件阈值；提到 0.9 约 4.5:1 */
   opacity: 0.9;
   line-height: 1;
 }
 .anb__close:hover { opacity: 1; }
+.anb__toggle:focus-visible,
+.anb__dismiss-all:focus-visible,
+.anb__close:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 
 .anb-enter-active,
 .anb-leave-active { transition: all 0.2s ease; }

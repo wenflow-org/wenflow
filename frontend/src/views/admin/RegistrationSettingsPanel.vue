@@ -15,6 +15,7 @@
         :model-value="registrationEnabled === true"
         :busy="registrationBusy"
         :disabled="settingsUnknown"
+        :tone="registrationTemporaryUnavailable ? 'warn' : 'default'"
         aria-label="新用户注册"
         :state-text="settingsUnknown ? '读取失败' : registrationStateText"
         @update:model-value="setRegistration"
@@ -54,6 +55,7 @@
         :busy="quotaBusy"
         :disabled="settingsUnknown"
         :aria-label="IP_QUOTA_TITLE"
+        :state-text="settingsUnknown ? '读取失败' : (registerIpQuotaEnabled === true ? '已开启' : '已关闭')"
         @update:model-value="setQuotaEnabled"
       />
     </div>
@@ -88,9 +90,11 @@ async function loadRegistrationStatus(): Promise<void> {
     registrationTemporaryUnavailable.value = false
   }
 }
-const registrationStateText = computed(() =>
-  registrationTemporaryUnavailable.value ? '暂不可用' : '',
-)
+const registrationStateText = computed(() => {
+  const base = registrationEnabled.value === true ? '已开启' : '已关闭'
+  // 配置开着但核心学习服务阻断时仍写「已开启 · 暂不可用」：开关真实值 + 生效性两件事都要说
+  return registrationTemporaryUnavailable.value ? `${base} · 暂不可用` : base
+})
 async function setRegistration(target: boolean): Promise<void> {
   if (registrationBusy.value || registrationEnabled.value === null) return
   if (target === registrationEnabled.value) return
@@ -198,6 +202,8 @@ onMounted(() => { void loadRegistrationStatus() })
   .rs-row + .rs-row { border-left: 0; border-top: 1px solid var(--mk-line); }
 }
 .rs-row__text { display: grid; gap: var(--wf-space-1); min-width: 0; }
+/* 状态词与轨道固定不压缩：390 下「单 IP 每日注册配额」文字再长，也只让左侧文字换行 */
+.rs-row > .mk-switch { flex: none; }
 .rs-row__text b { font-size: var(--mk-fs-body); color: var(--mk-ink); }
 .rs-quota { display: inline-flex; align-items: center; gap: var(--wf-space-2); margin-top: 4px; }
 .rs-quota .mk-field__input { width: 88px; }

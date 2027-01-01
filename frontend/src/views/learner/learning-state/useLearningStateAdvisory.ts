@@ -414,7 +414,7 @@ export function useLearningStateAdvisory(options: {
   });
 
   const hasAdvisoryAction = computed(() =>
-    !guidanceLoadFailed.value && !reviewLacksEvidence.value
+    !guidanceLoadFailed.value && !guidanceLoading.value && !reviewLacksEvidence.value
     && (pendingAdjust.value.length > 0 || guideActions.value.length > 0)
   );
 
@@ -436,7 +436,7 @@ export function useLearningStateAdvisory(options: {
     const cards: Array<{ title: string; message: string; action?: string; level: string; bg: string; ink: string; icon: string; cta?: string; to?: string }> = [];
     const sug = current.value?.suggestion;
     if (sug?.message) {
-      cards.push({ title: '节奏建议', message: sug.message, action: typeof sug.action === 'string' ? sug.action : '', level: sug.level || 'info', bg: 'color-mix(in srgb, var(--blue) 12%, transparent)', ink: 'var(--blue-deep)', icon: ADVISORY_ICONS.bulb, cta: '去调整', to: '/learning-paths' });
+      cards.push({ title: '节奏建议', message: String(sug.message).replace(/学习状态极佳/g, '学习状态精力充沛'), action: typeof sug.action === 'string' ? sug.action : '', level: sug.level || 'info', bg: 'color-mix(in srgb, var(--blue) 12%, transparent)', ink: 'var(--blue-deep)', icon: ADVISORY_ICONS.bulb, cta: '去调整', to: '/learning-paths' });
     }
     for (const w of warnings.value.slice(0, 3)) {
       const isCritical = w.level === 'critical';

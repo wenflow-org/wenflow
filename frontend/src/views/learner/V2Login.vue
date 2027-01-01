@@ -23,7 +23,7 @@
           autofocus
           :aria-invalid="errors.name ? 'true' : undefined"
           :aria-describedby="errors.name ? 'login-name-error' : undefined"
-          @blur="touch('name')"
+          @blur="onBlur('name')"
           @input="formError = ''"
         />
         <span v-if="errors.name" id="login-name-error" class="field__error">{{ errors.name }}</span>
@@ -41,7 +41,7 @@
             autocomplete="current-password"
             :aria-invalid="errors.password ? 'true' : undefined"
             :aria-describedby="errors.password ? 'login-password-error' : undefined"
-            @blur="touch('password')"
+            @blur="onBlur('password')"
             @input="formError = ''"
           />
           <button type="button" class="field__eye" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @click="showPwd = !showPwd">
@@ -62,8 +62,9 @@
 
       <div class="switch">
         <span>还没有账号？</span>
-        <!-- 真链接：可中键/⌘+点击/新标签；普通左键点击仍先查注册开关再由路由跳转 -->
-        <router-link :to="registerTo" class="switch__link" @click="onRegisterClick">立即注册</router-link>
+        <!-- 真链接：可中键/⌘+点击/新标签；普通左键点击用捕获阶段先查注册开关（PUB-05：
+             RouterLink 自己的冒泡监听先于普通 @click，旧写法 preventDefault 晚于导航），未开放时原地提示 -->
+        <router-link :to="registerTo" class="switch__link" @click.capture="onRegisterClick">立即注册</router-link>
       </div>
 
       <div class="forgot-row">
@@ -115,6 +116,14 @@ const passwordEl = ref<HTMLInputElement | null>(null);
 function touch(key: 'name' | 'password') {
   if (key === 'name') errors.name = form.name ? '' : '请输入用户名';
   if (key === 'password') errors.password = form.password ? '' : '请输入密码';
+}
+
+/* 失焦时只在「已经显示过该字段错误」时重算：首次 autofocus 聚焦在空用户名框，用户直接去点
+   「立即注册 / 忘记密码 / 记住我 / 登录」会先触发 blur；若无条件校验，空表单会在用户还没提交时
+   就跳出红字并把布局撑高，点击目标下移、首次点击落空（PUB-13 回归，真实浏览器实测）。
+   提交（handleLogin 的 touch）与输入时仍按原口径即时校验。 */
+function onBlur(key: 'name' | 'password') {
+  if (errors[key] || form[key]) touch(key);
 }
 
 const safeRedirect = computed(() => {

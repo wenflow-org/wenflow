@@ -29,6 +29,17 @@
   display: none;
 }
 
+/* CL-01（2027-01-01 走查）：.composer 是 grid 且没声明列轨道，auto 轨道按直接子项的
+   min-content 取宽；.composer__row 的 width:100% 在内在尺寸阶段按 auto 处理，于是
+   「输入盒 291 + gap 10 + 伴学 69 = 370」在 390/320 的内容盒（340/272）里不收缩，
+   整行右溢后被 .tutor{overflow:hidden} 静默裁掉（390 伴学被裁 15px、320 完全不可见）。
+   显式钉成 minmax(0,1fr)：行宽严格等于 .composer 内容盒；.composer__box 已有
+   min-width:0 可继续收缩；桌面档的 max-width 居中效果不变。 */
+.v2-page.learn .composer {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 /* 输入区同行布局：输入框与独立「伴学」按钮并排（伴学不在框内、不单独起一行、不在右上角） */
 .v2-page.learn .composer .composer__row {
   display: flex;
@@ -36,6 +47,7 @@
   gap: 10px;
   width: 100%;
   max-width: var(--learn-reading-w, 760px);
+  min-width: 0;
   margin: 0 auto;
 }
 .v2-page.learn .composer .composer__row .composer__box {
@@ -84,6 +96,18 @@
   flex: none;
 }
 
+/* CL-02（2027-01-01 走查）：短中断恢复会 scrollDown() 到最新消息，「已恢复进度 / 回到最新 /
+   重新开始」条原本随内容滚走——390 实测条幅在 y=-1345，首屏完全不可见（宽屏内容不滚才
+   看得见）。让条幅在滚动区内吸顶：top 取阶段条实测高度（useLearningPageFrame 写入
+   --resume-sticky-top；390 实测 45px、768 实测 53px），正好落在 sticky 阶段条正下方；
+   铺实底避免正文透出。关闭 / 发言 / 续讲 / 重学后 resumedNotice 归 false，条幅照常消失。 */
+.v2-page.learn .tutor__scroll > .tutor__resume {
+  position: sticky;
+  top: var(--resume-sticky-top, 0px);
+  z-index: 4;
+  background: var(--surface);
+}
+
 /* 唯一底部 AI 声明细分隔线（确保不裁切） */
 .v2-page.learn .learn__foot {
   flex: 0 0 auto;
@@ -98,9 +122,11 @@
 @media (min-width: 1200px) {
   .v2-page.learn { --learn-reading-w: 920px; }
 
+  /* CL-04：页头内容左缘必须等于正文/板书栏左缘（1200–1919 的 .learn__body 左右各 16px，
+     原先页头写 20px，比板书栏右偏 4px；≥1920 的 16px 错位见下方 1920 档）。 */
   .v2-page.learn .learn__head,
   .v2-page.learn .learn__head.learn__head--with-board {
-    padding: 10px 20px;
+    padding: 10px 16px;
   }
 
   .v2-page.learn .learn__body {
@@ -180,6 +206,8 @@
     height: 100%;
     min-height: 0;
   }
+  /* 宽屏 .tutor 底色从 surface 换成 canvas，吸顶的恢复条同步换底，避免一条异色带。 */
+  .v2-page.learn .tutor__scroll > .tutor__resume { background: var(--canvas); }
   .v2-page.learn .learn__body:not(.learn__body--with-board) .tutor {
     border-left: 1px solid var(--line);
   }
@@ -258,15 +286,19 @@
 
 @media (min-width: 1920px) {
   .v2-page.learn { --learn-reading-w: 1040px; }
+  /* CL-04（2560 实测：head padding-left 336 vs .learn__body/.boardrail left 320）：
+     .learn__body 居中后左缘是 (100% - 1920px)/2，页头却多加了 16px。这里让正文/板书栏
+     也保留 16px 内衬，页头按「正文左缘 + 16px」反算——2560 下两者同为 336，1920 下同为 16，
+     三栏布局与阅读列宽度不变，只消除页头与正文的左缘错位。 */
   .v2-page.learn .learn__head,
   .v2-page.learn .learn__head.learn__head--with-board {
-    padding: 10px max(20px, calc((100% - 1920px) / 2 + 16px));
+    padding: 10px max(16px, calc((100% - 1920px) / 2 + 16px));
   }
   .v2-page.learn .learn__body,
   .v2-page.learn .learn__body.learn__body--with-board {
     max-width: 1920px;
     margin: 0 auto;
-    padding: 0;
+    padding: 0 16px;
   }
   .v2-page.learn .learn__body.learn__body--with-board {
     grid-template-columns: 420px minmax(0, 1fr);
@@ -280,7 +312,7 @@
   .v2-page.learn { --learn-reading-w: 1120px; }
   .v2-page.learn .learn__head,
   .v2-page.learn .learn__head.learn__head--with-board {
-    padding: 10px max(20px, calc((100% - 2160px) / 2 + 16px));
+    padding: 10px max(16px, calc((100% - 2160px) / 2 + 16px));
   }
   .v2-page.learn .learn__body,
   .v2-page.learn .learn__body.learn__body--with-board {
@@ -300,6 +332,14 @@
     padding: 0 11px;
     font-size: calc(12px * var(--mk-fs-scale, 1));
   }
+}
+/* CL-01 配套（320 档）：同行硬塞会让输入框只剩 63px（约 4 个字，占位与输入都读不全）。
+   ≤340 时把伴学按钮折到输入盒下一行、靠右对齐：输入盒拿回整行 270px（textarea 138px），
+   伴学仍完整可见可点；360 及以上保持原同行布局（实测 360 textarea 103px、390 133px）。 */
+@media (max-width: 340px) {
+  .v2-page.learn .composer .composer__row { flex-wrap: wrap; row-gap: 8px; }
+  .v2-page.learn .composer .composer__row .composer__box { flex: 1 1 100%; }
+  .v2-page.learn .composer .composer__peer-side { margin-left: auto; }
 }
 
 /* 区分「原文引用 blockquote」与「末尾提问 p.wf-turn-ask」：避免两者撞造型 */
@@ -377,4 +417,39 @@
 .v2-page.learn .boardrail__mat-text {
   color: var(--ink);
   word-break: break-word;
+}
+
+/* CL-07（2027-01-01 走查）：开场生成是真实 LLM 调用（prompt_call_logs 近期实测 11.7–31.6s，
+   历史 5.9–58s），前端拿不到更细的后端进度。首次进入不再只报「已等待 N 秒」：补一行当前
+   阶段说明 + 一条不确定进度条，并把「通常需要几十秒」的预期提前到第 5 秒，减少“是不是卡住
+   了”的误判；20s/90s 的温和说明与重试出口保持原样（只读真实耗时，不编造百分比）。 */
+.v2-page.learn .stage-skel__tutor > .stage-status .stage-card__phase {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: calc(13px * var(--mk-fs-scale));
+  line-height: 1.6;
+  color: var(--ink);
+}
+.v2-page.learn .stage-status__progress {
+  flex: 1 1 100%;
+  position: relative;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--blue) 12%, transparent);
+  overflow: hidden;
+}
+.v2-page.learn .stage-status__progress i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 36%;
+  border-radius: inherit;
+  background: var(--blue);
+  animation: v2lp-stage-indeterminate 1.4s ease-in-out infinite;
+}
+@keyframes v2lp-stage-indeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(310%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-page.learn .stage-status__progress i { animation: none; width: 100%; opacity: .45; }
 }

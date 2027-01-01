@@ -153,7 +153,9 @@ describe('资料库：上传前校验', () => {
       new File(['a'], 'a.exe'),
       new File(['b'], 'b.zip')
     ]);
-    expect(w.findAll('.library__error p').length).toBe(2);
+    /* GL-06：错误条改独立组件（警示卡 + 逐条列表 + 关闭），逐条原因保留在列表项里。 */
+    expect(w.findAll('.lib-upload-error__list li').length).toBe(2);
+    expect(w.find('.lib-upload-error__close').exists()).toBe(true);
     w.unmount();
   });
 });

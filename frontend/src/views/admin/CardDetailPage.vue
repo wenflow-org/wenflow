@@ -211,6 +211,9 @@
           <div class="cd-story__meta">
             <span v-for="b in storyMeta(s)" :key="b.text" class="mk-badge mk-badge--muted" :title="b.title">{{ b.text }}</span>
           </div>
+          <div v-if="storyAnchorFields(s).length" class="cd-story__anchor">
+            <div v-for="f in storyAnchorFields(s)" :key="f.label" class="cd-story__anchor-row"><span class="cd-story__anchor-k">{{ f.label }}</span><span class="cd-story__anchor-v">{{ f.value }}</span></div>
+          </div>
           <details v-if="hasStoryDeep(s)" class="cd-story__deep">
             <summary>故事大纲、隐藏误区与披露计划</summary>
             <div class="cd-story__deep-body">
@@ -356,6 +359,8 @@ import { isInternalTag, isPlaceholderCardKey, tagDisplayText } from './cardTags'
 import { personaDisplayName, cardDisplayTitle, isWallHiddenTag, tierLabel, TIER_RE, knowledgeLevelText, stripTemplateBackground } from './cardDisplay'
 import { plainMathText } from './plainText'
 import { askConfirm } from './useConfirm'
+import { storyAnchorFields } from './cardStoryAnchor'
+import './sim-responsive.css'
 import { useRowMenu } from './useRowMenu'
 
 /* 文案单源（R6 复读单源化）：hero 副文与来源徽章悬停释共用一份 */
@@ -393,7 +398,8 @@ interface CardDetail {
     disclosurePlan?: Record<string, unknown> | null
     domain: string | null
     intentType: string | null
-    schoolAnchor: string | null
+    /** 接口实际回传对象（textbook / examScope / schoolPace）；兼容历史 JSON 字符串 */
+    schoolAnchor: string | Record<string, unknown> | null
     budget: Record<string, unknown>
   }>
   materials: Array<{ kind: string; title: string }>
@@ -777,7 +783,6 @@ function storyMeta(s: CardDetail['stories'][number]): Array<{ text: string; titl
     const zh = INTENT_ZH[s.intentType] || s.intentType
     out.push({ text: `意图：${zh}`, title: `意图类型：${s.intentType}` })
   }
-  if (s.schoolAnchor) out.push({ text: s.schoolAnchor, title: s.schoolAnchor })
   const b = (s.budget || {}) as Record<string, unknown>
   const hasHorizon = b.horizon != null && String(b.horizon).trim() !== ''
   for (const [k, v] of Object.entries(b)) {
@@ -897,20 +902,15 @@ watch(liveRefreshSeq, () => { void load() })
   .cd-grid { grid-template-columns: minmax(0, 62fr) minmax(0, 38fr); align-items: start; }
 }
 
-/* 基础属性 4 列紧凑网格：短值不再一行一个 */
-.cd-basic {
-  display: grid;
-  /* 2026-12-05 走查：原先固定 4 列，字段只有 5 个时第二行只填 1 格，
-     「可用时间」孤零零占半宽、右边整片空着。改为按可用宽度自适应，
-     最少 2 列、每列下限 150px——5 个字段会排成 3+2 或 2+2+1，不再出现半行空洞。 */
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 1px;
-  background: var(--mk-line);
-}
+/* 基础属性：flex 换行，末行字段自动撑满；边框画在单元格上，空行不再露出容器灰底（SIM-12） */
+.cd-basic { display: flex; flex-wrap: wrap; gap: 0; border-top: 1px solid var(--mk-line); border-left: 1px solid var(--mk-line); }
 .cd-basic__cell {
+  flex: 1 1 150px;
   min-width: 0;
   padding: 8px 10px;
   background: var(--mk-surface);
+  border-right: 1px solid var(--mk-line);
+  border-bottom: 1px solid var(--mk-line);
   display: grid;
   gap: 2px;
 }
@@ -923,9 +923,6 @@ watch(liveRefreshSeq, () => { void load() })
   font-size: var(--mk-fs-body);
   font-weight: 700;
   color: var(--mk-ink);
-}
-@media (max-width: 760px) {
-  .cd-basic { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* 叙事背景：通栏整段，标签在上、正文不加粗 */
 .cd-narr { display: grid; gap: var(--wf-space-3); }

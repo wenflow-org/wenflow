@@ -42,14 +42,12 @@ export interface MetricsHistory {
 }
 
 export const metricsAPI = {
+  /* 2027-01-01 HOME-12：读取失败不再吞成 null（调用方无法区分「没数据」与「读取失败」，
+     导致四张 KPI 整块消失且没有错误说明）；唯一调用方 useLearningStateAuxLoads 已有 catch，
+     可据此展示「当前状态暂时无法读取」+ 读取失败占位 + 重试。 */
   async getCurrentState(): Promise<CurrentState | null> {
-    try {
-      const response = await api.get<CurrentState>('/state/current');
-      return response?.data || null;
-    } catch (error: unknown) {
-      console.error('获取学习状态失败:', error);
-      return null;
-    }
+    const response = await api.get<CurrentState>('/state/current');
+    return response?.data || null;
   },
 
   async getTrends(days: number = 30): Promise<TrendData> {

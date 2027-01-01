@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   askConfirm: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  copyText: vi.fn(async () => true),
   axiosGet: vi.fn(),
   axiosPost: vi.fn(),
 }))
@@ -53,6 +54,7 @@ vi.mock('@/api/admin/client', () => ({
 }))
 
 vi.mock('../useConfirm', () => ({ askConfirm: h.askConfirm }))
+vi.mock('@/utils/clipboard', () => ({ copyText: h.copyText }))
 
 vi.mock('@/utils/toast', () => ({
   toast: {
@@ -168,6 +170,8 @@ beforeEach(() => {
   h.askConfirm.mockReset()
   h.toastSuccess.mockReset()
   h.toastError.mockReset()
+  h.copyText.mockReset()
+  h.copyText.mockResolvedValue(true)
   h.axiosGet.mockReset()
   h.axiosPost.mockReset()
   h.list.mockResolvedValue(listResponse())
@@ -225,14 +229,33 @@ describe('运维工具 · 后台任务队列（B-07）', () => {
     expect(failed.find('.ot-job-error').text()).toBe('上游超时：provider timeout')
     expect(failed.find('.ot-job-error').attributes('title')).toBe('上游超时：provider timeout')
 
+    // 任务 ID 可一键复制（SYS-06）：复制钮在任务格里，行内处置按钮仍只在 .mk-actions 内
+    expect(failed.find('.ot-job__copy').text()).toBe('复制 ID')
+    expect(failed.find('.ot-job__copy').attributes('title')).toContain(FAILED_ID)
     // 可用操作：failed/cancelled → 重新排队；pending → 取消任务；running/completed 无动作
-    expect(failed.findAll('button').map((b) => b.text())).toEqual(['重新排队'])
-    expect(rowOf(wrapper, CANCELLED_ID).findAll('button').map((b) => b.text())).toEqual(['重新排队'])
-    expect(rowOf(wrapper, PENDING_ID).findAll('button').map((b) => b.text())).toEqual(['取消任务'])
-    expect(rowOf(wrapper, RUNNING_ID).findAll('button')).toHaveLength(0)
+    expect(failed.findAll('.mk-actions button').map((b) => b.text())).toEqual(['重新排队'])
+    expect(rowOf(wrapper, CANCELLED_ID).findAll('.mk-actions button').map((b) => b.text())).toEqual(['重新排队'])
+    expect(rowOf(wrapper, PENDING_ID).findAll('.mk-actions button').map((b) => b.text())).toEqual(['取消任务'])
+    expect(rowOf(wrapper, RUNNING_ID).findAll('.mk-actions button')).toHaveLength(0)
     expect(rowOf(wrapper, RUNNING_ID).text()).toContain('执行中')
     // 无最后错误的行给占位而非空白
     expect(rowOf(wrapper, PENDING_ID).find('.mk-na').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('任务 ID 复制：把完整 ID 写入剪贴板并给出回执；复制失败不静默', async () => {
+    const { wrapper } = await mountTools()
+    const copyBtn = rowOf(wrapper, FAILED_ID).find('.ot-job__copy')
+    await copyBtn.trigger('click')
+    await settle()
+    expect(h.copyText).toHaveBeenCalledWith(FAILED_ID)
+    expect(h.toastSuccess).toHaveBeenCalledWith(expect.stringContaining(FAILED_ID))
+    expect(copyBtn.text()).toBe('已复制')
+
+    h.copyText.mockResolvedValueOnce(false)
+    await copyBtn.trigger('click')
+    await settle()
+    expect(h.toastError).toHaveBeenCalledWith(expect.stringContaining('复制失败'))
     wrapper.unmount()
   })
 
@@ -358,7 +381,7 @@ describe('运维工具 · 后台任务动作（重排 / 取消）', () => {
     })
     h.list.mockResolvedValue(listResponse())
 
-    await rowOf(wrapper, FAILED_ID).findAll('button')[0].trigger('click')
+    await rowOf(wrapper, FAILED_ID).findAll('.mk-actions button')[0].trigger('click')
     await settle()
     expect(h.askConfirm).toHaveBeenCalledWith(expect.objectContaining({
       title: '重新排队后台任务',
@@ -376,7 +399,7 @@ describe('运维工具 · 后台任务动作（重排 / 取消）', () => {
   it('取消确认被拒：不调用 cancel；确认后取消 pending 并提示成功、重拉队列', async () => {
     const { wrapper } = await mountTools()
     h.askConfirm.mockResolvedValueOnce(false)
-    await rowOf(wrapper, PENDING_ID).findAll('button')[0].trigger('click')
+    await rowOf(wrapper, PENDING_ID).findAll('.mk-actions button')[0].trigger('click')
     await settle()
     expect(h.askConfirm).toHaveBeenCalledWith(expect.objectContaining({
       title: '取消待执行的后台任务',
@@ -389,7 +412,7 @@ describe('运维工具 · 后台任务动作（重排 / 取消）', () => {
     h.askConfirm.mockResolvedValueOnce(true)
     h.cancel.mockResolvedValueOnce({ data: { success: true, data: { id: PENDING_ID, status: 'cancelled' } } })
     h.list.mockResolvedValue(listResponse())
-    await rowOf(wrapper, PENDING_ID).findAll('button')[0].trigger('click')
+    await rowOf(wrapper, PENDING_ID).findAll('.mk-actions button')[0].trigger('click')
     await settle()
     expect(h.cancel).toHaveBeenCalledWith(PENDING_ID)
     expect(h.toastSuccess).toHaveBeenCalledWith(expect.stringContaining('已取消'))
@@ -403,7 +426,7 @@ describe('运维工具 · 后台任务动作（重排 / 取消）', () => {
     const message = '当前状态（completed）不能重新排队；仅 failed / cancelled 任务可重排'
     h.requeue.mockRejectedValueOnce(apiError(409, message, 'CONFLICT'))
 
-    await rowOf(wrapper, FAILED_ID).findAll('button')[0].trigger('click')
+    await rowOf(wrapper, FAILED_ID).findAll('.mk-actions button')[0].trigger('click')
     await settle()
     const alert = wrapper.find('.ot-action-error')
     expect(alert.exists()).toBe(true)
@@ -414,7 +437,7 @@ describe('运维工具 · 后台任务动作（重排 / 取消）', () => {
     expect(alert.text()).toContain('CONFLICT')
     // 列表未被错误清空，按钮恢复可用
     expect(wrapper.findAll('.ot-table tbody tr')).toHaveLength(4)
-    expect(rowOf(wrapper, FAILED_ID).findAll('button')[0].attributes('disabled')).toBeUndefined()
+    expect(rowOf(wrapper, FAILED_ID).findAll('.mk-actions button')[0].attributes('disabled')).toBeUndefined()
     // 关闭错误条
     await alert.find('.mk-alert__btn').trigger('click')
     await nextTick()
@@ -425,13 +448,13 @@ describe('运维工具 · 后台任务动作（重排 / 取消）', () => {
   it('取消失败（running/已变化）：409 展示原因；任务不存在 404 同样展示', async () => {
     const { wrapper } = await mountTools()
     h.cancel.mockRejectedValueOnce(apiError(409, '当前状态（running）不能取消；仅 pending 任务可取消，running 任务需等待租约过期回收', 'CONFLICT'))
-    await rowOf(wrapper, PENDING_ID).findAll('button')[0].trigger('click')
+    await rowOf(wrapper, PENDING_ID).findAll('.mk-actions button')[0].trigger('click')
     await settle()
     expect(wrapper.find('.ot-action-error').text()).toContain('当前状态不能取消（409）')
     expect(wrapper.find('.ot-action-error').text()).toContain('当前状态（running）不能取消')
 
     h.cancel.mockRejectedValueOnce(apiError(404, '后台任务不存在', 'NOT_FOUND'))
-    await rowOf(wrapper, PENDING_ID).findAll('button')[0].trigger('click')
+    await rowOf(wrapper, PENDING_ID).findAll('.mk-actions button')[0].trigger('click')
     await settle()
     expect(wrapper.find('.ot-action-error').text()).toContain('后台任务不存在（404）')
     expect(wrapper.find('.ot-action-error').text()).toContain('HTTP 404')

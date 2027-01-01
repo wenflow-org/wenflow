@@ -6,12 +6,19 @@
   与父级共享（双视图互斥渲染，共用同一份草稿与挂载列表）。
 -->
 <template>
-  <main class="entry">
+  <main ref="entryEl" class="entry">
     <div class="entry__hero">
       <div class="entry__hero-text">
         <h1>从一件真实的小事开始</h1>
         <p>说说你想解决什么，越具体越好。</p>
       </div>
+    </div>
+
+    <!-- GL-03（2027-01-01）：恢复失败不再只弹顶部 toast 并停留在坏 URL；入口内联错误条 + 重试，
+         重试走原 cid 重新拉取，不会因地址栏已清理而丢失目标。 -->
+    <div v-if="resumeFailure" class="errorbar errorbar--resume" role="alert">
+      <span class="errorbar__text">{{ resumeFailure }}</span>
+      <button type="button" class="errorbar__retry" @click="retryResume">重试</button>
     </div>
 
     <!-- stopped 与 failed 并行：主动停止不是「连接失败」，用独立文案（useGoalLive.stopped） -->
@@ -163,11 +170,16 @@
         </li>
       </ul>
     </div>
+    <!-- GL-01：窄屏入口由 .goal 自身滚动（壳层已为底部 dock 预留高度）；当内容超出一屏时给
+         一个固定在 dock 上方的可点提示，让「还有最近会话没露出来」可见、可一键下滑。 -->
+    <button v-if="scrollHint" type="button" class="entry__scroll-hint" @click="scrollEntryDown">
+      还有内容，上滑查看 <span aria-hidden="true">↓</span>
+    </button>
   </main>
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import MaterialUploadArea from '@/components/learning/MaterialUploadArea.vue';
 import type { UploadedMaterial } from '@/api/materials';
@@ -183,6 +195,8 @@ const materialCount = defineModel<number>('materialCount', { required: true });
 
 defineProps<{
   live: ReturnType<typeof useGoalLive>;
+  resumeFailure: string;
+  retryResume: () => void;
   stoppedWaitText: string;
   stoppedRetryLabel: string;
   entryPlaceholder: string;
@@ -202,6 +216,37 @@ defineProps<{
 }>();
 
 const entryInputEl = ref<HTMLTextAreaElement | null>(null);
+const entryEl = ref<HTMLElement | null>(null);
+/** GL-01：入口内容是否还有屏外部分（.goal 是窄屏滚动容器；桌面端 .goal 不滚动时为 false）。 */
+const scrollHost = ref<HTMLElement | null>(null);
+const scrollHint = ref(false);
+let resizeObserver: ResizeObserver | null = null;
+function updateScrollHint() {
+  const host = scrollHost.value;
+  if (!host) return;
+  scrollHint.value = host.scrollHeight - host.scrollTop - host.clientHeight > 8;
+}
+function scrollEntryDown() {
+  const host = scrollHost.value;
+  if (host) host.scrollBy({ top: Math.max(180, Math.round(host.clientHeight * 0.65)), behavior: 'smooth' });
+}
+onMounted(() => {
+  const host = entryEl.value?.closest('.goal') as HTMLElement | null;
+  scrollHost.value = host;
+  host?.addEventListener('scroll', updateScrollHint, { passive: true });
+  window.addEventListener('resize', updateScrollHint);
+  if (typeof ResizeObserver !== 'undefined' && entryEl.value) {
+    resizeObserver = new ResizeObserver(updateScrollHint);
+    resizeObserver.observe(entryEl.value);
+  }
+  void nextTick(updateScrollHint);
+});
+onBeforeUnmount(() => {
+  scrollHost.value?.removeEventListener('scroll', updateScrollHint);
+  window.removeEventListener('resize', updateScrollHint);
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+});
 function autogrow() {
   const el = entryInputEl.value;
   if (!el) return;

@@ -219,10 +219,16 @@ describe('知识图谱容器与顶距（2026-11-07 走查/二次/三次）：同
     expect(tpl.indexOf('mk-ge__side-toggle')).toBeGreaterThan(tpl.indexOf('mk-ge__side-title'));
   });
 
-  /* 2026-11-11 走查 P1：过密聚合图默认收窄到最近一条路径。
-     2026-11-30 再走查：页头不写「概念较多…」解释句，切回全部路径收进画布左上角路径下拉。 */
-  it('过密聚合图默认聚焦单条路径：页头不写解释句，全部路径回到下拉第一项', () => {
-    expect(km, '阈值没有收紧，1280 下仍是 40 节点挤一屏').toMatch(/AUTO_NARROW_CONNECTED_NODES = 24/);
+  /* 2027-01-01 HOME-01/06：桌面默认「全部路径」聚合全景，不再按节点数自动收窄到单条路径；
+     仅窄屏（≤720px）且聚合图过密时自动聚焦一条在学路径，并给说明 + 「查看全部路径（N 个概念）」出口。
+     页头仍不写「概念较多…」解释句，全部路径的概念数仍收进画布下拉第一项。 */
+  it('桌面默认全部路径聚合；仅窄屏（≤720）自动聚焦单条路径并提示，页头不写解释句', () => {
+    const autoFocus = strip(read('../knowledge-map/useKnowledgeMapAutoFocus.ts'));
+    expect(autoFocus, '窄屏收窄阈值丢了').toMatch(/AUTO_NARROW_CONNECTED_NODES = 24/);
+    expect(autoFocus, '窄屏判定断点不再是 720').toContain("matchMedia('(max-width: 720px)')");
+    expect(autoFocus, '桌面也会走进自动收窄').toContain('if (!narrowViewport.value) return');
+    expect(km, '自动聚焦逻辑又内联回宿主').toContain('useKnowledgeMapAutoFocus');
+    expect(km, '宿主又按节点数自动收窄了').not.toContain('AUTO_NARROW_CONNECTED_NODES = 24');
     expect(km, '页头又长出了「概念较多…」解释句').not.toContain('概念较多（');
     expect(km).not.toContain('km__note');
     expect(km).not.toContain('function showAllPaths');

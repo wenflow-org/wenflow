@@ -208,8 +208,41 @@ html[data-theme='dark'] .exec-test-tag { background: #313235; color: var(--mk-mu
   text-overflow: ellipsis;
   max-width: 260px;
 }
-.exec-stage--link { cursor: pointer; padding-block: 4px; margin-block: -4px; }
-.exec-stage--link:hover { color: var(--mk-blue-text); text-decoration: underline; }
+/* OPS-06（2027-01-01 B 端审查）：可下钻的 Skill 名此前静止态与不可点的流程节点完全同款
+   （都走 .exec-stage 的 --mk-table-primary 加粗），只有 hover 才变蓝下划线，观感不可点。
+   现在静止态就是链接：前景蓝（--mk-blue-text，暗色档已单独提亮，对比度达标）+
+   虚线下划线（不抢过正文实线）+ 行尾 ↗ 图标提示「跳走」；非链接的 .exec-stage 仍是普通文本。 */
+.exec-stage--link {
+  cursor: pointer;
+  padding-block: 4px;
+  margin-block: -4px;
+  color: var(--mk-blue-text, #2f6ae0);
+  text-decoration: underline;
+  text-decoration-style: dashed;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  text-decoration-color: color-mix(in srgb, var(--mk-blue-text, #2f6ae0) 55%, transparent);
+}
+.exec-stage--link::after {
+  content: '↗';
+  display: inline-block;
+  margin-left: 3px;
+  font-size: 0.86em;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--mk-blue-text, #2f6ae0);
+  text-decoration: none;
+}
+.exec-stage--link:hover {
+  color: var(--mk-blue);
+  text-decoration-style: solid;
+  text-decoration-color: currentColor;
+}
+.exec-stage--link:focus-visible {
+  outline: 2px solid var(--mk-blue);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
 /* 模型 / Tokens 独立列：单行截断（同为 inline span，需 inline-block 让截断生效；
    自动布局下同样给固定上限，模型名过长不撑列） */
 .exec-model__name {

@@ -135,7 +135,7 @@ function advisoryTitleOf(l: LearnLesson): string {
 }
 .cp-learn-tree__lesson {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--wf-space-2);
   width: 100%;
   padding: 7px 12px;
@@ -164,6 +164,7 @@ function advisoryTitleOf(l: LearnLesson): string {
 .cp-learn-tree__num {
   flex: none;
   min-width: 20px;
+  line-height: 1.45;
   font-family: var(--mk-mono);
   font-size: var(--mk-fs-micro);
   font-weight: 400;
@@ -172,7 +173,9 @@ function advisoryTitleOf(l: LearnLesson): string {
   letter-spacing: 0.02em;
 }
 .cp-learn-tree__lesson.is-active .cp-learn-tree__num { color: var(--mk-blue-text); }
-.cp-learn-tree__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* L-07（2027-01-01）：课次标题原先单行省略，1920 下 01/02/03 三条全截成残句、难以区分。
+   改为最多 3 行换行（序号已在左，标题整句可读）；390/≤900 仍单列。 */
+.cp-learn-tree__title { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
 /* 建议标记（2026-12-05）：琥珀小点 + 弱字，贴在课名右缘。
    它必须比课名弱、比序号略强——读者扫一列找「哪节有建议」时能一眼命中，
    但读正文时不会反复拽走注意力。已处理（adopted/dismissed）的再压一档，只用灰点。 */

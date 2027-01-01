@@ -61,5 +61,13 @@ export function useAchievementFilters(items: Ref<AchievementView[]>) {
     }
   );
   const emptyText = computed(() => achievementEmptyText(items.value, statusFilter.value, typeFilter.value));
-  return { statusFilter, typeFilter, hasActiveFilter, clearFilters, emptyText };
+  /** GL-12：空态给出下一步（不新增按钮出口；清除筛选仍归筛选栏，去学习路径是链接）。 */
+  const emptyHint = computed(() => {
+    if (!items.value.length) return '完成第一节学习课后，这里会点亮你的第一枚成就。';
+    if (statusFilter.value === 'unlocked') return '完成任意一节学习课后，就能解锁第一枚成就；也可以先看看「未解锁」里离你最近的那枚。';
+    if (statusFilter.value === 'locked') return '所有成就都已解锁，继续保持学习节奏。';
+    if (typeFilter.value) return '换一个类型看看，或点「清除筛选」查看全部成就。';
+    return '点「清除筛选」查看全部成就。';
+  });
+  return { statusFilter, typeFilter, hasActiveFilter, clearFilters, emptyText, emptyHint };
 }

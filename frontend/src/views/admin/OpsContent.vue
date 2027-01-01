@@ -1,5 +1,5 @@
 <template>
-  <div :class="embedded ? 'mk-page--fill oc-embedded' : 'mk-page mk-page--fill'">
+  <div :class="embedded ? 'mk-page--fill oc-embedded oc-host' : 'mk-page mk-page--fill oc-host'">
     <!-- 页头（mk-pagehead 标准形态，2026-10-03 用户拍板全站统一）：页名 + 读数卡带
          2026-12-05：数据范围从表格工具栏的绿开关提到页头——它管整页 KPI 与列表。 -->
     <MkPageHead v-if="!embedded" title="学习路径">
@@ -198,7 +198,7 @@
                        本页搜索虽支持 ID，但 ID 的真实来源是日志，不在列表里认。 -->
                 </div>
               </td>
-              <td v-if="!hiddenCols.has('user')">
+              <td v-if="!hiddenCols.has('user')" data-label="学习者">
                 <!-- 原型学习者格 .celluser = 首字母头像 + 姓名；tone 与行内虚拟/测试标记同语义
                      （MkCellAvatar 共享原语，同 GoalConversations 用户格） -->
                 <!-- 学习者格五页共用（2026-12-02）：姓名作为第 2 列统一 400 字重，
@@ -212,13 +212,13 @@
                   @select="openLearnerOf(p)"
                 />
               </td>
-              <td v-if="!hiddenCols.has('status')"><span class="mk-badge" :class="statusBadge(p.status)">{{ statusText(p.status) }}</span></td>
-              <td v-if="!hiddenCols.has('hours')">
+              <td v-if="!hiddenCols.has('status')" data-label="状态"><span class="mk-badge" :class="statusBadge(p.status)">{{ statusText(p.status) }}</span></td>
+              <td v-if="!hiddenCols.has('hours')" data-label="预计时长">
                 <!-- 等宽数字由 .mk-table td 的 tabular-nums 承担，不再需要私有类 -->
                 <span v-if="p.estimatedHours">~{{ p.estimatedHours }}h</span>
                 <span v-else class="mk-na">—</span>
               </td>
-              <td v-if="!hiddenCols.has('progress')" class="oc-c-progress">
+              <td v-if="!hiddenCols.has('progress')" class="oc-c-progress" data-label="进度">
                 <!-- 两行：上行进度条 + 右侧百分比，下行课程数与阶段数（2026-11-30）。
                      正常进行中不上绿色，满绿只留给真正 completed 的路径。 -->
                 <div class="oc-progress" :title="PROGRESS_SCOPE_HINT">
@@ -229,10 +229,10 @@
                   <span class="oc-progress__count mk-cell-sub">{{ progressCount(p) }}</span>
                 </div>
               </td>
-              <td v-if="!hiddenCols.has('updated')" :title="formatActivityAt(activityAt(p))">
+              <td v-if="!hiddenCols.has('updated')" :title="formatActivityAt(activityAt(p))" data-label="最近活动">
                 <span class="mk-cell-sub mk-cell-value">{{ activityAgo(activityAt(p)) }}</span>
               </td>
-              <td class="oc-c-act">
+              <td class="oc-c-act" data-label="操作">
                 <!-- 操作列（2026-10-27 统一）：每行一枚一级文字动作 + ⋯ 菜单。
                      失败行的一级动作 = 「重试生成」（这页唯一要动手的动作）；
                      其它行的一级动作 = 「详情」；其余（下线恢复 / 删除）收进 ⋯。 -->

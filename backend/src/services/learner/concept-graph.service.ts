@@ -101,8 +101,8 @@ export interface ConceptGraphDeps {
   listTraceMastery(userId: string): Promise<Array<{
     conceptId: string; masteryScore: number; stability: string; extractionCount: number; lastSeenAt: string | null;
   }>>;
-  /** 图视图：路径标题（供"按路径筛选"下拉） */
-  listPathTitles(pathIds: string[]): Promise<Array<{ id: string; title: string | null }>>;
+  /** 图视图：路径标题（供"按路径筛选"下拉）；status 供过滤已归档（已下线）路径，缺省视为存在且未归档 */
+  listPathTitles(pathIds: string[]): Promise<Array<{ id: string; title: string | null; status?: string | null }>>;
   /**
    * 图视图：概念 → 可直达练习锚点（收尾批 C11「去练习」直达）。
    * join 键 = milestones.conceptId（canonical 概念 id，跨表列）；每概念取首个**未完成**任务。
@@ -251,7 +251,7 @@ const defaultDeps: ConceptGraphDeps = {
   },
   listPathTitles: async (pathIds) => pathIds.length === 0 ? [] : prisma.learning_paths.findMany({
     where: { id: { in: pathIds } },
-    select: { id: true, title: true },
+    select: { id: true, title: true, status: true },
   }),
   // 去练习直达（收尾批 C11）：里程碑表自带 canonical conceptId 列，直接 join 首个未完成任务
   listPracticeAnchors: async (conceptIds) => {
@@ -619,7 +619,45 @@ export class ConceptGraphService {
       this.deps.listEdges({ userId, relations: [RELATION_PREREQUISITE, RELATION_PART_OF] }),
       this.deps.listTraceMastery(userId),
     ]);
-    const filteredEdges = options.pathId ? allEdges.filter((edge) => edge.pathId === options.pathId) : allEdges;
+    /* 路径候选与归档过滤（2027-01-01 C 端体验审查 HOME-01/02）：
+       - 下拉候选只列仍存在且**未归档**的路径（归档=已下线，学习端列表已不返回）；
+       - 「全部路径」聚合图同样排除归档路径的边与仅属于归档路径的概念，
+         否则下拉说 6 条路径、画布却混入 7 条归档路径的节点/关系与「建议先看」。
+       - 未传 pathId 的内部调用（管理端诊断等）按 pathId 直读时保持原样，不在这里拦。 */
+    const graphPathIds = new Set<string>();
+    for (const edge of allEdges) if (edge.pathId) graphPathIds.add(edge.pathId);
+    for (const concept of allConcepts) if (concept.originPathId) graphPathIds.add(concept.originPathId);
+    const pathTitles = await this.deps.listPathTitles([...graphPathIds]);
+    const titleById = new Map(pathTitles.map((item) => [item.id, item.title]));
+    const archivedPathIds = new Set(pathTitles.filter((item) => item.status === 'archived').map((item) => item.id));
+    const activePathIds = new Set([...graphPathIds].filter((id) => titleById.has(id) && !archivedPathIds.has(id)));
+    /* 2027-01-01 HOME-01/02 数据核查：概念/用户级边里还残留大量指向**已删除**路径（learning_paths
+       查无此 id，历史清理未删干净）的孤儿。它们在聚合图里同样不该出现：既不属任何在学路径，
+       也选不进下拉（旧实现只是不在下拉列，却仍把节点/边画进画布）。路径级边以「路径仍存在且未归档」判定。 */
+    const isVisiblePath = (id: string | null | undefined): boolean => !!id && titleById.has(id) && !archivedPathIds.has(id);
+    const isOrphanPath = (id: string | null | undefined): boolean => !!id && !titleById.has(id);
+
+    let filteredEdges: EdgeRow[];
+    if (options.pathId) {
+      filteredEdges = allEdges.filter((edge) => edge.pathId === options.pathId);
+    } else {
+      /* 用户级边（pathId=null）是跨路径投影：同一关系若只在归档/已删除路径下有路径级边，聚合视图里一并剔除；
+         没有路径级边可对照的（历史 replan 清边后残留）无法归因，保守保留。 */
+      const pathIdsByKey = new Map<string, Set<string>>();
+      for (const edge of allEdges) {
+        if (edge.pathId === null) continue;
+        const key = `${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`;
+        const list = pathIdsByKey.get(key) ?? new Set<string>();
+        list.add(edge.pathId);
+        pathIdsByKey.set(key, list);
+      }
+      filteredEdges = allEdges.filter((edge) => {
+        if (edge.pathId !== null) return isVisiblePath(edge.pathId);
+        const owners = pathIdsByKey.get(`${edge.fromConceptId}|${edge.toConceptId}|${edge.relation}`);
+        if (!owners || owners.size === 0) return true;
+        return [...owners].some((id) => isVisiblePath(id));
+      });
+    }
     // #92：用户级边（pathId=null）是跨路径投影，可能与路径级边同 (from,to,relation)。
     // 同一对概念只保留一条，优先路径级（带 pathId，可筛选、可挂「去练习」锚点）；
     // 只在没有路径级边时才用用户级边，避免图谱里出现重影边、边数虚高。
@@ -630,9 +668,15 @@ export class ConceptGraphService {
       if (!existing || (existing.pathId === null && edge.pathId !== null)) edgeByKey.set(key, edge);
     }
     const edges = [...edgeByKey.values()];
+    const edgeEndpointIds = new Set<string>();
+    for (const edge of edges) {
+      edgeEndpointIds.add(edge.fromConceptId);
+      edgeEndpointIds.add(edge.toConceptId);
+    }
 
     // 路径收敛：有 pathId 且存在有效边时，严格只保留当前路径有效边的端点（避免重跑残留节点）；
     // 仅当该路径完全无边时回退到 originPathId。
+    // 聚合视图：仅属于归档路径、且没有被任何在学路径的边引用的概念一并剔除。
     let concepts = allConcepts;
     if (options.pathId) {
       const inPath = new Set<string>();
@@ -643,6 +687,27 @@ export class ConceptGraphService {
       concepts = inPath.size > 0
         ? allConcepts.filter((c) => inPath.has(c.id))
         : allConcepts.filter((c) => c.originPathId === options.pathId);
+    } else if (archivedPathIds.size > 0 || pathTitles.length < graphPathIds.size) {
+      // 归档/已删除路径只通过「边归属」与「概念首次出现路径」两种关系进入聚合图：
+      // 被在学路径的边引用 → 保留；首次出现于归档或已删除路径、且没有被任何可见路径的边引用 → 隐藏。
+      // 没有任何边可归因的孤立概念沿用旧行为（origin 缺失/路径可见时保留）。
+      const allEdgeEndpointIds = new Set<string>();
+      const nonArchivedEdgeEndpointIds = new Set<string>();
+      for (const edge of allEdges) {
+        allEdgeEndpointIds.add(edge.fromConceptId);
+        allEdgeEndpointIds.add(edge.toConceptId);
+        // 只认路径级边：user 级跨路径投影不能替归档路径「保送」概念回聚合图
+        if (edge.pathId !== null && isVisiblePath(edge.pathId)) {
+          nonArchivedEdgeEndpointIds.add(edge.fromConceptId);
+          nonArchivedEdgeEndpointIds.add(edge.toConceptId);
+        }
+      }
+      concepts = allConcepts.filter((c) => {
+        if (edgeEndpointIds.has(c.id)) return true;
+        if (isOrphanPath(c.originPathId) || (c.originPathId !== null && archivedPathIds.has(c.originPathId))) return false;
+        if (allEdgeEndpointIds.has(c.id) && !nonArchivedEdgeEndpointIds.has(c.id)) return false;
+        return true;
+      });
     }
 
     const masteryByConcept = new Map(masteryRows.map((row) => [row.conceptId, row]));
@@ -671,23 +736,22 @@ export class ConceptGraphService {
     const nodeIds = new Set(ranked.map((c) => c.id));
     const keptEdges = edges.filter((edge) => nodeIds.has(edge.fromConceptId) && nodeIds.has(edge.toConceptId));
 
-    // 路径候选：边归属 ∪ 概念首次出现路径（用**全量**边，不受 pathId 筛选影响）
-    const pathIds = new Set<string>();
-    for (const edge of allEdges) if (edge.pathId) pathIds.add(edge.pathId);
-    for (const concept of allConcepts) if (concept.originPathId) pathIds.add(concept.originPathId);
-    const pathTitles = await this.deps.listPathTitles([...pathIds]);
-    const titleById = new Map(pathTitles.map((item) => [item.id, item.title]));
-    // 2026-11-04：只保留 learning_paths 里仍存在的路径。边/概念可能残留指向已删除路径的 pathId，
-    // 这类路径选进筛选后 concept-graph 会 404「路径不存在」、整块图谱不可用；不给不可用项留入口。
-    const paths = [...pathIds]
-      .filter((id) => titleById.has(id))
+    /* 路径候选（2026-11-04 只留仍存在的；2027-01-01 HOME-02 再排除已归档/已下线）：
+       边/概念可能残留指向已删除或归档路径的 pathId——选进筛选后要么 404 不可用，要么只读旧图，
+       都不该出现在下拉里；聚合视图的成分过滤见方法前段。用**全量**边，不受 pathId 筛选影响，
+       按某条路径筛选后候选仍完整（否则用户切过去就回不来）。 */
+    const paths = [...activePathIds]
       .map((id) => ({ id, title: titleById.get(id) ?? null }))
       .sort((a, b) => String(a.title ?? a.id).localeCompare(String(b.title ?? b.id)));
 
-    // 去练习直达（收尾批 C11）：节点带首个未完成任务锚点；同概念跨路径时优先其首次出现路径
+    // 去练习直达（收尾批 C11）：节点带首个未完成任务锚点；同概念跨路径时优先其首次出现路径。
+    // 2027-01-01：锚点只取当前可见路径集合（聚合=未归档路径；筛选=当前路径），
+    // 否则「去练习」可能把人带进已下线路径的任务（开课会被拒）。
     const practiceByConcept = new Map<string, PracticeAnchor>();
     if (this.deps.listPracticeAnchors) {
-      const anchors = await this.deps.listPracticeAnchors(ranked.map((concept) => concept.id));
+      const visiblePathIds = options.pathId ? new Set([options.pathId]) : activePathIds;
+      const anchors = (await this.deps.listPracticeAnchors(ranked.map((concept) => concept.id)))
+        .filter((anchor) => visiblePathIds.has(anchor.pathId));
       const grouped = new Map<string, PracticeAnchor[]>();
       for (const anchor of anchors) {
         const list = grouped.get(anchor.conceptId) ?? [];

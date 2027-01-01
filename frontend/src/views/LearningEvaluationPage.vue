@@ -158,19 +158,28 @@
              就无法直接决策（2026-09-25 移动框架：核心 CTA 不能藏在长内容底部）。
              ≤640 与卡内动作行互斥显示，桌面不受影响；写操作与卡内共用 handleAction -->
         <div v-if="!settleBlocked" class="evaluation-ctabar">
-          <!-- 已结算（taskCompleted）时条上不再有「完成任务」，此刻「继续练习」就是主操作，
-               补上实心蓝；未结算时它让位给「完成任务」，保持次级外观（一屏只有一个主按钮） -->
+          <!-- CL-05（2027-01-01 走查）：移动端主操作对齐桌面页头口径——已完成且有下一节时
+               「下一节 ›」是唯一主按钮（此前只在 ⋮ 菜单里，主按钮反而给了回到已学内容的
+               「继续练习」）；没有下一节时「继续练习」才是主按钮；未结算时由「核验完成」当主按钮。
+               CL-06：同一返回动作在桌面页头 / ⋮ 菜单 / 吸底条统一写「返回学习路径」。 -->
+          <button
+            v-if="taskCompleted && nextTask"
+            type="button"
+            class="evaluation-ctabar__btn evaluation-ctabar__btn--primary evaluation-ctabar__next"
+            :title="nextTask.title"
+            @click="goNextTask"
+          >下一节 ›</button>
           <button
             type="button"
             class="evaluation-ctabar__btn"
-            :class="{ 'evaluation-ctabar__btn--primary': taskCompleted }"
+            :class="{ 'evaluation-ctabar__btn--primary': taskCompleted && !nextTask }"
             :disabled="completeTaskBusy"
             @click="handleAction('continue-task')"
           >继续练习</button>
-          <button type="button" class="evaluation-ctabar__btn evaluation-ctabar__btn--link" aria-label="返回学习路径" :disabled="completeTaskBusy" @click="handleAction('end')">返回</button>
           <!-- 已结算的任务不再给「完成任务」（2026-11-04 移动吸底条与桌面卡对齐）：桌面卡已在 taskCompleted 时
                收起该按钮，此处若常驻会与「下面两项不会重复推进」提示矛盾并允许重复提交结算 -->
           <button v-if="!taskCompleted" type="button" class="evaluation-ctabar__btn evaluation-ctabar__btn--primary" :disabled="completeTaskBusy" @click="handleAction('complete-task')">{{ completeTaskBusy ? '提交中…' : '核验完成' }}</button>
+          <button type="button" class="evaluation-ctabar__btn evaluation-ctabar__btn--link" aria-label="返回学习路径" :disabled="completeTaskBusy" @click="handleAction('end')">返回学习路径</button>
         </div>
 
         <!-- 你的感受移到课堂回看之后（2026-11-28 用户反馈）：评价动作放在页面最末——

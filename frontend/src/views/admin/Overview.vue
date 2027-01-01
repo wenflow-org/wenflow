@@ -1132,10 +1132,10 @@ html[data-theme='dark'] .loop__fail { background: var(--mk-surface-2); }
 .rankrow--todo--warn { border-left-color: var(--mk-amber); }
 .rankrow--todo--muted { border-left-color: var(--mk-line); }
 .todo-main { display: flex; align-items: center; gap: var(--wf-space-2); min-width: 0; }
+/* 主句不再单行省略（SH-07）：触屏没有 hover，截断后看不到处理依据；全视口允许折行，title 仍保留全文。 */
 .todo-text {
-  min-width: 0;
-  font-size: var(--mk-fs-micro); color: var(--mk-muted);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  min-width: 0; font-size: var(--mk-fs-micro); color: var(--mk-muted);
+  white-space: normal; overflow-wrap: anywhere; line-height: 1.5;
 }
 /* 待办动作按钮（与同页「进入 →」「用户账号 →」统一走 mk-btn mk-btn--sm） */
 .todo-act {

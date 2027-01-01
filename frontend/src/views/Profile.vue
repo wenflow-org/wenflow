@@ -1,12 +1,7 @@
 <template>
   <CapabilityShell title="账户">
     <div class="profile-page">
-      <div v-if="!profileLoading && profileLoadError" class="uc-card">
-        <div class="uc-errorbar" role="alert">
-          {{ profileLoadError }}
-          <button type="button" class="uc-errorbar__retry" @click="loadUserProfile">重新加载</button>
-        </div>
-      </div>
+      <ProfileLoadError v-if="!profileLoading && profileLoadError" :message="profileLoadError" @retry="loadUserProfile" />
 
       <div v-if="profileLoading" class="uc-loading">
         <span class="uc-spinner"></span>
@@ -113,6 +108,7 @@ import { onMounted, ref } from 'vue'
 import { BookOpen, ScrollText } from 'lucide-vue-next'
 import CapabilityShell from '@/components/user/CapabilityShell.vue'
 import ProfileNameEditor from '@/components/user/ProfileNameEditor.vue'
+import ProfileLoadError from '@/components/user/ProfileLoadError.vue'
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue'
 import request from '@/utils/api'
 import { learningAPI } from '@/api/learning'
@@ -198,7 +194,6 @@ const user = ref({
 })
 const profileLoading = ref(true)
 const profileLoadError = ref('')
-// 用户名编辑
 const editingName = ref(false)
 onMounted(async () => {
   await loadUserProfile()
@@ -227,7 +222,10 @@ async function loadUserProfile() {
   profileLoadError.value = ''
   try {
     await userStore.fetchProfile()
-    if (!userStore.user) throw new Error('未返回账户信息')
+    if (!userStore.user) {
+      profileLoadError.value = '无法读取账户信息，请稍后重试。'
+      return
+    }
     user.value = {
       name: userStore.user.name,
       email: userStore.user.email,
@@ -236,7 +234,9 @@ async function loadUserProfile() {
       lastLoginAt: (userStore.user as any).lastLoginAt || null
     }
   } catch (error: any) {
-    profileLoadError.value = getErrorMessage(error, '无法读取账户信息，请稍后重试。')
+    /* ACC-12：内部式文案（「未返回账户信息」/空 message）不外露，走用户口径兜底 */
+    const message = getErrorMessage(error, '')
+    profileLoadError.value = !message || message === '未返回账户信息' ? '无法读取账户信息，请稍后重试。' : message
   } finally {
     profileLoading.value = false
   }
@@ -255,8 +255,8 @@ function onNameSaved(name: string) {
   gap: var(--wf-space-4);
   min-width: 0;
   /* 2026-12-05 走查：个人信息卡横跨 1000px+，内容全挤在左侧不到 1/5，右边一整条空带。
-     账户页是「读自己资料」的窄内容页，收到 820px 后头卡、KPI、菜单三块自然同宽对齐。 */
-  max-width: 820px;
+     账户页是窄内容页，收到 760px（ACC-06：与设置页统一，分段器经 .uc__segrow--narrow 同轨居中）。 */
+  max-width: 760px;
   width: 100%;
   margin-inline: auto;
 }

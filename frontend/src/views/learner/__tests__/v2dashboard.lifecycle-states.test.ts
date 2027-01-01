@@ -117,7 +117,7 @@ describe('学习台全生命周期状态检查', () => {
       paths: [makePath()],
       stats: { state: { ktl: 26.1 }, suggestion: { level: 'optimal', message: '学习状态极佳', action: '继续当前学习节奏' } },
     });
-    expect(w.find('.week__state').text()).toContain('当前状态：充沛');
+    expect(w.find('.week__state').text()).toContain('当前状态：精力充沛');
     expect(w.find('.state-tag').exists()).toBe(false);
     expect(w.find('.tip').exists()).toBe(false);
   });

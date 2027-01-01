@@ -60,7 +60,9 @@ type Wrapper = Awaited<ReturnType<typeof mountAch>>;
 async function mountAch(items: unknown[] = MIXED, query: Record<string, unknown> = {}) {
   h.route.query = { ...query };
   getMock.mockResolvedValue({ success: true, data: items });
-  const w = mount(V2Achievements);
+  const w = mount(V2Achievements, {
+    global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } }
+  });
   await flushPromises();
   await nextTick();
   return w;
@@ -99,6 +101,8 @@ describe('R13 成就页：空态文案按当前筛选动态解释', () => {
     await chip(w, '已解锁').trigger('click');
     await nextTick();
     expect(emptyMsg(w)).toBe('还没有已解锁的成就');
+    expect(w.find('.empty__hint').text()).toContain('完成任意一节学习课');
+    expect(w.find('.empty__go').attributes('href')).toBe('/learning-paths');
     expect(w.text()).not.toContain('这个分类下还没有成就');
     // 空态不再自带「查看全部」按钮；整页只有一个清空状态+类型的出口
     expect(w.find('.empty button').exists()).toBe(false);

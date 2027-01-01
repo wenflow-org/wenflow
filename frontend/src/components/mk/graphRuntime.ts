@@ -16,13 +16,18 @@ export function layeredLabelWrap(
   fontSize: number,
   basePerLine: number
 ): { perLine: number; lines: number } {
-  if (!(pitch > 0) || pitch >= 150) return { perLine: basePerLine, lines: 2 }
-  const fit = Math.floor((pitch - 8) / (fontSize + 1))
+  if (!(pitch > 0)) return { perLine: basePerLine, lines: 2 }
+  /* 2027-01-01 HOME-06：列距 ≥150 时旧实现直接放 basePerLine（小图 14 字≈176px），
+     实测 182px 列距下相邻层的两条长标签只剩 ~12px、读作首尾粘连。统一按列距预算折行：
+     预留左右 padding 8px + 相邻标签间隙 24px，每字按 fontSize + 1 估算。 */
+  const fit = Math.max(5, Math.floor((pitch - 32) / (fontSize + 1)))
   /* 极窄列距（23 节点/49 边、8~10 层图打开侧栏后）：三行标签高 48px，已贴近/超过
      缩放后的行距（约 40~55px），会和下一行节点/标签顶在一起。降到两行（约 32px）
      并放宽到最少 5 字，让标签落回行距内。 */
-  if (pitch < 100) return { perLine: Math.max(5, Math.min(basePerLine, fit)), lines: 2 }
-  return { perLine: Math.max(6, Math.min(basePerLine, fit)), lines: 3 }
+  if (pitch < 100) return { perLine: Math.min(basePerLine, fit), lines: 2 }
+  if (pitch < 150) return { perLine: Math.min(basePerLine, fit), lines: 3 }
+  if (pitch < 200) return { perLine: Math.min(basePerLine, fit), lines: 2 }
+  return { perLine: basePerLine, lines: 2 }
 }
 
 export function resolveGraphLabelWrap(args: {
