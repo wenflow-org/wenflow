@@ -140,10 +140,14 @@ describe('SIM-01/02/04/05/08/09/10/11/12 · 移动端与大屏样式契约', () 
     expect(css).toContain('gap: 6px;');
   });
 
-  it('2560 大屏限宽 + 卡片墙升 5 列', () => {
+  it('2560 大屏卡片墙升 5 列；一级页不再各自限宽（2027-01-02 用户反馈）', () => {
     expect(css).toContain('@media (min-width: 2000px)');
     expect(css).toContain('.mk-page.vlc-page .vlc-wall { grid-template-columns: repeat(5, minmax(0, 1fr)); }');
-    expect(css).toContain('.mk-page.sa { max-width: 1520px; }');
+    /* 根因：SIM-08 曾给 skills/vl/vlc/sa/orch 五个一级页各自 max-width（1520~2000）并居中；
+       2851 宽下主内容区 2615，学习者卡库只有 1960，而总览/用户/会话/设置是 2615 通栏。
+       锁死：不许再按一级页写 max-width 或 margin-inline:auto，统一走 .mk-page 通栏。 */
+    expect(css, '一级页各自限宽会让同一后台出现多个版心款式').not.toMatch(/max-width:\s*(1520|1720|1960|2000)px/);
+    expect(css).not.toContain('margin-inline: auto;');
   });
 
   it('人设表改 flex 换行、故事锚点键值允许换行', () => {

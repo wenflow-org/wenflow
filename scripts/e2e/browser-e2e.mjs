@@ -510,6 +510,55 @@ async function adminSuite(b) {
     assert("深→浅：所有组件同一帧到位（≤100ms）", s2.firstAll !== null && s2.firstAll <= 100, "firstAll=" + s2.firstAll + "ms; 首帧未到位=" + s2.firstBad.join(","));
     note("深→浅：" + s2.count + " 个关键元素，首个全部到位帧 " + s2.firstAll + "ms");
   });
+  await step("B17", "admin 一级页统一通栏：2851/2560 不再各自限宽，3840 统一 2800", async () => {
+    attach(p);
+    const widePages = [
+      { path: "/admin/overview", name: "平台总览" },
+      { path: "/admin/people", name: "用户账号" },
+      { path: "/admin/virtual-learner-cards", name: "学习者卡库" },
+      { path: "/admin/virtual-learners", name: "虚拟学习者" },
+      { path: "/admin/skills", name: "Skill 目录" },
+      { path: "/admin/session-audit", name: "会话评审报告" },
+      { path: "/admin/orchestrator", name: "字段流转" },
+      { path: "/admin/teaching-sessions", name: "教学会话" },
+      { path: "/admin/system-settings", name: "系统设置" }
+    ];
+    const measure = () => p.evaluate(() => {
+      const page = document.querySelector(".mk-page");
+      const main = document.querySelector(".mshell__content");
+      if (!page || !main) return null;
+      const r = (e) => { const b = e.getBoundingClientRect(); return { x: Math.round(b.x), w: Math.round(b.width), right: Math.round(b.right) }; };
+      return { page: r(page), main: r(main), maxW: getComputedStyle(page).maxWidth, innerW: innerWidth, scrollW: document.documentElement.scrollWidth };
+    });
+    for (const vp of [{ width: 2851, height: 1470 }, { width: 2560, height: 1440 }]) {
+      await p.setViewportSize(vp);
+      for (const pg of widePages) {
+        if (vp.width === 2560 && !["/admin/virtual-learner-cards", "/admin/virtual-learners", "/admin/skills", "/admin/session-audit", "/admin/orchestrator"].includes(pg.path)) continue;
+        await go(p, pg.path, 1900);
+        const m = await measure();
+        if (!m) { skip("未找到 .mk-page / .mshell__content"); return; }
+        assert(vp.width + " " + pg.name + " 内容区与主区同宽", Math.abs(m.page.w - m.main.w) <= 1, "page=" + m.page.w + " main=" + m.main.w);
+        assert(vp.width + " " + pg.name + " 左缘与主区对齐", Math.abs(m.page.x - m.main.x) <= 1, "page.x=" + m.page.x + " main.x=" + m.main.x);
+        assert(vp.width + " " + pg.name + " 不再有页面级 max-width", m.maxW === "none", "maxWidth=" + m.maxW);
+        assert(vp.width + " " + pg.name + " 无横向溢出", m.scrollW <= m.innerW + 1, "scrollW=" + m.scrollW + " innerW=" + m.innerW);
+        if (vp.width === 2851 && pg.path === "/admin/virtual-learner-cards") {
+          await shot(p, "B17-vlc-2851");
+          note("2851 学习者卡库 page.w=" + m.page.w + "（主区 " + m.main.w + "）");
+        }
+      }
+    }
+    await p.setViewportSize({ width: 3840, height: 2160 });
+    for (const pg of [widePages[0], widePages[2], widePages[4]]) {
+      await go(p, pg.path, 1900);
+      const m = await measure();
+      if (!m) { skip("未找到 .mk-page / .mshell__content"); return; }
+      assert("3840 " + pg.name + " 统一 2800 可读栏宽", m.page.w === 2800, "page.w=" + m.page.w);
+      const mainCenter = m.main.x + m.main.w / 2;
+      assert("3840 " + pg.name + " 版心在主区内居中", Math.abs((m.page.x + m.page.w / 2) - mainCenter) <= 1, "centerDiff=" + Math.round(Math.abs((m.page.x + m.page.w / 2) - mainCenter)));
+      assert("3840 " + pg.name + " 全局 max-width=2800", m.maxW === "2800px", "maxWidth=" + m.maxW);
+    }
+    note("2851 主区 2615：9 个一级页全部通栏；2560 主区 2324：5 个原限宽页全部通栏；3840：全部统一 2800 居中");
+  });
   await ctx.close();
 }
 

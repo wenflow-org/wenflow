@@ -2,21 +2,13 @@
    只作用于本区域页面根类（.skills-host / .vlc-page / .vl-host / .sa / .orch-host / .cd），
    不改共享原语与 admin-shell。 */
 
-/* ===== SIM-08：2560 大屏限宽阅读区 / 卡片栅格升级 ===== */
+/* ===== SIM-08：2560 大屏卡片栅格升级（限宽已于 2027-01-02 撤除） =====
+   这里曾给 5 个一级页各自限宽并居中（skills/vl 1720、vlc 1960、sa 1520、orch 2000）。
+   实测 2851 宽下：主内容区 2615，学习者卡库只有 1960（两侧各空 327px），而平台总览、用户账号、
+   教学会话、系统设置等一级页是 2615 通栏——同一后台一级页出现多个版心款式（用户反馈）。
+   现撤掉全部按页面的 max-width/居中，统一回到 .mk-page 通栏；≥3000 的全局 2800 可读栏宽仍由
+   mk-primitives/part-01.css 的 .mk-page 单一规则管理。只保留卡片栅格升级。 */
 @media (min-width: 2000px) {
-  .mk-page.skills-host,
-  .mk-page.vl-host,
-  .mk-page.vlc-page,
-  .mk-page.sa,
-  .mk-page.orch-host {
-    width: 100%;
-    margin-inline: auto;
-  }
-  .mk-page.skills-host { max-width: 1720px; }
-  .mk-page.vl-host { max-width: 1720px; }
-  .mk-page.vlc-page { max-width: 1960px; }
-  .mk-page.sa { max-width: 1520px; }
-  .mk-page.orch-host { max-width: 2000px; }
   .mk-page.vlc-page .vlc-wall { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 

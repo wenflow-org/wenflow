@@ -985,7 +985,7 @@ watch(() => route.query.session, (val) => {
 </script>
 
 <style scoped>
-/* 页面内容随控制台内容区铺满（2026-12-11 二轮走查）；>2000px 的限宽见 sim-responsive.css。 */
+/* 页面内容随控制台内容区铺满（2026-12-11 二轮走查）；2027-01-02 起一级页统一通栏，不再单独限宽。 */
 .sa-query,
 .sa-confirm,
 .sa-pending,
