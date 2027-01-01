@@ -22,14 +22,19 @@ export function useNotifReadState<T extends NotifReadItem>(items: Ref<T[]>, unre
     }
   }
 
+  /** 同一条通知已有读请求在途时复用结果，避免双击重复 POST / 未读数重复扣减 */
+  const pendingReads = new Set<string>();
   async function markNotifRead(n: NotifReadItem): Promise<void> {
-    if (n.isRead) return;
+    if (n.isRead || pendingReads.has(n.id)) return;
+    pendingReads.add(n.id);
     try {
       await api.post(`/notifications/${encodeURIComponent(n.id)}/read`);
       n.isRead = true;
       unreadCount.value = Math.max(0, unreadCount.value - 1);
     } catch {
       toast.error('标记已读失败，本条仍为未读，请重试。');
+    } finally {
+      pendingReads.delete(n.id);
     }
   }
 

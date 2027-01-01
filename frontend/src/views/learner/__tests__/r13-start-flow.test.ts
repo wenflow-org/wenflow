@@ -280,7 +280,7 @@ describe('R13-B 首次引导第 4/4 步只保留一个次级出口', () => {
     w.unmount();
   });
 
-  it('主 CTA 收尾期间点「先看看学习台」不会重复提交/抢路由', async () => {
+  it('主 CTA 收尾等待回写时立即导航，且收尾期间点「先看看学习台」不会重复提交', async () => {
     let release: (value: unknown) => void = () => undefined;
     postMock.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
     const w = mountOnboarding();
@@ -290,6 +290,9 @@ describe('R13-B 首次引导第 4/4 步只保留一个次级出口', () => {
     await w.find('.ob__cta').trigger('click');
     await flushPromises();
     expect(w.find('.ob__cta').text()).toContain('正在进入');
+    // 2026-12-31 修复：回写接口不应阻塞导航（弱网最长 60s 卡在引导页）
+    expect(replaceMock).toHaveBeenCalledTimes(1);
+    expect(replaceMock).toHaveBeenCalledWith('/goal-conversation');
     await w.find('.ob__goal').trigger('click');
     await flushPromises();
     expect(postMock).toHaveBeenCalledTimes(1);
@@ -298,7 +301,6 @@ describe('R13-B 首次引导第 4/4 步只保留一个次级出口', () => {
     release({ success: true, data: {} });
     await flushPromises();
     expect(replaceMock).toHaveBeenCalledTimes(1);
-    expect(replaceMock).toHaveBeenCalledWith('/goal-conversation');
     w.unmount();
   });
 });

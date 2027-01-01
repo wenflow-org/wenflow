@@ -338,7 +338,8 @@ async function refreshUnread() {
 function notifLoadMore() { notifPage.value += 1; void notifLoad(false); }
 const { readAllBusy, notifReadAll, markNotifRead } = useNotifReadState(notifItems, unreadCount);
 async function onNotifClick(n: NotifItem) {
-  await markNotifRead(n);
+  // 已读回写不阻塞跳转（慢网/接口挂起时旧实现最长等 60s 才跳）；失败由 markNotifRead 自己 toast
+  void markNotifRead(n);
   const link = n.link;
   if (!link) return;
   // 仅放行 http(s) 与站内相对路径；javascript:/data: 等危险 scheme 一律丢弃。

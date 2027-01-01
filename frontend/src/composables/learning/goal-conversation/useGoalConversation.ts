@@ -12,6 +12,7 @@ import { askConfirm } from '@/views/admin/useConfirm';
 import { toast } from '@/utils/toast';
 import { proposalEntryCopy } from '@/views/learner/goalStageCopy';
 import { useGoalLive } from '@/views/learner/useGoalLive';
+import { getMaterialLibrary } from '@/api/materials';
 import { useGoalViewport } from './useGoalViewport';
 import { useGoalMaterials } from './useGoalMaterials';
 import { useGoalInput } from './useGoalInput';
@@ -59,8 +60,14 @@ export function useGoalConversation() {
   const editing = useGoalMessageEditing(live);
   const generation = useGoalGenerationTracking(live, recentGoalsUserId, proposal.phase, router, proposal.autoOpenDone);
   const { restoreGenTracking } = generation;
+  /* 任何关闭 done 面板的方式（×、Esc、点遮罩）都取消自动进入；只用按钮关闭时原先才会停止计时。 */
+  watch(() => proposal.proposalDismissed.value, (dismissed) => {
+    if (dismissed) generation.cancelAutoEnter();
+  });
   const scenes = useGoalScenes();
-  const recent = useGoalRecentGoals(live, route, router, recentGoalsUserId, generation, () => resetToEntry());
+  const recent = useGoalRecentGoals(live, route, router, recentGoalsUserId, generation, () => resetToEntry(), () => {
+    proposal.autoOpenDone.value = false;
+  });
 
   const entryCopy = computed(() => proposalEntryCopy());
 
@@ -163,6 +170,8 @@ export function useGoalConversation() {
   }
 
   async function doResume() {
+    // 「继续规划」是回看旧会话：不重弹成功面板、不自动跳路径（与深链恢复同口径）
+    proposal.autoOpenDone.value = false;
     await live.resume();
   }
 
@@ -232,7 +241,26 @@ export function useGoalConversation() {
     // 生成跟踪恢复（P22 缺陷2）：本地记着 pathId 且仍在生成 → 重显 pill 并续轮询。
     // 放 onMounted（而非 immediate watcher）：genTrack 声明在下方，避免引用未初始化绑定。
     void restoreGenTracking();
+    void preattachMaterialFromQuery();
   });
+
+  /** 资料库「去规划 →」带来的 ?materialId：进入目标页即预挂载该上传资料，随后清掉查询串。 */
+  async function preattachMaterialFromQuery() {
+    const materialId = typeof route.query.materialId === 'string' ? route.query.materialId.trim() : '';
+    if (!materialId) return;
+    try {
+      const data = await getMaterialLibrary();
+      const item = data.items.find((m) => m.id === materialId && m.origin !== 'web');
+      if (item && materials.attachedMaterials.value.length < 3 && !materials.attachedMaterials.value.some((m) => m.id === item.id)) {
+        materials.attachedMaterials.value = [...materials.attachedMaterials.value, item];
+      }
+      const query = { ...route.query };
+      delete query.materialId;
+      await router.replace({ path: route.path, query });
+    } catch {
+      /* 资料库暂时不可用不阻塞规划；保留原查询串，刷新后可重试 */
+    }
+  }
 
   onBeforeUnmount(() => {
     window.removeEventListener('keydown', proposal.onProposalKey);

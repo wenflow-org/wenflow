@@ -28,6 +28,10 @@
       <div class="state__actions">
         <button type="button" class="btn-primary" @click="loadStatus">重新查询</button>
       </div>
+      <div class="switch">
+        <span>已有账号？</span>
+        <router-link :to="loginTo" replace class="switch__link">立即登录</router-link>
+      </div>
     </div>
 
     <form v-else class="form" :aria-busy="loading" @submit.prevent="handleRegister">

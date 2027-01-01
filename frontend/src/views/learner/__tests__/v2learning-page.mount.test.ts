@@ -206,12 +206,13 @@ describe('V2LearningPage 挂载回归', () => {
     expect(aiMsgs).toHaveLength(1);
     expect(aiMsgs[0].text()).toContain('可见范围');
 
-    // peer 标记消息进伴学浮窗（未展开 → 悬浮球）
+    // peer 标记消息进伴学浮窗（小测占用输入区 → 小测卡内的「问伴学」入口）
     // 2026-12-05 走查：续课卡收成一行轻提示（class=resume-line），不再是 oscene 大卡
     expect(w.find('.tutor__resume').exists()).toBe(false);
     expect(w.find('.resume-line').exists()).toBe(true);
     expect(w.find('.oscene').exists()).toBe(false);
-    expect(w.find('.peerfab').exists()).toBe(true);
+    expect(w.find('.composer__peer-side').exists()).toBe(false);
+    expect(w.find('.checkpoint__peer').text()).toBe('问伴学');
 
     // 待处理检查点回填可见（标题 + 选项）
     expect(w.find('.checkpoint').exists()).toBe(true);

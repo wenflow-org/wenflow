@@ -10,7 +10,7 @@
         <!-- 加载失败 / 会话不存在时收起整组动作（2026-12-03 多分辨率走查 P3-3）：错误态下
              没有报告可导出、也没有课堂可「继续练习 / 完成任务」，留着就是三颗点了只会报错的
              主按钮。退出路径由下方错误区自己给（重试 / 返回学习路径）。 -->
-        <div v-if="!error" class="evaluation-head__actions">
+        <div v-if="!error && !loading" class="evaluation-head__actions">
           <button type="button" class="btn-ghost" :disabled="exportingImage" @click="exportImage">{{ exportingImage ? '导出中…' : '导出图片' }}</button>
           <button type="button" class="btn-ghost" @click="exportPdf">{{ EXPORT_PDF_LABEL }}</button>
           <!-- 推进动作从卡尾上移到固定操作栏（2026-11-06 走查）：卡尾那组「分割线 + 已计入进度的
@@ -39,7 +39,7 @@
           >{{ completeTaskBusy ? '提交中…' : '核验完成' }}</button>
           <button type="button" class="btn-ghost" @click="() => goBackToPath()">返回学习路径</button>
         </div>
-        <ImmersiveMenu v-if="!error">
+        <ImmersiveMenu v-if="!error && !loading">
           <button type="button" class="evaluation-head__pop-item" :disabled="exportingImage" @click="pickHeadMenu('image')">{{ exportingImage ? '导出中…' : '导出图片' }}</button>
           <button type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('pdf')">{{ EXPORT_PDF_LABEL }}</button>
           <button v-if="taskCompleted && nextTask" type="button" class="evaluation-head__pop-item" @click="pickHeadMenu('next')">下一节 ›</button>

@@ -14,6 +14,7 @@
         <div class="library__head-main">
           <h1>资料库</h1>
           <p v-if="!loading && !loadError" class="library__sub">{{ summaryText }}</p>
+          <p v-if="!loading && !loadError" class="library__rules">{{ uploadRulesText }}</p>
         </div>
         <!-- 「上传资料」每屏只保留一个入口（2026-11-04：空资料库时页头 PRIMARY 与空态居中 CTA
              同屏重复）——空态显示居中 CTA，有资料后本按钮是唯一入口。同 V2LearningPaths。 -->
@@ -125,7 +126,7 @@
             </div>
             <div class="lib-card__actions">
               <router-link
-                v-if="!item.usage?.pathCount"
+                v-if="!item.usage?.pathCount && item.origin !== 'web'"
                 :to="{ path: '/goal-conversation', query: { materialId: item.id } }"
                 class="lib-action lib-action--primary"
               >去规划 →</router-link>
@@ -569,6 +570,13 @@ onMounted(load);
   color: var(--muted);
   font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.5;
+}
+
+.library__rules {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.55;
 }
 
 .library__upload {

@@ -100,7 +100,8 @@
             </span>
           </button>
           <!-- 重新开始依赖活会话（2026-11-03 锁课走查）：没开起来时点它只会空转 -->
-          <button type="button" class="learn__menu-item learn__menu-item--danger" v-if="session" @click="emit('restart')">
+          <!-- 已结算（completed/superseded）会话后端拒绝 reset；完成态不再给必失败的「重学本节」 -->
+          <button type="button" class="learn__menu-item learn__menu-item--danger" v-if="session && !completed" @click="emit('restart')">
             <span class="learn__menu-lead">
               <svg class="learn__menu-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
               <span>重学本节</span>

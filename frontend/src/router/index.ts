@@ -411,7 +411,7 @@ router.beforeEach(async (to, from, next) => {
 
   // 普通用户路由检查
   if (to.meta.requiresAuth && !hasSession && !projectionToken) {
-    next({ path: '/login', query: { redirect: to.fullPath } });
+    next({ path: '/login', query: { redirect: to.fullPath }, replace: true });
     return;
   }
 

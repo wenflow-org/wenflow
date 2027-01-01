@@ -23,7 +23,8 @@ export function useGoalRecentGoals(
   router: Router,
   recentGoalsUserId: Ref<string | null>,
   generation: Pick<ReturnType<typeof useGoalGenerationTracking>, 'genTrack' | 'stopGenPolling' | 'restoreGenTracking'>,
-  resetToEntry: () => void
+  resetToEntry: () => void,
+  markOpeningOldSession: () => void = () => {}
 ) {
   /* 最近会话：本地留存当前账号最近 5 次会话的 id 与首句摘要；旧共享键不迁移。 */
   const recentGoals = ref<RecentGoalEntry[]>([]);
@@ -78,6 +79,8 @@ export function useGoalRecentGoals(
     const ownerId = recentGoalsUserId.value;
     if (!ownerId) return;
     const generationAtStart = recentGoalsLoadGeneration;
+    // 打开旧会话不是本次新生成：不得重弹「路径已创建」或触发自动进入
+    markOpeningOldSession();
     const ok = await live.resumeById(id);
     if (recentGoalsUserId.value !== ownerId || generationAtStart !== recentGoalsLoadGeneration) return;
     if (!ok) {

@@ -84,7 +84,8 @@ describe('LearningEvaluationPage「继续练习」入口（P27）', () => {
 
     await w.find('.evaluation-head__continue').trigger('click');
     await flushPromises();
-    expect(pushMock).toHaveBeenCalledWith('/learn/t1');
+    // 2026-12-31 修复：未完成分支同样透传 pathId，课堂返回/结算才能回到路径详情
+    expect(pushMock).toHaveBeenCalledWith({ path: '/learn/t1', query: { pathId: 'p1' } });
     w.unmount();
 
     pushMock.mockClear();
@@ -93,7 +94,7 @@ describe('LearningEvaluationPage「继续练习」入口（P27）', () => {
     await flushPromises();
     await w2.find('.evaluation-head__continue').trigger('click');
     await flushPromises();
-    expect(pushMock).toHaveBeenCalledWith('/learn/t1');
+    expect(pushMock).toHaveBeenCalledWith({ path: '/learn/t1', query: { pathId: 'p1' } });
     w2.unmount();
   });
 });

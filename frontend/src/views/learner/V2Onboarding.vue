@@ -226,19 +226,17 @@ function prev() {
   if (step.value > 1) step.value--
 }
 
-/* 标记引导完成（完成或跳过时调用）。本地档案必须先写、请求后发：
-   goDashboard 的导航不等接口，若等 /users/me/onboarding 回来才写缓存，
-   守卫读到的仍是 onboardingCompleted=false，会把用户弹回引导页——
-   新用户首次点「进入学习台」必现、要点第二次才进得去（走查 2026-09-27 P1）。 */
-async function markDone() {
+/* 标记引导完成（完成或跳过时调用）。本地档案先写、回写请求后台发送，导航不等接口：
+   此前 await 回写（默认 60s 超时），弱网下「跳过引导/开始规划/先看看学习台」会一直卡在引导页。
+   失败写待补发标记，下次进入本页且仍为登录态时静默补发一次（onMounted 下方）。 */
+function markDone(): Promise<void> {
   userStore.markOnboardingCompleted()
-  try {
-    await api.post('/users/me/onboarding')
+  return api.post('/users/me/onboarding').then(() => {
     sessionStorageSafe.removeItem(ONBOARDING_PENDING_KEY)
-  } catch {
+  }).catch(() => {
     /* 失败不阻塞导航；写待补发标记，下次进入本页且仍为登录态时静默补发一次 */
-    try { sessionStorageSafe.setItem(ONBOARDING_PENDING_KEY, '1') } catch { /* 隐私模式等下拿不到 sessionStorage，静默放弃 */ }
-  }
+    try { sessionStorageSafe.setItem(ONBOARDING_PENDING_KEY, '1') } catch { /* 隐私模式静默放弃 */ }
+  })
 }
 
 /* 补发：登出后补发只会 401，仅在仍登录时执行。
@@ -262,8 +260,9 @@ async function goDashboard() {
   if (finishing.value) return
   finishing.value = true
   try {
-    await markDone()
+    const pending = markDone()
     router.replace(safeRedirect.value || '/dashboard')
+    await pending
   } finally {
     finishing.value = false
   }
@@ -274,8 +273,9 @@ async function goGoal() {
   if (finishing.value) return
   finishing.value = true
   try {
-    await markDone()
+    const pending = markDone()
     router.replace(safeRedirect.value || '/goal-conversation')
+    await pending
   } finally {
     finishing.value = false
   }
