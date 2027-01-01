@@ -2,6 +2,14 @@
  * 覆盖：/dashboard · /learning-paths · /knowledge-map · /learning-state · /library
  */
 
+/* 0. 高分屏标准容器（2027-01-02 PC 高分屏全检；本片最后加载，覆盖 part-02 的 1280 档上限）。
+   1280 档 1600 封顶在 2560 是 62.5%，到 3840 只剩 42%，标准页又缩成中间一块（与首页 1960、
+   admin 2800 都不成比例）。2560 起改连续 clamp(1600px, 62.5vw, 2400px)：2560 仍 1600（不变），
+   3400→2125，3840→2400（同为 62.5%）；顶栏/页脚/公告/个人中心/标准页共用这一根轴，不按页开小灶。 */
+@media (min-width: 2560px) {
+  :root { --vp-container: clamp(1600px, 62.5vw, 2400px); }
+}
+
 /* 1. /dashboard：日期与 <h1> 同行基线（切页零垂直跳动） + 深色弱对比度微提亮 */
 .v2-page.dash .greet__main {
   display: flex;

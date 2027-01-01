@@ -21,6 +21,7 @@ import { createRouter, createMemoryHistory } from 'vue-router'
 import { nextTick } from 'vue'
 // ?raw 读源码：接线断言（openSubPage('skill') / 无 SkillDrawer 引用）对源文本做白盒校验
 import SkillsSource from '../Skills.vue?raw'
+import SkillDetailSource from '../SkillDetail.vue?raw'
 import { DETAIL_COMPONENTS } from '../admin-shell/scenes'
 import SkillDetail from '../SkillDetail.vue'
 import Skills from '../Skills.vue'
@@ -1185,5 +1186,15 @@ describe('Skill 详情 · caller_abort 行读「已取消」（可见口径说�
     // 成功行不受影响
     expect(rows.some((r) => r.find('.skd-call__title').text() === '执行完成')).toBe(true)
     w.unmount()
+  })
+})
+
+describe('SkillDetail · 最近调用时间/耗时列高分屏不再挤压（2027-01-02）', () => {
+  it('时间/耗时/操作三列用 em 随字号放大，耗时列禁止把单位换到下一行', () => {
+    /* 2560/3840 的 micro 字号涨到 14/17px，原 62/56/72px 定宽把「12-31 22:24」与「33.5s」
+       挤成粘连、耗时单位换行；改 em 后 1440/2560/3840 三档都按字号等比留宽。 */
+    expect(SkillDetailSource).toMatch(/minmax\(112px, 0\.6fr\) 6\.8em 4\.2em 5\.4em;/)
+    expect(SkillDetailSource).not.toMatch(/minmax\(112px, 0\.6fr\) 62px 56px 72px;/)
+    expect(SkillDetailSource).toMatch(/\.skd-call__ms \{[^}]*white-space: nowrap;/)
   })
 })

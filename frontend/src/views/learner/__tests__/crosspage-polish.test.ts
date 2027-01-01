@@ -400,6 +400,10 @@ describe('高分屏：连续容器上限 + 学习台纵向填充（2026-12-02）
     expect(v2css, '常规档 92vw 被大屏档覆盖了').toContain('max-width: min(92vw, var(--vp-container))');
   });
 
+  it('2560+ 容器按 62.5% 等比放大到 4K（2560=1600 / 3840=2400），不再缩成 42% 小岛', () => {
+    expect(v2css).toMatch(/@media \(min-width: 2560px\) \{[\s\S]*?--vp-container: clamp\(1600px, 62\.5vw, 2400px\)/);
+  });
+
   it('大屏学习台最多露 15 条路径，常规档仍锁 6 条', () => {
     expect(dash).toContain('.slice(0, 15)');
     expect(dash).toContain("'pathrail__item--extra': pi >= 6");

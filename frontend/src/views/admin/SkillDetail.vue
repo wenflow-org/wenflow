@@ -1468,11 +1468,11 @@ useEscape(
 .skd-call {
   display: grid;
   /* 列宽（2026-12-05 + 2026-12-13 审计）：结果列不再吃 1.2fr 空带，余量按 0.5/0.5/0.6/0.8/0.6
-     分给五条文本列，时间/耗时/操作固定宽；会话列整列无值（recentHasSession=false）时用
-     --nosession 收回那一段。R18：结果列 nowrap 截成「已取消 · 调用方…」→ 改可换行完整显示。 */
+     分给五条文本列；时间/耗时/操作 2027-01-02 高分屏改 em 固定宽（原 62/56/72px 在 2560/3840
+     被 14/17px 字号挤成粘连/换行）。R18：结果列 nowrap 截成「已取消 · 调用方…」→ 改可换行完整显示。 */
   grid-template-columns:
     8px minmax(0, 0.5fr) minmax(64px, 0.5fr) minmax(96px, 0.6fr)
-    minmax(104px, 0.8fr) minmax(112px, 0.6fr) 62px 56px 72px;
+    minmax(104px, 0.8fr) minmax(112px, 0.6fr) 6.8em 4.2em 5.4em;
   gap: var(--wf-space-2) 14px;
   align-items: center;
   padding: 8px 4px;
@@ -1489,7 +1489,7 @@ useEscape(
 .skd-call--nosession {
   grid-template-columns:
     8px minmax(0, 0.5fr) minmax(64px, 0.5fr)
-    minmax(104px, 0.8fr) minmax(112px, 0.6fr) 62px 56px 72px;
+    minmax(104px, 0.8fr) minmax(112px, 0.6fr) 6.8em 4.2em 5.4em;
 }
 .skd-call:last-child { border-bottom: 0; }
 .skd-call:hover { background: var(--mk-surface-2); }
@@ -1516,7 +1516,7 @@ useEscape(
 .skd-call__model,
 .skd-call__tokens { color: var(--mk-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .skd-call__time { color: var(--mk-faint); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.skd-call__ms { color: var(--mk-muted); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; text-align: right; }
+.skd-call__ms { color: var(--mk-muted); font-size: var(--mk-fs-micro); font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .skd-call__act { text-align: right; white-space: nowrap; }
 .skd-call__act .mk-link { font-size: var(--mk-fs-micro); }
 /* 窄屏：≤768 改换行卡，结果标题完整显示（R18 截断）；列头只服务宽屏栅格。 */

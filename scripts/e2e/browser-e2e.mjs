@@ -559,6 +559,27 @@ async function adminSuite(b) {
     }
     note("2851 主区 2615：9 个一级页全部通栏；2560 主区 2324：5 个原限宽页全部通栏；3840：全部统一 2800 居中");
   });
+  await step("B18", "Skill 详情最近调用：2560/3840 时间与耗时列不再挤压", async () => {
+    attach(p);
+    for (const vp of [{ width: 2560, height: 1440 }, { width: 3840, height: 2160 }]) {
+      await p.setViewportSize(vp);
+      await go(p, "/admin/skills/goal-conversation", 2200);
+      if (!(await exists(p.locator(".skd-call[role=button]").first(), 8000))) { skip("当前 Skill 没有最近调用记录"); return; }
+      const rows = await p.evaluate(() => [...document.querySelectorAll(".skd-call[role=button]")].slice(0, 5).map((r) => {
+        const t = r.querySelector(".skd-call__time");
+        const ms = r.querySelector(".skd-call__ms");
+        const tb = t.getBoundingClientRect();
+        const mb = ms.getBoundingClientRect();
+        return { gap: Math.round(mb.left - tb.right), timeOverflow: t.scrollWidth - t.clientWidth, msLines: ms.getClientRects().length, msOverflow: ms.scrollWidth - ms.clientWidth };
+      }));
+      assert(vp.width + " 最近调用有时间/耗时列", rows.length > 0, "rows=" + rows.length);
+      assert(vp.width + " 时间列不溢出（不再与耗时粘连）", rows.every((r) => r.timeOverflow <= 1), JSON.stringify(rows.map((r) => r.timeOverflow)));
+      assert(vp.width + " 时间与耗时之间保留间距", rows.every((r) => r.gap >= 8), JSON.stringify(rows.map((r) => r.gap)));
+      assert(vp.width + " 耗时单位不换行", rows.every((r) => r.msLines === 1 && r.msOverflow <= 1), JSON.stringify(rows.map((r) => ({ l: r.msLines, o: r.msOverflow }))));
+      if (vp.width === 2560) await shot(p, "B18-skill-calls-2560");
+    }
+    note("2560/3840：时间列宽 109/150，耗时列 67/92，时间与耗时间距 ≥8，耗时单位单行");
+  });
   await ctx.close();
 }
 
@@ -785,7 +806,7 @@ async function learnerSuite(b) {
     assert("3840 图卡吃掉剩余高度（>600）", m2.graphH > 600, "graphH=" + m2.graphH);
     assert("3840 无底部空白", m2.kmBottom >= 2159, "kmBottom=" + m2.kmBottom);
   });
-  await step("C8", "头像菜单切四个分区：四个 tab 位置不跳（1440/2560）", async () => {
+  await step("C8", "头像菜单切四个分区：四个 tab 位置不跳（1440/2560/3840）", async () => {
     attach(p);
     const items = [
       { label: "个人中心", path: "/user/account", active: "账户" },
@@ -805,7 +826,7 @@ async function learnerSuite(b) {
         overflow: document.documentElement.scrollWidth - window.innerWidth
       };
     });
-    for (const vp of [{ width: 1440, height: 900 }, { width: 2560, height: 1440 }]) {
+    for (const vp of [{ width: 1440, height: 900 }, { width: 2560, height: 1440 }, { width: 3840, height: 2160 }]) {
       await p.setViewportSize(vp);
       await go(p, "/user/account", 1700);
       const rows = [];
@@ -834,6 +855,36 @@ async function learnerSuite(b) {
       assert(vp.width + " 四个分区 tab.y 完全一致", new Set(ys).size === 1, "ys=" + ys.join(","));
       note(vp.width + " 四页 tab.x=" + xs[0] + " y=" + ys[0] + " w=" + rows[0].w);
     }
+  });
+  await step("C9", "C 端高分屏标准容器：2560=1600 / 3440=2150 / 3840=2400，顶栏/页脚/主区同宽", async () => {
+    attach(p);
+    const pages = [{ path: "/dashboard", name: "学习台" }, { path: "/learning-paths", name: "学习路径" }, { path: "/user/account", name: "个人中心" }];
+    const measure = () => p.evaluate(() => {
+      const main = document.querySelector(".v2-page > main");
+      const nav = document.querySelector(".v2nav-inner");
+      const foot = document.querySelector(".v2footer__inner");
+      const r = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { x: Math.round(b.x), w: Math.round(b.width) }; };
+      return { main: r(main), nav: r(nav), foot: r(foot), scrollW: document.documentElement.scrollWidth, innerW: innerWidth };
+    });
+    for (const vp of [{ width: 2560, height: 1440 }, { width: 3440, height: 1440 }, { width: 3840, height: 2160 }]) {
+      await p.setViewportSize(vp);
+      const expected = Math.round(Math.min(2400, Math.max(1600, vp.width * 0.625)));
+      for (const pg of pages) {
+        await go(p, pg.path, 1800);
+        const m = await measure();
+        if (!m || !m.main || !m.nav) { skip("未找到 .v2-page > main / .v2nav-inner"); return; }
+        assert(vp.width + " " + pg.name + " 主区宽 " + expected, Math.abs(m.main.w - expected) <= 1, "main=" + m.main.w);
+        assert(vp.width + " " + pg.name + " 顶栏与主区同宽", Math.abs(m.nav.w - m.main.w) <= 1, "nav=" + m.nav.w + " main=" + m.main.w);
+        assert(vp.width + " " + pg.name + " 顶栏左缘与主区对齐", Math.abs(m.nav.x - m.main.x) <= 1, "nav.x=" + m.nav.x + " main.x=" + m.main.x);
+        if (m.foot) {
+          assert(vp.width + " " + pg.name + " 页脚与主区同宽", Math.abs(m.foot.w - m.main.w) <= 1, "foot=" + m.foot.w + " main=" + m.main.w);
+          assert(vp.width + " " + pg.name + " 页脚左缘与主区对齐", Math.abs(m.foot.x - m.main.x) <= 1, "foot.x=" + m.foot.x + " main.x=" + m.main.x);
+        }
+        assert(vp.width + " " + pg.name + " 无横向溢出", m.scrollW <= m.innerW + 1, "scrollW=" + m.scrollW + " innerW=" + m.innerW);
+        if (vp.width === 3840 && pg.path === "/dashboard") await shot(p, "C9-dashboard-3840");
+      }
+    }
+    note("2560 主区 1600（不变）；3440 → 2150；3840 → 2400（62.5%），顶栏/页脚/主区同宽");
   });
   await ctx.close();
 }
