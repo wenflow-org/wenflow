@@ -103,7 +103,7 @@
   /* 结算浮层与门禁提示：窄屏留边收窄；门禁动作行换到第二行，标题/原因不被按钮挤成竖排 */
   .learn .settle { padding: 14px; }
   .learn .settle__card { padding: 20px 18px; }
-  .learn .gate { margin: 8px 10px 0; flex-wrap: wrap; }
+  .learn .gate { margin: 8px 10px 8px; flex-wrap: wrap; }
   .learn .gate__actions { width: 100%; justify-content: flex-end; }
   .learn__init { padding: 48px 16px; }
   .learn .tutor__scroll { --tutor-pad-x: 14px; padding: 14px var(--tutor-pad-x) 78px; }

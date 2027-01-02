@@ -13,10 +13,14 @@
              进度已表达页序号，同屏两处步骤计数是重复；各页标题直读。 -->
         <div class="ob__progress">
           <span v-for="i in totalSteps" :key="i" :class="{ 'is-on': i <= step }" :aria-current="i === step ? 'step' : undefined"></span>
-          <small class="ob__progress-label">第 {{ step }} / {{ totalSteps }} 步</small>
+          <small class="ob__progress-label" role="status" aria-live="polite">第 {{ step }} / {{ totalSteps }} 步</small>
         </div>
 
-        <Transition name="ob-swap" mode="out-in">
+        <!-- PUB-02：回写失败不再静默——给出可重试提示（并已写本机待补发标记，跨标签/刷新自动补发） -->
+        <OnboardingSyncNotice v-if="syncFailed" :retrying="retrying" @retry="retrySync" />
+
+        <!-- PUB-14：步骤切换 enter 结束后把焦点交给新步骤标题（h1），读屏可感知已换步 -->
+        <Transition name="ob-swap" mode="out-in" @after-enter="onStepEntered">
           <!-- ===== 第 1 步：认识问流（平台做什么） ===== -->
           <!-- R14（2026-12-22）首次引导语气：说人话、给时长、给结果、低压力；不用内部术语与催促词，步骤数/状态机/导航功能名不动，第 4 步仍只有 R13 的两个出口 -->
           <div v-if="step === 1" key="s1" class="ob__page">
@@ -185,8 +189,11 @@ import { useIsDark } from '@/composables/useIsDark';
 const isDark = useIsDark();
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore } from '@/stores/user'
-import api from '@/utils/api'
-import { sessionStorageSafe } from '@/utils/storage'
+import { AUTH_PAGE_PATHS, safeInternalRedirect } from '@/utils/authRedirect'
+import { hasOnboardingPending } from '@/utils/onboardingPending'
+import { useOnboardingStepA11y } from './onboarding/useOnboardingStepA11y'
+import { useOnboardingCompletion } from './onboarding/useOnboardingCompletion'
+import OnboardingSyncNotice from './onboarding/OnboardingSyncNotice.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -197,23 +204,12 @@ const userName = computed(() => userStore.user?.name || '同学')
 const totalSteps = 4
 const step = ref(1)
 
-/* 待补发标记：onboarding 接口失败时本地已写 completed=true，store 的 false 缓存
-   TTL 只对 false 生效、之后不会再有重拉，必须自己记一笔（走查 2026-09-27 P2） */
-const ONBOARDING_PENDING_KEY = 'wf_onboarding_pending'
-
-/* 与登录/注册页同一套同源校验：守卫把用户弹来引导页时存了 ?redirect=，
-   完成/跳过后应回原目标而不是一刀切 /dashboard（走查 2026-09-27 P2） */
-const safeRedirect = computed(() => {
-  const value = Array.isArray(route.query.redirect) ? route.query.redirect[0] : route.query.redirect;
-  if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return null;
-  try {
-    const target = new URL(value, window.location.origin);
-    if (target.origin !== window.location.origin) return null;
-    return `${target.pathname}${target.search}${target.hash}`;
-  } catch {
-    return null;
-  }
-});
+/* 回跳目标：同源校验 + 排除 /onboarding 自身（PUB-01：redirect=/onboarding 会让第 4 步 CTA
+   导航回本页、守卫再拉档案，回写慢时首次点击无响应并丢掉 redirect）；认证页互跳也排除。 */
+const safeRedirect = computed(() => safeInternalRedirect(route.query.redirect, {
+  exclude: ['/onboarding', ...AUTH_PAGE_PATHS],
+}));
+const { onStepEntered } = useOnboardingStepA11y()
 
 /* R14：第 4 步讲清主 CTA 去向；带 redirect 时主 CTA 是「继续」，说明换成回刚才的页面 */
 const step4Hint = computed(() => safeRedirect.value ? '回到刚才的页面后，随时可以从「目标规划」开始；不着急的话，先逛逛学习台也行。' : '现在还没有学习路径：点「开始规划」先和问流聊几句，确认方向后就会生成；不着急的话，先逛逛学习台也行。');
@@ -226,20 +222,9 @@ function prev() {
   if (step.value > 1) step.value--
 }
 
-/* 标记引导完成（完成或跳过时调用）。本地档案必须先写、请求后发：
-   goDashboard 的导航不等接口，若等 /users/me/onboarding 回来才写缓存，
-   守卫读到的仍是 onboardingCompleted=false，会把用户弹回引导页——
-   新用户首次点「进入学习台」必现、要点第二次才进得去（走查 2026-09-27 P1）。 */
-async function markDone() {
-  userStore.markOnboardingCompleted()
-  try {
-    await api.post('/users/me/onboarding')
-    sessionStorageSafe.removeItem(ONBOARDING_PENDING_KEY)
-  } catch {
-    /* 失败不阻塞导航；写待补发标记，下次进入本页且仍为登录态时静默补发一次 */
-    try { sessionStorageSafe.setItem(ONBOARDING_PENDING_KEY, '1') } catch { /* 隐私模式等下拿不到 sessionStorage，静默放弃 */ }
-  }
-}
+/* 标记引导完成（完成或跳过时调用）：本地档案先写、回写后台发送、导航不等接口（弱网不卡引导页）；
+   失败写 localStorage 待补发标记并给出可重试提示（PUB-02，见 useOnboardingCompletion）。 */
+const { syncFailed, retrying, markDone, retrySync } = useOnboardingCompletion()
 
 /* 补发：登出后补发只会 401，仅在仍登录时执行。
    同时兜底「已完成仍停在引导页」：路由守卫已双向门控，但组件直挂/缓存恢复时
@@ -250,7 +235,7 @@ onMounted(async () => {
     router.replace(safeRedirect.value || '/dashboard')
     return
   }
-  if (sessionStorageSafe.getItem(ONBOARDING_PENDING_KEY) && userStore.isLoggedIn) {
+  if (hasOnboardingPending(userStore.user?.id) && userStore.isLoggedIn) {
     markDone()
   }
 })
@@ -262,8 +247,9 @@ async function goDashboard() {
   if (finishing.value) return
   finishing.value = true
   try {
-    await markDone()
+    const pending = markDone()
     router.replace(safeRedirect.value || '/dashboard')
+    await pending
   } finally {
     finishing.value = false
   }
@@ -274,8 +260,9 @@ async function goGoal() {
   if (finishing.value) return
   finishing.value = true
   try {
-    await markDone()
+    const pending = markDone()
     router.replace(safeRedirect.value || '/goal-conversation')
+    await pending
   } finally {
     finishing.value = false
   }

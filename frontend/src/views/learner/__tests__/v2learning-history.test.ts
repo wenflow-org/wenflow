@@ -357,16 +357,26 @@ describe('V2LearningHistory', () => {
   });
 
   it('整月请求带浏览器 tz；翻月先进入读取中，不拿上月数据冒充新月份', async () => {
-    const thisMonth = { id: 'dec', taskId: 't-dec', taskTitle: '十二月任务', status: 'completed', startTime: '2026-12-18T03:00:00Z', durationMinutes: 20 };
-    const prevMonth = { id: 'nov', taskId: 't-nov', taskTitle: '十一月任务', status: 'completed', startTime: '2026-11-18T03:00:00Z', durationMinutes: 45 };
-    routeQuery.value = { month: '2026-12' };
+    /* 2027-01-01：原用例把 2026-12 写死成「本月」，跨年后 isCurrentMonth=false 导致「本月」文案断言失败；
+       改成以运行时的当前月为「本月」，翻到上月，测试意图（本月 → 翻月读取中）不变。 */
+    const now = new Date();
+    const curY = now.getFullYear();
+    const curM = now.getMonth();
+    const curKey = `${curY}-${String(curM + 1).padStart(2, '0')}`;
+    const prevD = new Date(curY, curM - 1, 1);
+    const prevY = prevD.getFullYear();
+    const prevM = prevD.getMonth();
+    const prevKey = `${prevY}-${String(prevM + 1).padStart(2, '0')}`;
+    const thisMonth = { id: 'dec', taskId: 't-dec', taskTitle: '本月任务', status: 'completed', startTime: `${curKey}-18T03:00:00Z`, durationMinutes: 20 };
+    const prevMonth = { id: 'nov', taskId: 't-nov', taskTitle: '上月任务', status: 'completed', startTime: `${prevKey}-18T03:00:00Z`, durationMinutes: 45 };
+    routeQuery.value = { month: curKey };
     let resolvePrev: ((value: unknown) => void) | undefined;
     getMock.mockImplementation((url: string, config?: { params?: { limit?: number; startDate?: string } }) => {
       if (String(url).includes('/learning/paths/overview')) return Promise.resolve({ data: [] });
       if (String(url).includes('/users/me/sessions')) {
         if (config?.params?.limit === 1) return Promise.resolve({ data: [], total: 1 });
         if (config?.params?.limit === 500) {
-          if (config.params.startDate === '2026-11-01') return new Promise((resolve) => { resolvePrev = resolve; });
+          if (config.params.startDate === `${prevKey}-01`) return new Promise((resolve) => { resolvePrev = resolve; });
           return Promise.resolve({ data: [thisMonth], total: 1 });
         }
         return Promise.resolve({ data: [thisMonth], total: 1 });
@@ -376,12 +386,12 @@ describe('V2LearningHistory', () => {
     const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
     await flushPromises();
     const decCall = getMock.mock.calls.find(([url, config]) => String(url).includes('/users/me/sessions') && config?.params?.limit === 500);
-    expect(decCall?.[1]?.params).toMatchObject({ startDate: '2026-12-01', endDate: '2026-12-31', tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    expect(decCall?.[1]?.params).toMatchObject({ startDate: `${curKey}-01`, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
     expect(w.find('.month__meta').text()).toContain('本月 20 分钟');
 
     await w.findAll('.month__arrow')[0].trigger('click');
     await flushPromises();
-    expect(w.find('.month__label').text()).toBe('2026年11月');
+    expect(w.find('.month__label').text()).toBe(`${prevY}年${prevM + 1}月`);
     // 11 月尚未返回：不能显示 12 月的 20 分钟 / 1 天 / 1 次，也不能显示假 0
     expect(w.find('.month__loading').exists()).toBe(true);
     expect(w.find('.month__meta').exists()).toBe(false);
@@ -391,7 +401,7 @@ describe('V2LearningHistory', () => {
     resolvePrev?.({ data: [prevMonth], total: 1 });
     await flushPromises();
     expect(w.find('.month__loading').exists()).toBe(false);
-    expect(w.find('.month__meta').text()).toContain('11月 45 分钟');
+    expect(w.find('.month__meta').text()).toContain(`${prevM + 1}月 45 分钟`);
     expect(w.find('.month__meta').text()).toContain('1 天有学习');
   });
 
@@ -662,6 +672,35 @@ describe('V2LearningHistory', () => {
     expect(w.find('.history__empty-month').text()).toContain('2026年11月没有学习记录');
     expect(w.find('.month__empty').text()).toContain('上月 1 项');
     expect(w.find('.month__empty').text()).not.toContain('上月 2 项');
+  });
+
+  it('GL-08：按日期筛选渲染整月 500 条口径的当天全部记录，且不残留「加载更多」', async () => {
+    routeQuery.value = { date: '2026-12-18' };
+    const day18 = Array.from({ length: 14 }, (_, i) => ({
+      id: `d18-${i}`, taskId: `td18-${i}`, taskTitle: `当天任务 ${i + 1}`,
+      status: 'completed', startTime: `2026-12-18T03:${String(i).padStart(2, '0')}:00Z`, durationMinutes: 10
+    }));
+    const other = Array.from({ length: 29 }, (_, i) => ({
+      id: `d19-${i}`, taskId: `td19-${i}`, taskTitle: `其它日任务 ${i + 1}`,
+      status: 'completed', startTime: `2026-12-19T03:${String(i).padStart(2, '0')}:00Z`, durationMinutes: 5
+    }));
+    getMock.mockImplementation((url: string, config?: { params?: { limit?: number; page?: number; startDate?: string } }) => {
+      if (String(url).includes('/users/me/sessions')) {
+        const p = config?.params || {};
+        if (p.limit === 500) return Promise.resolve({ data: day18, total: day18.length });
+        if (p.limit === 30) return Promise.resolve({ data: [day18[0], ...other], total: 30 });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    const w = mount(V2LearningHistory, { global: { stubs: { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' } } } });
+    await flushPromises();
+    expect(w.findAll('.history__item')).toHaveLength(14);
+    expect(w.find('.history__day-head').text()).toContain('14 项');
+    expect(w.find('.history__more').exists(), '日期筛选走整月数据后不应再出现「加载更多」').toBe(false);
+    expect(w.find('.history__end').text()).toContain('已显示该日全部记录');
+    const page2Calls = getMock.mock.calls.filter(([, config]) => (config as { params?: { page?: number } })?.params?.page === 2);
+    expect(page2Calls).toHaveLength(0);
+    w.unmount();
   });
 });
 

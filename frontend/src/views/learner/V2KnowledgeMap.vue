@@ -13,10 +13,13 @@
         <div>
           <h1>知识图谱</h1>
         </div>
-        <!-- 2026-11-30 走查：右上角「概念较多，已先聚焦…」解释句删除。
-             聚合/单路径的切换全部回到下方画布左上角的路径下拉（第一项即全部路径），
-             页头只保留标题，和学习台一样清爽。 -->
       </header>
+      <KnowledgeMapAutoFocusBar
+        :notice="autoFocusNotice"
+        :dense-all="narrowDenseAll"
+        :total="allConceptCount ?? nodes.length"
+        @show-all="onPathChange(null)"
+      />
 
       <!-- 卡壳（border / radius / padding 10px 10px 4px）落在内部 .mk-ge__card 上：
            2026-11-06 起路径切换收进图卡内的统计栏（单个下拉，见 MkGraphExplorer），
@@ -60,6 +63,7 @@
         :candidates="emergentCandidates"
         audience="learner"
         :theme="theme"
+        bare
       />
     </main>
   </div>
@@ -83,7 +87,8 @@ import EmergentCandidateSummaryBar from '@/components/mk/EmergentCandidateSummar
 import type { EmergentCandidate } from '@/components/mk/EmergentCandidatesPanel.vue'
 import { learningAPI } from '@/api/learning'
 import { useIsDark } from '@/composables/useIsDark'
-import { hasMasterySignal } from '@/utils/graphSemantics'
+import KnowledgeMapAutoFocusBar from './knowledge-map/KnowledgeMapAutoFocusBar.vue'
+import { useKnowledgeMapAutoFocus } from './knowledge-map/useKnowledgeMapAutoFocus'
 
 const route = useRoute()
 const router = useRouter()
@@ -93,8 +98,8 @@ const theme = computed<'light' | 'dark'>(() => (isDark.value ? 'dark' : 'light')
 const nodes = ref<MkGraphNode[]>([])
 const edges = ref<MkGraphEdge[]>([])
 const emergentCandidates = ref<EmergentCandidate[]>([])
-/** 候选面板展开态（默认展开；换路径重新 load 时复位为展开，见 load()）。 */
-const showEmergentCandidates = ref(true)
+/** 候选面板展开态（2027-01-01 HOME-07：默认收起，避免一屏图谱被长候选拉成多屏；换路径复位收起）。 */
+const showEmergentCandidates = ref(false)
 const paths = ref<Array<{ id: string; title: string | null }>>([])
 const pathId = ref<string | null>(null)
 const loading = ref(false)
@@ -102,29 +107,8 @@ const error = ref('')
 const errorNotFound = ref(false)
 const errorActionText = computed(() => (errorNotFound.value ? '查看全部图谱' : '重试'))
 
-/**
- * 「全部路径」的图超过这个规模就自动收窄到单条路径。
- *
- * 为什么是 24（2026-11-11 走查从 40 下调）：MkGraph 的力导向按节点数撑开、再由
- * fitGraphView 等比缩进画布；1280×720 的画布只有 ~335px 高，40 节点会被缩到 ~0.4 倍，
- * 而标签是屏幕像素尺寸（不随缩放变小），中心簇的概念名于是互相压住、整片不可读。
- * 24 以内单条路径的概念网在同等画布上的缩放倍率明显更高，标签碰撞随之减少；
- * 用户要看聚合图可从下拉切回「全部路径（N 个概念）」——第一项本身就是退回入口，
- * 页头不再写解释句。
- * 判据必须是「画布实际会画出的节点数」——孤立点并不是全都不画：有掌握度读数的孤立概念
- * 会保留（见 MkGraph.visibleNodes），只数有边的会把它漏在护栏外。
- */
-const AUTO_NARROW_CONNECTED_NODES = 24
 /** 「全部路径」图的概念总数：收进路径下拉第一项（不再在页头写解释句） */
 const allConceptCount = ref<number | null>(null)
-
-/** 画布实际会渲染的节点数（有边 + 有掌握度读数的孤立点；与 MkGraph.visibleNodes 同判据） */
-function connectedCount(ns: MkGraphNode[], es: MkGraphEdge[]): number {
-  const used = new Set<string>()
-  for (const e of es) { used.add(e.fromConceptId); used.add(e.toConceptId) }
-  const drawn = ns.filter((n) => used.has(n.id) || hasMasterySignal(n))
-  return (drawn.length > 0 ? drawn : ns).length
-}
 
 function errorStatus(e: unknown): number | null {
   if (!e || typeof e !== 'object') return null
@@ -138,7 +122,7 @@ async function load(nextPathId: string | null = pathId.value, keepLoading = fals
   error.value = ''
   errorNotFound.value = false
   emergentCandidates.value = []
-  showEmergentCandidates.value = true
+  showEmergentCandidates.value = false
   try {
     const data = (await learningAPI.getConceptGraph(nextPathId ? { pathId: nextPathId } : undefined)) as {
       nodes?: MkGraphNode[]
@@ -184,8 +168,26 @@ async function applyPath(value: string | null) {
   await load(value)
 }
 
+/* 首屏聚焦策略（HOME-01/06）：桌面默认「全部路径」全景；窄屏聚合图过大时先聚焦一条在学路径，
+   并显示可切回全部路径的说明条。判据与 MkGraph 可见节点同口径，详见 composable。 */
+const {
+  notice: autoFocusNotice,
+  narrowDenseAll,
+  syncNarrowViewport,
+  clearNotice: clearAutoFocusNotice,
+  maybeAutoFocus,
+} = useKnowledgeMapAutoFocus({
+  paths,
+  nodes,
+  edges,
+  pathId,
+  totalConcepts: allConceptCount,
+  applyPath,
+})
+
 /** 用户主动换路径：切回「全部路径」也走这里 */
 function onPathChange(value: string | null) {
+  clearAutoFocusNotice()
   syncPathQuery(value)
   void applyPath(value)
 }
@@ -221,6 +223,8 @@ function onPractice(node?: MkGraphNode | null) {
 }
 
 onMounted(async () => {
+  syncNarrowViewport()
+  window.addEventListener('resize', syncNarrowViewport)
   const initialPathId = typeof route.query.pathId === 'string' ? route.query.pathId.trim() : ''
   if (initialPathId) {
     pathId.value = initialPathId
@@ -229,21 +233,10 @@ onMounted(async () => {
     return
   }
   await load(null, true)
-  if (error.value) return
-  // 首次进来若「全部路径」过大，先落到最近一条路径；用户可切回全部。
-  const first = paths.value[0]
-  if (pathId.value !== null || paths.value.length < 2 || !first) {
-    loading.value = false
-    return
-  }
-  const connected = connectedCount(nodes.value, edges.value)
-  if (connected <= AUTO_NARROW_CONNECTED_NODES) {
-    loading.value = false
-    return
-  }
-  // 首次进来若「全部路径」过大，先落到最近一条路径；用户可从画布左上角下拉
-  // 切回「全部路径（N 个概念）」，页头不再写解释句。
-  await applyPath(first.id)
+  if (error.value) { loading.value = false; return }
+  // 桌面默认聚合全景；窄屏聚合图过大时由 composable 聚焦一条在学路径并给出说明条。
+  await maybeAutoFocus()
+  loading.value = false
 })
 </script>
 
@@ -476,21 +469,20 @@ onMounted(async () => {
 }
 
 /* ===== 课堂涌现候选（2026-12-20）：候选面板接在图卡下方 =====
-   候选存在时本页不再把整页钉成一屏：图卡给确定高度，候选面板随文档流排在图卡下方、
-   由页面自然滚动（与矮视口档同一思路）。无候选时这两段完全不生效，保持原「一屏图谱」。 */
+   候选存在时页根不再钉死一屏（height:auto），但保留 min-height=视口：
+   - 面板收起/内容不足一屏：页根至少一屏，图卡按基线 flex 链吃掉剩余高度，
+     高分屏（2560/4K）底部不再留下大片空白；
+   - 面板展开/内容超过一屏：页面自然滚动，图卡保底 560px，不被候选面板挤扁。
+   2027-01-01 高分屏修复：此前 height:auto + 图卡固定 560 导致 2560 底部空 517px、4K 空 1213px。 */
 @media (min-width: 721px) {
-  .km--emergent { height: auto; }
-  .km--emergent .km__main,
-  .km--emergent .km__card,
-  .km--emergent .km__card :deep(.mk-ge__card),
-  .km--emergent .km__card :deep(.mk-ge__body),
-  .km--emergent .km__card :deep(.mk-ge__canvas),
-  .km--emergent .km__card :deep(.mk-graph-wrap) { flex: 0 0 auto; min-height: auto; }
-  /* .km__card 是 row flex：.mk-ge 必须继续保持 flex:1 才吃满整卡宽（否则按内容缩成 640px） */
-  .km--emergent .km__card :deep(.mk-ge) { flex: 1 1 auto; min-height: 0; }
-  .km--emergent .km__card :deep(.mk-ge__body) { grid-template-rows: auto; }
-  .km--emergent .km__card { margin-bottom: 0; }
-  .km--emergent .km__card :deep(.mk-graph) { flex: 0 0 auto; height: min(560px, max(360px, calc(100dvh - 300px))); }
+  .km--emergent {
+    height: auto;
+    min-height: calc((100dvh - var(--wf-anb-h, 0px)) / var(--vp-zoom, 1));
+  }
+  .km--emergent .km__card {
+    min-height: 560px;
+    margin-bottom: 0;
+  }
 }
 .km__emergent { margin-top: var(--mk-space-4); }
 @media (max-width: 720px) {

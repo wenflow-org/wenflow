@@ -17,6 +17,8 @@ vi.mock('@/utils/api', () => ({ default: { post: (...args: unknown[]) => post(..
 const { toast } = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }
 }));
+const userStore = vi.hoisted(() => ({ logout: vi.fn(async () => true) }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock('@/utils/toast', () => ({ toast }));
 vi.mock('@/api/userCustom', () => ({
   getUserApiConfig: vi.fn(async () => ({ data: {} })),
@@ -29,6 +31,8 @@ vi.mock('@/api/userCustom', () => ({
   executeMcpTool: vi.fn(async () => ({ data: {} }))
 }));
 vi.mock('@/components/user/CapabilityShell.vue', () => ({ default: { template: '<div><slot /></div>' } }));
+vi.mock('vue-router', () => ({ useRouter: () => router }));
+vi.mock('@/stores/user', () => ({ useUserStore: () => userStore }));
 
 import Settings from '../Settings.vue';
 
@@ -61,9 +65,10 @@ describe('设置页：修改密码', () => {
     w.unmount();
   });
 
-  it('密码框带 autocomplete，密码管理器能区分当前/新密码', () => {
+  it('密码框带 autocomplete，密码管理器能区分当前/新密码；改密前说明所有设备会退出', () => {
     expect(template).toContain('autocomplete="current-password"');
     expect(template.match(/autocomplete="new-password"/g)!.length).toBe(2);
+    expect(template).toContain('修改后所有设备（含当前设备）会退出登录，需用新密码重新登录。');
   });
 
   it('每个密码框都能切换可见性，且切换不改变值与校验状态', async () => {
@@ -149,7 +154,9 @@ describe('设置页：修改密码', () => {
 
     resolvePost({ data: {} });
     await flushPromises();
-    expect(toast.success).toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith('密码已更新，所有设备已退出登录，请用新密码重新登录');
+    expect(userStore.logout).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/login');
     w.unmount();
   });
 
@@ -182,7 +189,8 @@ describe('设置页：停用账号危险区', () => {
     w.unmount();
   });
 
-  it('危险卡标注可恢复、与常规设置分层（后端是软删，写「不可撤销」会自相矛盾）', () => {
+  it('危险卡标注会立即退出且可恢复、与常规设置分层（后端是软删，写「不可撤销」会自相矛盾）', () => {
+    expect(template).toContain('停用后当前账号会立即退出登录，数据保留；恢复请联系平台管理员。');
     expect(template).toContain('class="danger-tag">可联系管理员恢复');
     expect(template).not.toContain('不可撤销');
     expect(source).toMatch(/\.uc-card--danger \{[^}]*background:\s*color-mix/);

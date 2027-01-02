@@ -13,6 +13,7 @@ import {
   removeGoalConversationStorage
 } from '../utils/sessionCleanup';
 import { localStorageSafe, STORAGE_KEYS } from '../utils/storage';
+import { clearPathDetailPrefetch } from '@/views/learner/path-detail/pathDetailCache';
 import { toast } from '../utils/toast';
 
 function isNetworkFailure(error: unknown): boolean {
@@ -247,6 +248,7 @@ export const useUserStore = defineStore('user', () => {
     sessionVerified = false;
     error.value = null;
     clearUserLocalState();
+    clearPathDetailPrefetch(); // 15s 预取缓存不得跨账号/跨会话复用
 
     // 通知后端清除 HttpOnly Cookie；失败时提示（此时 Cookie 仍有效，避免"假登出"）
     try {
@@ -269,6 +271,7 @@ export const useUserStore = defineStore('user', () => {
     sessionVerified = false;
     if (!hasSession.value) {
       user.value = null;
+      clearPathDetailPrefetch();
       return;
     }
     const storedUser = localStorageSafe.getItem(STORAGE_KEYS.USER);

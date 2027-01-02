@@ -17,6 +17,8 @@ const confirmMocks = vi.hoisted(() => ({
 const { toast } = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }
 }));
+const userStore = vi.hoisted(() => ({ logout: vi.fn(async () => true) }));
+const router = vi.hoisted(() => ({ replace: vi.fn() }));
 
 vi.mock('@/utils/api', () => ({ default: { post: (...args: unknown[]) => post(...args), get: vi.fn() } }));
 vi.mock('@/utils/toast', () => ({ toast }));
@@ -32,6 +34,8 @@ vi.mock('@/api/userCustom', () => ({
   executeMcpTool: vi.fn(async () => ({ data: {} }))
 }));
 vi.mock('@/components/user/CapabilityShell.vue', () => ({ default: { template: '<div><slot /></div>' } }));
+vi.mock('vue-router', () => ({ useRouter: () => router }));
+vi.mock('@/stores/user', () => ({ useUserStore: () => userStore }));
 
 import Settings from '../Settings.vue';
 
@@ -121,7 +125,7 @@ describe('R13 设置页：form 语义、Enter 提交与防重复', () => {
     expect(submit.exists()).toBe(true);
     expect(submit.text()).toBe('停用账号');
     expect(w.find('.danger-tag').text()).toBe('可联系管理员恢复');
-    expect(w.find('#danger-desc').text()).toBe('停用后无法登录，数据保留；恢复请联系平台管理员。');
+    expect(w.find('#danger-desc').text()).toBe('停用后当前账号会立即退出登录，数据保留；恢复请联系平台管理员。');
     // 不再保留硬编码管理员邮箱 / 假 mailto 链接
     expect(w.find('.uc-card--danger a').exists()).toBe(false);
     expect(w.find('.uc-card--danger a[href^="mailto:"]').exists()).toBe(false);
@@ -158,6 +162,8 @@ describe('R13 设置页：form 语义、Enter 提交与防重复', () => {
       oldPassword: 'oldpass',
       newPassword: 'abcd1234'
     });
+    expect(userStore.logout).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/login');
     w.unmount();
   });
 
@@ -175,7 +181,9 @@ describe('R13 设置页：form 语义、Enter 提交与防重复', () => {
     expect(post).toHaveBeenCalledTimes(1);
     resolvePost({ data: {} });
     await flushPromises();
-    expect(toast.success).toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith('密码已更新，所有设备已退出登录，请用新密码重新登录');
+    expect(userStore.logout).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/login');
     w.unmount();
   });
 
@@ -193,8 +201,26 @@ describe('R13 设置页：form 语义、Enter 提交与防重复', () => {
     await flushPromises();
     expect(ev.defaultPrevented).toBe(true);
     expect(confirmMocks.askConfirm).toHaveBeenCalledTimes(1);
-    expect(confirmMocks.askConfirm).toHaveBeenCalledWith(expect.objectContaining({ title: '停用账号' }));
+    expect(confirmMocks.askConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      title: '停用账号',
+      message: '停用后当前账号会立即退出登录；数据保留，需要管理员操作才能恢复。',
+      confirmText: '停用',
+      danger: true,
+      busy: true,
+    }));
     expect(post).not.toHaveBeenCalled();
+    w.unmount();
+  });
+
+  it('确认停用后提交停用、退出登录并跳转登录页', async () => {
+    confirmMocks.askConfirm.mockResolvedValueOnce(true);
+    const w = await mountSettings();
+    await w.find<HTMLInputElement>('#deactivate-password').setValue('oldpass');
+    await w.find('form.uc-card--danger').trigger('submit');
+    await flushPromises();
+    expect(post).toHaveBeenCalledWith('/users/me/deactivate', { password: 'oldpass' });
+    expect(userStore.logout).toHaveBeenCalledTimes(1);
+    expect(router.replace).toHaveBeenCalledWith('/login');
     w.unmount();
   });
 });

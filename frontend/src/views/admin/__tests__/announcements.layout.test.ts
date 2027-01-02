@@ -147,6 +147,28 @@ describe('Announcements 列表布局（P1：空白灰区消除）', () => {
     w.unmount();
   });
 
+  /* 2027-01-02 用户「一致」：公告表是 R10 留下的同类左对齐特例，按平台规范（ADMIN_VISUAL_LAYER_SPEC §4.2）
+     回到 th.mk-th--right.mk-c-act + .mk-actions 右对齐；移动端卡片内操作行仍由 ann-mobile.css 左对齐。 */
+  it('操作列走平台规范右对齐：th.mk-th--right.mk-c-act，不再保留只在本页生效的左对齐特例', async () => {
+    liveAnnouncements.value = [makeAnnouncement('a1')];
+    const w = await mountAnnouncements();
+    const actTh = w.findAll('thead th').at(-1)!;
+    expect(actTh.text()).toBe('操作');
+    expect(actTh.classes()).toContain('mk-th--right');
+    expect(actTh.classes()).toContain('mk-c-act');
+    expect(w.findAll('tbody tr')[0].findAll('td').at(-1)!.find('.mk-actions').exists()).toBe(true);
+    w.unmount();
+
+    const src = readFileSync(resolve(process.cwd(), 'src/views/admin/Announcements.vue'), 'utf8');
+    expect(src).toContain('<th scope="col" class="mk-th--right mk-c-act">操作</th>');
+    expect(src).not.toContain('.ann-table .ann-c-act { text-align: left; }');
+    expect(src).not.toContain('.ann-table .an-td-actions .mk-actions { justify-content: flex-start; }');
+    // 移动端卡片左对齐仍由 ann-mobile.css 负责，不受本页桌面规则影响
+    const mobile = readFileSync(resolve(process.cwd(), 'src/views/admin/announcements/ann-mobile.css'), 'utf8');
+    expect(mobile).toContain('.an-list .ann-table .mk-actions {');
+    expect(mobile).toContain('justify-content: flex-start;');
+  });
+
   /* 2026-12-21 R10：公告发布时间列必须按应用时区（不是浏览器本地时区）显示。
      此前 fmtDate 用 getFullYear/getHours：PST 浏览器下 2026-12-21 03:35（北京）会显示成 12-20。 */
   it('发布时间列按应用时区显示（浏览器在 PST 也不掉一天）', async () => {

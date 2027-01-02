@@ -254,9 +254,9 @@ describe('B. AuditLogs 统计失败：失败侧读「—」且只有一个重试
     const byLabel = (label: string) => kpis.find((k) => k.find('.mk-kpi__label').text() === label)!;
     // 记录总数回落分页 total（同一筛选口径的真实读数，不是把失败读成 0）
     expect(byLabel('记录总数').find('.mk-kpi__num').text()).toBe('1');
-    expect(byLabel('失败记录').find('.mk-kpi__num').text()).toBe('—');
+    expect(byLabel('失败记录数').find('.mk-kpi__num').text()).toBe('—');
     expect(byLabel('失败率').find('.mk-kpi__num').text()).toBe('—');
-    expect(byLabel('失败动作').find('.mk-kpi__num').text()).toBe('—');
+    expect(byLabel('失败动作种类').find('.mk-kpi__num').text()).toBe('—');
     w.unmount();
   });
 
@@ -433,14 +433,16 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     w.unmount();
   });
 
-  it('ExecLogs：末列是「操作」表头，行内「详情」打开右侧抽屉', async () => {
+  it('ExecLogs：末列是「操作」表头，行内「日志详情」打开右侧抽屉', async () => {
     const w = await mountExec();
     await nextTick();
     const headers = w.findAll('thead th').map((th) => th.text().trim());
     expect(headers.at(-1)).toBe('操作');
 
-    const detailBtn = w.findAll('button.mk-link').find((b) => b.text() === '详情');
+    // OPS-06：操作列按钮正名「日志详情」，与 Skill 列「打开 Skill 详情」下钻区分
+    const detailBtn = w.findAll('button.mk-link').find((b) => b.text() === '日志详情');
     expect(detailBtn?.exists()).toBe(true);
+    expect(detailBtn!.attributes('aria-label')).toContain('查看日志详情');
     expect(detailBtn!.attributes('aria-expanded')).toBe('false');
 
     // 点「详情」= 打开右侧详情抽屉（与行点击同一落点），不再在表格里撑开详情行
@@ -450,7 +452,7 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     expect(w.find('#exec-detail-drawer').exists()).toBe(true);
     expect(w.find('tr.exec-detail').exists()).toBe(false);
     expect(h.fetchLogDetail).toHaveBeenCalledWith('s1');
-    expect(w.findAll('button.mk-link').find((b) => b.text() === '详情')!.attributes('aria-expanded')).toBe('true');
+    expect(w.findAll('button.mk-link').find((b) => b.text() === '日志详情')!.attributes('aria-expanded')).toBe('true');
 
     // 关闭抽屉
     await w.find('button[aria-label="关闭执行详情"]').trigger('click');
@@ -475,7 +477,7 @@ describe('D. 详情入口：AuditLogs 带「详情」表头 + 行内按钮；Exe
     const w = await mountExec({ attachTo: host });
     await nextTick();
 
-    const trigger = w.findAll('button.mk-link').find((b) => b.text() === '详情');
+    const trigger = w.findAll('button.mk-link').find((b) => b.text() === '日志详情');
     expect(trigger?.exists()).toBe(true);
     const triggerEl = trigger!.element as HTMLButtonElement;
     triggerEl.focus();

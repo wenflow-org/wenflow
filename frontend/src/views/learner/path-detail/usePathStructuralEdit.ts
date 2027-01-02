@@ -181,9 +181,9 @@ export function usePathStructuralEdit(deps: StructuralEditDeps) {
 
   async function deleteTask(task: PathTaskRow) {
     const confirmed = await askConfirm({
-      title: '删除这个任务',
-      message: `将从本阶段移除「${task.title || task.displayLabel || '该任务'}」并重排顺序。`,
-      confirmText: '删除',
+      title: '删除任务',
+      message: `删除后，「${task.title || task.displayLabel || '该任务'}」会从本阶段永久移除，无法恢复；后面的任务顺序会前移。`,
+      confirmText: '永久删除',
       danger: true,
     });
     if (!confirmed) return;

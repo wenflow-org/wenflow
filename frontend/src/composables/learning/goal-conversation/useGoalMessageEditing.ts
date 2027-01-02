@@ -7,11 +7,24 @@ import { computed, ref } from 'vue';
 import { cachedMessageHtml, plainMessageHtml } from '@/utils/messageMarkdown';
 import type { LiveMessage, useGoalLive } from '@/views/learner/useGoalLive';
 
+/** GL-02：确认动作由界面按钮触发，不是用户手输的消息；历史里后端仍以 user 行持久化
+ *  「确认并生成路径」，展示层统一识别为动作注记而不是用户气泡。 */
+const CONFIRM_ACTION_TEXTS = new Set(['确认并生成路径', '确认，生成我的路径']);
+export function isConfirmActionMessage(msg: LiveMessage): boolean {
+  return msg.role === 'user' && CONFIRM_ACTION_TEXTS.has(String(msg.content || '').trim());
+}
+
 export function useGoalMessageEditing(live: ReturnType<typeof useGoalLive>) {
   /** 稳定 key 渲染消息列表（失败气泡移除/追加时避免 DOM 复用错乱） */
-  const keyedMessages = computed(() =>
-    live.messages.map((m, i) => ({ key: m.id ?? `i_${i}`, msg: m }))
-  );
+  const keyedMessages = computed(() => live.messages.map((m, i) => {
+    const action = isConfirmActionMessage(m);
+    return {
+      key: m.id ?? `i_${i}`,
+      msg: m,
+      action,
+      actionText: action ? '已确认方案 · 生成学习路径' : ''
+    };
+  }));
   /** 快捷补充挂载门控（2026-11-05 屏效比「旧选项销毁」）：只在最新一条消息是 AI 时挂载——
       用户一旦回复（点胶囊或手动打字），上一轮胶囊立刻消失；AI 新回合到位时换装本轮新选项 */
   const repliesActive = computed(
@@ -31,6 +44,7 @@ export function useGoalMessageEditing(live: ReturnType<typeof useGoalLive>) {
   const editingMsgId = ref<string | null>(null);
   const editingText = ref('');
   function canEditMessage(msg: LiveMessage): boolean {
+    if (isConfirmActionMessage(msg)) return false;
     if (live.sending || live.pendingStatus === 'generating' || editingMsgId.value) return false;
     if (live.isCompleted || live.stage === 'completed' || !!live.stopped) return false;
     const lastUserIdx = live.messages.map((x) => x.role).lastIndexOf('user');

@@ -286,7 +286,7 @@
                       <div class="cp-msg__body">
 
                         <header class="cp-msg__head cp-goal-msg__meta">
-                          <span>第 {{ index + 1 }} 轮</span>
+                          <span>第 {{ index + 1 }} 条</span>
                           <i aria-hidden="true">·</i>
                           <span>{{ message.role === 'assistant' ? '目标助手' : isRealMode ? '学习者' : '虚拟学习者' }}</span>
                           <template v-if="message.at"><i aria-hidden="true">·</i><time
@@ -324,7 +324,7 @@
               <aside v-if="goalProposal || goalUnderstanding" class="cp-goal-panel" aria-label="目标确认方案">
                 <div class="cp-goal-panel__head">
                   <span class="cp-goal-panel__title">目标确认方案</span>
-                  <span class="mk-badge" :class="goalConfirmed ? 'mk-badge--ok' : 'mk-badge--warn'">{{ goalPanelStateText }}</span>
+                  <span class="mk-badge" :class="goalConfirmed ? 'mk-badge--ok' : 'mk-badge--warn'">{{ goalPanelStateText.replace('轮确认', '条') }}</span>
                 </div>
                 <GoalProposalPanel
                   v-if="goalProposal"
@@ -332,7 +332,7 @@
                   readonly
                   embedded
                   :show-head="false"
-                  :eyebrow="goalPanelStateText"
+                  :eyebrow="goalPanelStateText.replace('轮确认', '条')"
                   :title="'目标确认方案'"
                 />
                 <p v-else class="cp-goal-panel__empty">尚未生成目标确认方案。</p>
@@ -880,8 +880,8 @@ async function retrySessionLoad() {
 }
 
 @media (max-width: 768px) {
-  .cp-steptabs { overflow-x: auto; scrollbar-width: none; }
-  .cp-steptabs::-webkit-scrollbar { display: none; }
+  .cp-steptabs { flex-wrap: wrap; overflow-x: visible; row-gap: 0; padding: 0; }
+  .cp-steptabs > button { padding: 9px 8px; } .cp-steptabs__aside { margin-left: 0; }
 }
 .cp-steptab {
   position: relative; flex: 0 0 auto;
@@ -1372,7 +1372,7 @@ async function retrySessionLoad() {
 .cp-learn-grid {
   display: grid;
 
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
   gap: 0;
   align-items: start;
 
@@ -1607,15 +1607,15 @@ html[data-theme='dark'] {
   .cp-sidebar__toggle:hover { background: #252627; }
 
   .cp-stp--active:not(.cp-stp--current) { background: var(--mk-surface); }
-  .cp-transcript__message { background: #19191a; border-left-color: #313235; }
-  .cp-transcript__message.is-teacher { background: color-mix(in srgb, var(--wf-color-primary) 12%, transparent); border-left-color: var(--mk-blue); }
-  .cp-transcript__message.is-learner { background: rgba(45, 212, 191, 0.1); border-left-color: var(--mk-teal); }
+  .cp-transcript__message { background: #24272c; border-left-color: #5a606b; box-shadow: inset 0 0 0 1px #363a41; }
+  .cp-transcript__message.is-teacher { background: color-mix(in srgb, var(--wf-color-primary) 20%, #1c2027); border-left-color: var(--mk-blue-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mk-blue) 38%, transparent); }
+  .cp-transcript__message.is-learner { background: rgba(45, 212, 191, 0.16); border-left-color: var(--mk-teal); box-shadow: inset 0 0 0 1px rgba(45, 212, 191, 0.3); }
 
   .cp-transcript__message.is-learner.is-real-learner { background: var(--mk-blue-bg-strong); border-left-color: var(--mk-blue); }
 
-  .cp-goal-msg.is-learner { background: transparent; border-left-color: var(--mk-blue); }
-  .cp-goal-msg.is-teacher { background: transparent; }
-  .cp-review { background: #19191a; }
+  .cp-goal-msg.is-learner { background: transparent; border-left-color: var(--mk-blue); box-shadow: none; }
+  .cp-goal-msg.is-teacher { background: transparent; box-shadow: none; }
+  .cp-review { background: #19191a; }.cp-know-pill { border-color: #4c525c; background: #262a30; }.cp-know-state { background: #363b44; color: var(--mk-ink-soft); }
   .cp-review__badge, .cp-lesson-head__state { background: var(--mk-close-bg); }
   .cp-lesson-head__state[data-state='active'] { background: color-mix(in srgb, var(--wf-color-primary) 18%, transparent); color: var(--mk-accent-deep); }
 
@@ -1637,7 +1637,7 @@ html[data-theme='dark'] {
   .cp-timeline__stage[data-stage='goal'] { background: color-mix(in srgb, var(--mk-purple) 16%, transparent); color: var(--wf-color-accent-light); }
   .cp-timeline__stage[data-stage='path'] { background: rgba(251, 191, 36, 0.14); color: #fcd34d; }
 
-  .cp-lesson-head { background: #19191a; }
+  .cp-lesson-head { background: #1e2228; }
   .cp-wrapup-card__icon { background: #252627; }
 
   .cp-trace-list > li { background: #19191a; }
@@ -1695,7 +1695,7 @@ html[data-theme='dark'] {
 
 .cp.mk-page--fill .cp-sidebar { position: sticky; top: 84px; }
 
-.cp.mk-page--fill .cp-learn-grid { grid-template-columns: 240px minmax(0, 1fr); }
+.cp.mk-page--fill .cp-learn-grid { grid-template-columns: 280px minmax(0, 1fr); }
 .cp-learn-work { display: grid; grid-template-columns: minmax(0, 1fr); }
 
 .cp.mk-page--fill .cp-learn-grid > .cp-learn-tree {

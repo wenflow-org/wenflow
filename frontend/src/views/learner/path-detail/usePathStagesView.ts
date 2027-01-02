@@ -34,10 +34,14 @@ export function usePathStagesView(
   /** 路径简介：2026-11-25 去时间化——生成期写入的「每次约 N 分钟 / 每天约 N 分钟」
    *  不再上屏；真实外部截止（deadlineText）仍由 hero 指标单独承载。 */
   const heroDescription = computed(() => {
-    const raw = stripPseudoTime(path.value?.summary) || stripPseudoTime(path.value?.description);
-    if (!raw) return '';
+    // HOME-03（2027-01-01）：去时间化后旧摘要会留下「，纯文字交互推进。」这类无主语残句
+    //（原文「…学习者，按每次25分钟、纯文字交互推进。」）。在展示层收掉这截尾句，避免半句话上屏。
+    const cleaned = (stripPseudoTime(path.value?.summary) || stripPseudoTime(path.value?.description))
+      .replace(/[，,、]\s*(?:按\s*)?[、，,]?\s*(?:全程)?纯文字交互推进[。．.!！]?$/u, '')
+      .trim();
+    if (!cleaned) return '';
     // 2026-12-17 文案优化：剥掉「按平台默认节奏…推进」尾句后可能只剩半句，补全句号。
-    return /[。！？.!?…]$/.test(raw) ? raw : `${raw}。`;
+    return /[。！？.!?…]$/.test(cleaned) ? cleaned : `${cleaned}。`;
   });
   const finalDeliverable = computed(() => {
     // 2026-11-20：顶栏「完成本路径后」要读末阶段 goal，而不是 goal 层最初确认的

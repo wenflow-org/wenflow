@@ -1,5 +1,5 @@
 <template>
-  <div class="mk-page mk-page--fill">
+  <div class="mk-page mk-page--fill orch-host">
 
 <MkPageHead title="字段流转">
       <!-- 正常态安静：真检测到文件 ↔ 线上漂移时才亮琥珀胶囊，一跳进健康中心对应检查项。 -->
@@ -62,7 +62,8 @@
           </div>
         </div>
         <div class="orch-overview-body">
-          <div class="orch-canvas">
+          <OrchCanvasNav :canvas-el="canvasRef" :stages-hint="`${stages.length} 阶段 · ${totalSkills} 节点`" />
+          <div ref="canvasRef" class="orch-canvas">
             <div
               ref="diagramRef"
               class="orch-diagram"
@@ -378,11 +379,15 @@ import {
 import { useOrchestratorData } from './orchestrator/useOrchestratorData'
 import { useOrchestratorInspector } from './orchestrator/useOrchestratorInspector'
 import { useOrchestratorFlowEdges } from './orchestrator/useOrchestratorFlowEdges'
+import OrchCanvasNav from './orchestrator/OrchCanvasNav.vue'
+import './sim-responsive.css'
 
 const route = useRoute()
 const router = useRouter()
 
 const pane = ref<OrchPane>('overview')
+/** 管线画布滚动容器：交给 OrchCanvasNav 做窄屏起点定位与左右滑动提示（SIM-03） */
+const canvasRef = ref<HTMLElement | null>(null)
 const active = ref('goal')
 const visitedPanes = ref<Set<OrchPane>>(new Set<OrchPane>(['overview']))
 watch(pane, (p) => {
@@ -660,9 +665,6 @@ async function retryStages() {
 
 .orch-overview-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 
-/* 二级页签（阶段内：字段旅程 / 字段路由）：与一级同语言、弱一档（字号更小 + 不占满行宽）。
-   右端挂「编排文件」入口（字段路由的唯一声明源）。 */
-
 /* 页签计数等宽：切阶段时页签宽度不跳（本页唯一会变的读数就是它） */
 .orch-top-tabs .tab__count { font-variant-numeric: tabular-nums; }
 /* 阶段视图容器：一级页签的 aria-controls 指向它，内部再分二级页签 + 内容。
@@ -687,11 +689,6 @@ async function retryStages() {
 /* R18 节点数对账行：编排节点 31 与 Skill 目录 32 的差异（工具 Skill / handler-only）在此逐 id 说明 */
 /* 顶部对齐：卡片紧贴页签，不做垂直居中 */
 .orch-overview { justify-content: flex-start; }
-
-/* 折叠层（字段路由）：阶段工作区的查阅层，默认收起 */
-/* 折叠头走 .mk-section__summary（shared.css） */
-
-/* 沙盘（深链次要入口）顶部条 */
 
 /* ================= 暗色模式（D1 补完）：编排图 ================= */
 html[data-theme='dark'] {

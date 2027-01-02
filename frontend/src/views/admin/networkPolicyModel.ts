@@ -6,7 +6,7 @@ export type AdminMode = 'loopback' | 'private' | 'any'
 export const ADMIN_OPTIONS: ReadonlyArray<{ id: AdminMode; label: string; icon: typeof Network; desc: string }> = [
   { id: 'loopback', label: '仅本机', icon: Laptop, desc: '只允许服务器本机访问管理端' },
   { id: 'private', label: '本机与局域网', icon: Network, desc: '内网设备可访问，公网拒绝' },
-  { id: 'any', label: '公网开放', icon: Globe, desc: '任意来源可访问，建议同时配 IP 白名单' },
+  { id: 'any', label: '公网开放', icon: Globe, desc: '任意来源可访问；不校验额外放行 IP，生产环境不可用' },
 ]
 
 /** 出站档位（草稿）：由 allowPrivateNetwork + 白名单推导出「禁止内网」这一显式档 */

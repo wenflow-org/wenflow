@@ -1,5 +1,5 @@
 <template>
-  <div class="mk-page mk-page--fill">
+  <div class="mk-page mk-page--fill vl-host">
     <!-- 页头（newui/admin pagehead）：页名 + 主操作（派生 / 维护）。
          2026-10-04 页头状态条整体退役：复读的「共 N 人」删（卡头行数已有）；
          生命周期筛选迁卡头工具栏 chips（该计数唯一来源）；「已截断」警示并进卡头 meta。 -->
@@ -164,7 +164,7 @@
             :col-defs="vlColDefs"
             storage-key="wf_vl_hidden_cols_v4"
             :default-hidden="['sessions']"
-            :always-on="VL_ALWAYS_ON"
+            :always-on="VL_ALWAYS_ON" :unavailable="isNarrow ? VL_NARROW_UNAVAILABLE : []"
             v-model:hidden="hiddenCols"
           />
           <span v-if="isLive && liveVirtualsTotal > samples.length" class="mk-card__meta vl-truncated">
@@ -267,6 +267,7 @@
                      头像取首字恒为「想」，一排 [想] 方块既无辨识度又显重复，直接去掉，名称格只留文字 -->
                 <div class="mk-cell-main">
                   <strong :title="s.name">{{ s.name }}</strong>
+                  <span v-if="isNarrow" class="vl-narrow-meta"><span v-if="s.storyCount > 0" class="vl-narrow-meta__story">故事 {{ s.storyCount }} / 路径 {{ s.pathCount }}</span><span v-if="s.failedCount > 0" class="vl-abn vl-abn--fail" :title="failCellTitle(s.failedCount, s.abandonedCount ?? 0)">失败 {{ s.failedCount }}</span><span v-if="s.stalledCount > 0" class="vl-abn vl-abn--stall" :title="stalledCellTitle(s)">无响应 {{ s.stalledCount }}</span><span v-if="s.activeError" class="vl-abn vl-abn--stall" :title="`自动运行最近错误：${s.activeError}`">自动运行错误</span></span>
                   <!-- 2026-11-11（困惑测试 #44）：合成卡按诉求句派生人名会撞名，列表里有两位「苏青」时
                        没有可区分标识。重名行补短尾编号（不是裸内部 id，只在上屏范围出现重名时显示）。 -->
                   <span v-if="duplicateNameIds.has(s.id)" class="mk-cell-sub mono" :title="`重名区分：#${shortRowId(s.id)}`">#{{ shortRowId(s.id) }}</span>
@@ -457,6 +458,7 @@ import Pagination from './Pagination.vue'
 import MkFilterSearch from '@/components/mk/MkFilterSearch.vue'
 import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkCols from '@/components/mk/MkCols.vue'
+import './sim-responsive.css'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import { useTableSort } from './useTableSort'
@@ -909,8 +911,7 @@ function menuRemove(s: Sample) {
   closeMenu()
   void removeSample(s)
 }
-/** 来源卡（双向互链）：卡与虚拟学习者同一条档案记录，卡库 id 即本表行 id；
-    跨页导航按本文件与画像页判例收进 ⋯ 菜单，不占行内按钮位。 */
+/** 来源卡（双向互链）：卡与虚拟学习者同一条档案记录，卡库 id 即本表行 id；跨页导航收进 ⋯ 菜单。 */
 function menuOpenSourceCard(s: Sample) {
   closeMenu()
   openSubPage('card', s.id)
@@ -1006,11 +1007,10 @@ const runPollPolling = useSafePolling(async () => {
   if (liveVirtualRunStats.value.running > 0) await refreshLiveVirtuals()
 }, { interval: 30000, maxBackoff: 120000, skipWhenHidden: true, immediate: false })
 runPollPolling.start()
-
-/* 列显隐：名称/运行状态/操作是身份与动作列不进 colDefs；窄屏（isNarrow）折叠优先于列勾选。
-   R12：批量选择框是常驻列（alwaysOn）——始终显示、不进列菜单、不计入「显示列 n/m」。 */
+/* 列显隐：名称/运行状态/操作是身份与动作列不进 colDefs；窄屏折叠优先于列勾选；批量选择框常驻。 */
 const VL_TENDENCY_TITLE = '优先显示长期倾向。未设置时显示已绑定的首个故事。'
 const VL_ALWAYS_ON = ['check']
+/** 窄屏（≤720）强制收起的列：列菜单如实置灰（SIM-04） */ const VL_NARROW_UNAVAILABLE = ['story', 'sessions', 'abnormal']
 const VL_COL_DEFS = [
   { key: 'tendency', label: '故事倾向', title: VL_TENDENCY_TITLE },
   { key: 'story', label: '故事数 / 路径数', title: '故事池条数 / 已生成路径条数（一个故事可衍生多条路径，同一路径的多次运行不重复计）' },

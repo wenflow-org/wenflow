@@ -6,6 +6,9 @@ import { getProjectionToken } from '../utils/projection';
 import { applyDocumentTheme, readTheme } from '../utils/theme';
 import { sessionStorageSafe } from '../utils/storage';
 import { legacyHealthTabRedirect, legacySystemSettingsTabRedirect, legacyRedirects } from './legacyRedirects';
+import { legacyHashRedirect } from './legacyHashRoutes';
+import { loggedInAuthPageTarget, onboardingGateRedirect, resolveSessionForRoute } from './authGate';
+import { marketingNavOffset } from './scrollOffset';
 import { adminLegacyDetailRedirect, adminRoutes } from './adminRoutes';
 import { detailPathOf } from '@/views/admin/admin-shell/detailPaths';
 import { agentLogsBeforeEnter } from './agentLogsGuard';
@@ -247,12 +250,22 @@ const router = createRouter({
   routes,
   scrollBehavior(to, from, savedPosition) {
     if (to.path === from.path && to.hash === from.hash) return false;
-    if (to.hash) return { el: to.hash };
+    if (to.hash) {
+      if (to.path === '/' || to.path === '/vision') return { el: to.hash, top: marketingNavOffset() };
+      return { el: to.hash };
+    }
     return restoreDockScrollPosition(savedPosition ?? { left: 0, top: 0 });
   }
 });
 
 router.beforeEach(async (to, from, next) => {
+  /* PUB-09：旧 hash 版重置链接 /#/reset-password?token=… 在 history 路由下会渲染成首页，
+     导航前改投到真正的 /reset-password（保留 token 与站内 redirect）。 */
+  const legacyHash = legacyHashRedirect(to);
+  if (legacyHash) {
+    next(legacyHash);
+    return;
+  }
   /* 2026-12-18：健康中心单页化 / 技能核查并入 Skill 目录的旧 ?tab= 改投（含 query 清理）走
      legacyHealthTabRedirect；系统设置 ?tab= 规范化（B-F2）走 legacySystemSettingsTabRedirect——
      已下线的 addons、未知/缺失 tab 一律 replace 成 ?tab=api；合法五键原样保留，其它 query/hash 不动；
@@ -373,13 +386,15 @@ router.beforeEach(async (to, from, next) => {
      即可），一旦走到任何受保护路由即刻自举——ISSUE-12 要保证的「有效会话不误弹登录页」
      仍成立，只让出公开页这一次网络往返。 */
   const isAdminRoute = to.path.startsWith('/admin');
-  const hasSession = isAdminRoute
+  const userStore = useUserStore();
+  let hasSession = isAdminRoute
     ? false
     : to.meta.requiresAuth === true
-      ? await useUserStore().restoreFromCookie()
-      : useUserStore().hasSession;
+      ? await userStore.restoreFromCookie()
+      : userStore.hasSession;
   const projectionToken = getProjectionToken();
   let adminSession = hasAdminSession();
+  hasSession = await resolveSessionForRoute(to, userStore, hasSession);
 
   /* 标记缺失时用 HttpOnly cookie 自举（2026-12-08 外部走查）：
      上面这段注释一直承诺「有效会话不再误弹登录页」，但此前只在**标记存在**访问登录页时
@@ -411,48 +426,22 @@ router.beforeEach(async (to, from, next) => {
 
   // 普通用户路由检查
   if (to.meta.requiresAuth && !hasSession && !projectionToken) {
-    next({ path: '/login', query: { redirect: to.fullPath } });
+    next({ path: '/login', query: { redirect: to.fullPath }, replace: true });
     return;
   }
 
-  // 新用户引导双向门控：未完成 → 强制进引导页；已完成 → 不再允许停留在引导页。
-  // 只做单向（未完成才跳）会让已完成用户刷新 /onboarding 仍看到向导，且页面读到
-  // 上个账号的本地档案（2026-12-14 E2E 走查）。
+  // 新用户引导双向门控：未完成 → 强制进引导页；已完成 → 不再允许停留在引导页（PUB-01/02）。
   if (to.meta.requiresAuth && hasSession) {
-    try {
-      // 审计 #10：档案经 user store 缓存（onboardingCompleted 已知即命中），
-      // 完成回写/登录拉取/登出清空沿 store 生命周期失效，高频导航不再重复请求
-      // /onboarding 必须强制拉一次档案：本地缓存可能是上一个账号的 completed=true
-      // （切号/脚本登录不会经过 markLoggedIn 水合），直接信缓存会把新用户赶出引导页。
-      const profile = await useUserStore().ensureProfile(to.path === '/onboarding');
-      if (to.path === '/onboarding') {
-        if (profile?.onboardingCompleted === true) {
-          const rawRedirect = Array.isArray(to.query.redirect) ? to.query.redirect[0] : to.query.redirect;
-          const redirect = typeof rawRedirect === 'string'
-            && rawRedirect.startsWith('/')
-            && !rawRedirect.startsWith('//')
-            ? rawRedirect
-            : '/dashboard';
-          /* 2026-12-16 合并后深链走查：对象形式的 `{ path }` 不会被 vue-router 解析 query/hash，
-             `/goal-conversation?topic=…&code=…` 整段查询被丢（专题与口令一起没了）。
-             用字符串形式交给 next()，由路由按完整 location 解析；并挡住 redirect 指向
-             /onboarding 自身的自循环（已完成用户会原地打转）。 */
-          const resolved = router.resolve(redirect);
-          next(resolved.path === '/onboarding' ? '/dashboard' : redirect);
-          return;
-        }
-      } else if (profile?.onboardingCompleted === false) {
-        next({ path: '/onboarding', query: { redirect: to.fullPath } });
-        return;
-      }
-    } catch {
-      /* 获取 profile 失败不阻塞正常导航 */
+    const gate = await onboardingGateRedirect(to, userStore);
+    if (gate) {
+      next(gate);
+      return;
     }
   }
 
-  // 已登录用户访问登录/注册页
+  // 已登录用户访问登录/注册页：消费 redirect（PUB-03）
   if ((to.name === 'Login' || to.name === 'Register') && (hasSession || projectionToken)) {
-    next('/dashboard');
+    next(loggedInAuthPageTarget(to));
     return;
   }
 
@@ -492,8 +481,16 @@ router.beforeEach(async (to, from, next) => {
    程序化 focus 不匹配 :focus-visible，不会画出焦点环。 */
 router.afterEach((to, from) => {
   if (to.path === from.path) return; // 仅路径变化（hash/query 变更不打断当前阅读）
+  /* PUB-13：首次加载（from 为空匹配）不抢焦点——保留页面自己的 autofocus，并让从 BODY 起
+     按 Tab 的第一次停留在 .skip-link。站内切换后等新页挂载（含 autofocus / 组件 onMounted 的
+     自行聚焦）落定再决定：已有非 BODY 焦点就不覆盖；否则交回 #app-main。 */
+  if (from.matched.length === 0) return;
   nextTick(() => {
-    document.getElementById('app-main')?.focus({ preventScroll: true });
+    setTimeout(() => {
+      const active = document.activeElement as HTMLElement | null;
+      if (active && active !== document.body && active !== document.documentElement && active.id !== 'app-main') return;
+      document.getElementById('app-main')?.focus({ preventScroll: true });
+    }, 0);
   });
 });
 export default router;

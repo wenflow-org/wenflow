@@ -4,6 +4,11 @@
 import { buildGenerationRetryCopy, buildPathActivityAnchor, isDesignPollingActive } from './learningPathProgress';
 import { stripPseudoTime } from '@/utils/timeText';
 
+/** HOME-08：标题自然断点——在中文标点/空格之后切开，模板用 <wbr> 标出可折行处，避免长标题被从词中间折断。 */
+export function titleSegments(title: string): string[] {
+  return title.split(/(?<=[：:，,、；;。！？!?\s])/u).filter((s) => s.length > 0);
+}
+
 export type CardKind = 'ready' | 'generating' | 'failed' | 'completed';
 
 export interface PathCard {

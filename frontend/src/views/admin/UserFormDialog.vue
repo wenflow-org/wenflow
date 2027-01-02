@@ -14,11 +14,11 @@
             <span class="mk-alert__msg">{{ submitError }}</span>
           </div>
           <label class="mk-field" :class="{ 'mk-field--error': errors.name }">
-            <span class="mk-field__label">昵称 <em class="mk-field__req">*</em></span>
+            <span class="mk-field__label">用户名 <em class="mk-field__req">*</em></span>
             <input v-model="form.name" class="mk-field__input" placeholder="例如：陈晓" />
-            <!-- 编辑态改昵称会使该用户现有登录态失效（JWT 内含 name），本人需重新登录——
-                 2026-11-28 走查实测：管理员改名后学习者端直接被踢到登录页，先说清再保存。 -->
-            <span v-if="user && form.name !== user.name" class="mk-field__hint">修改昵称后该用户需重新登录（现有登录会失效）</span>
+            <!-- name 同时是登录用户名与忘记密码的输入项。当前后端只在改密时递增 tokenVersion /
+                 吊销会话（admin/users.ts），改 name 不会踢下线；旧提示来自 2026-11-28 的旧行为，现按当前实现说明。 -->
+            <span v-if="user && form.name !== user.name" class="mk-field__hint">同时用于登录和找回密码；改名后旧用户名不能再登录，当前会话不受影响，仍可用邮箱登录</span>
             <span v-if="errors.name" class="mk-field__err">{{ errors.name }}</span>
           </label>
           <label class="mk-field" :class="{ 'mk-field--error': errors.email }">
@@ -37,7 +37,7 @@
             />
             <!-- 占位符已写「留空则不修改」，这里只补校验规则（2026-11-29 用户：
                  两行都在说「留空」，重复）。 -->
-            <span v-if="user" id="ufd-password-hint" class="mk-field__hint">填写需 ≥8 位并含字母和数字</span>
+            <span v-if="user" id="ufd-password-hint" class="mk-field__hint">需 ≥8 位并含字母和数字；保存后该用户所有设备退出，需用新密码重新登录</span>
             <span v-if="errors.password" class="mk-field__err">{{ errors.password }}</span>
           </label>
           <label v-if="isLive && !user" class="mk-field" :class="{ 'mk-field--error': errors.confirmPassword }">
@@ -53,9 +53,11 @@
               aria-label="角色"
               block
             />
-            <!-- 与昵称/邮箱同款必填星号；2026-12-11 用户「角色下方的说明文案不要了」：
-                 角色选项本身已经写清「用户 / 管理员」，那句「决定该账号能否进入管理台」
-                 只是复述，撤掉后表单也回到和其它字段一致的一行标签 + 控件。 -->
+            <!-- 角色变更后果只在改动时出现：后端 admin 中间件每次查库，降级立即失去管理后台访问；
+                 升级仍需走管理员登录换取 admin 会话。 -->
+            <span v-if="user && form.admin !== user.admin" class="mk-field__hint">
+              {{ form.admin ? '保存后需重新进行管理员登录。' : '保存后该账号会立即失去管理后台访问权限。' }}
+            </span>
           </label>
           <!-- 登录锁定解除（2026-12-01）：连续输错触发 429 后，运营原先只能等窗口过期。 -->
           <div v-if="user" class="mk-field">
@@ -173,8 +175,8 @@ function close() {
     const ok = await askConfirm({
       title: '放弃未保存的用户修改',
       message: props.user
-        ? `用户「${props.user.name}」的昵称 / 邮箱 / 角色 / 密码改动尚未保存。`
-        : '新建用户的昵称 / 邮箱 / 密码尚未保存。',
+        ? `用户「${props.user.name}」的用户名 / 邮箱 / 角色 / 密码改动尚未保存。`
+        : '新建用户的用户名 / 邮箱 / 密码尚未保存。',
       confirmText: '放弃修改',
       danger: true
     })
@@ -273,7 +275,7 @@ async function save() {
   if (saving.value) return
   errors.value = {}
   submitError.value = ''
-  if (!form.value.name.trim()) errors.value.name = '请输入昵称'
+  if (!form.value.name.trim()) errors.value.name = '请输入用户名'
   if (!form.value.email.trim()) errors.value.email = '请输入邮箱'
   else if (!/^\S+@\S+\.\S+$/.test(form.value.email.trim())) errors.value.email = '邮箱格式不正确'
   const target = props.user
@@ -304,7 +306,7 @@ async function save() {
         isAdmin: form.value.admin,
         ...(form.value.password ? { password: form.value.password } : {})
       })
-      toast.success('用户已更新')
+      toast.success(form.value.password ? '用户已更新，密码已重置，该用户所有设备已退出' : '用户已更新')
       emit('saved', {
         mode: 'edit',
         id: target.id,

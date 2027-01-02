@@ -581,8 +581,8 @@ router.post('/paths/:pathId/abandon-open-sessions', validateBody(abandonOpenSess
         allCleared: result.remaining.length === 0,
       },
       message: result.cleared.length > 0
-        ? `已按放弃结束 ${result.cleared.length} 个未完成课堂`
-        : '没有需要结束的课堂'
+        ? `已放弃 ${result.cleared.length} 个未完成课堂`
+        : '没有需要放弃的课堂'
     });
   } catch (error: unknown) {
     if (isAppError(error)) return next(error);

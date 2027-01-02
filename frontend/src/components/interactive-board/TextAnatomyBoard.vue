@@ -77,23 +77,23 @@ function segmentClass(roleId?: string): string[] {
 </script>
 
 <style scoped>
-.wfta { display: flex; flex-direction: column; gap: 9px; }
-.wfta__roles { display: flex; flex-wrap: wrap; gap: 6px; }
+.wfta { display: flex; flex-direction: column; gap: var(--wf-space-2); }
+.wfta__roles { display: flex; flex-wrap: wrap; gap: var(--wf-space-2); }
 .wfta__role {
-  font: inherit; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
-  border: 1px solid var(--wf-border); background: var(--wf-surface-2); color: var(--wf-muted); cursor: pointer;
+  font: inherit; font-size: var(--mk-fs-micro); font-weight: 600; padding: var(--wf-space-1) var(--wf-space-3); border-radius: var(--wf-radius-pill);
+  border: 1px solid var(--wf-border); background: var(--wf-surface); color: var(--wf-muted); cursor: pointer;
 }
 .wfta__role.is-active { box-shadow: 0 0 0 2px var(--wf-accent-soft); color: var(--wf-ink); border-color: var(--wf-accent); }
-.wfta__role.is-tone-accent.is-active { background: var(--wf-accent-soft); color: var(--wf-accent); border-color: var(--wf-accent); }
+.wfta__role.is-tone-accent.is-active { background: var(--wf-accent-soft); color: var(--blue-deep); border-color: var(--wf-accent); }
 .wfta__role.is-tone-warm.is-active { background: var(--wf-warm-soft); color: var(--wf-warm); border-color: var(--wf-warm); }
 .wfta__role.is-tone-ok.is-active { border-color: var(--wf-ok); color: var(--wf-ok); }
-.wfta__blocks { display: flex; flex-direction: column; gap: 8px; }
-.wfta__block { background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: 9px; padding: 9px 11px; }
-.wfta__heading { font-size: 11.5px; font-weight: 700; color: var(--wf-muted); margin-bottom: 4px; }
-.wfta__segs { font-size: 13px; line-height: 1.85; color: var(--wf-ink); }
-.wfta__seg { border-radius: 4px; padding: 1px 2px; transition: opacity 140ms ease, background 140ms ease; }
+.wfta__blocks { display: flex; flex-direction: column; gap: var(--wf-space-2); }
+.wfta__block { background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: var(--wf-radius-lg); padding: var(--wf-space-2) var(--wf-space-3); }
+.wfta__heading { font-size: var(--mk-fs-micro); font-weight: 700; color: var(--wf-muted); margin-bottom: var(--wf-space-1); }
+.wfta__segs { font-size: var(--mk-fs-body); line-height: 1.85; color: var(--wf-ink); }
+.wfta__seg { border-radius: var(--wf-radius-xs); padding: 1px 2px; transition: opacity 140ms ease, background 140ms ease; }
 .wfta__seg.is-tagged { padding: 1px 4px; margin: 0 1px; font-weight: 600; }
-.wfta__seg.is-tone-accent { background: var(--wf-accent-soft); color: var(--wf-accent); }
+.wfta__seg.is-tone-accent { background: var(--wf-accent-soft); color: var(--blue-deep); }
 .wfta__seg.is-tone-warm { background: var(--wf-warm-soft); color: var(--wf-warm); }
 .wfta__seg.is-tone-ok { border-bottom: 2px solid var(--wf-ok); color: var(--wf-ok); }
 .wfta__seg.is-tone-neutral { background: var(--wf-surface-2); color: var(--wf-ink); }

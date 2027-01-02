@@ -40,9 +40,11 @@ defineEmits<{ (e: 'action'): void; (e: 'secondary'): void }>();
 </script>
 
 <style scoped>
-/* 结束提示条：完成条件满足后常驻在输入区上方，用成功色轻提示，不抢小测/门禁 */
+/* 结束提示条：完成条件满足后常驻在输入区上方，用成功色轻提示，不抢小测/门禁。
+   2027-01-02 用户「反馈和对话叠起来了」：底部留 8px，不再让条底边与输入区 border-top
+   叠在同一条线上（原先 margin-bottom 0，条像压在输入框上）。 */
 .ready {
-  margin: 8px 16px 0;
+  margin: 8px 16px 8px;
   padding: 9px 12px;
   display: flex; align-items: center; gap: var(--wf-space-3);
   border: 1px solid color-mix(in srgb, var(--green) 32%, var(--line));
@@ -50,7 +52,7 @@ defineEmits<{ (e: 'action'): void; (e: 'secondary'): void }>();
   background: color-mix(in srgb, var(--green) 7%, var(--surface));
   flex: 0 0 auto;
 }
-@media (max-width: 900px) { .ready { margin: 8px 14px 0; } }
+@media (max-width: 900px) { .ready { margin: 8px 14px 8px; } }
 .ready__body { flex: 1 1 auto; min-width: 0; display: grid; gap: 2px; }
 .ready__body strong { font-size: calc(13px * var(--mk-fs-scale)); color: var(--ink); }
 .ready__body span { font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--muted); }

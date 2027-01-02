@@ -18,6 +18,10 @@ const LEGACY_THEME_KEY = 'wenflow-theme';
 
 export type ThemeMode = 'light' | 'dark';
 
+/** 主题切换瞬时化窗口：只在这两帧内挂到 <html> 上（见 applyDocumentThemeInstant）。 */
+export const THEME_SWITCHING_CLASS = 'theme-switching';
+let themeSwitchToken = 0;
+
 export function readTheme(): ThemeMode {
   try {
     const saved = localStorageSafe.getItem(THEME_KEY);
@@ -51,5 +55,31 @@ export function applyDocumentTheme(mode: ThemeMode) {
   if (body && (body.style.background || body.style.color)) {
     body.style.background = '';
     body.style.color = '';
+  }
+}
+
+/**
+ * 用户主动切换明暗主题时使用：先给 <html> 挂上 .theme-switching，再落主题，
+ * 两帧后摘掉。这两帧内全局 `transition: none !important`，让所有组件同一帧完成变色。
+ *
+ * 背景（2027-01-02 admin 反馈「部分组件黑白模式切换延时不一致」）：admin 里只有一部分
+ * 组件带 background/color 过渡——导航项 120ms、顶栏按钮/搜索框 140ms、body 200ms，
+ * 卡片/表格/壳层/侧栏是 0ms。切换时于是出现「有的先变、有的后变」。
+ * 这里只压用户主动切换的瞬间；hover、展开等常规过渡不受影响。
+ * 首屏应用主题仍走 applyDocumentTheme（此时还没有可动的过渡）。
+ */
+export function applyDocumentThemeInstant(mode: ThemeMode) {
+  const root = document.documentElement;
+  const token = ++themeSwitchToken;
+  root.classList.add(THEME_SWITCHING_CLASS);
+  applyDocumentTheme(mode);
+  const done = () => {
+    /* 连点切换时只让最后一次摘类，避免上一轮定时器提前放掉过渡 */
+    if (token === themeSwitchToken) root.classList.remove(THEME_SWITCHING_CLASS);
+  };
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => requestAnimationFrame(done));
+  } else {
+    setTimeout(done, 0);
   }
 }

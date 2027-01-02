@@ -1,0 +1,78 @@
+/* 会话安全 · 移动端表格适配（SYS-05，2027-01-01；2027-01-01 UX 复核二调）。
+   390 实测问题：账号列 admin@wenflow.local 被折成 3 行、设备 UA 折成多行把行高撑到 ~100px，
+   「强制下线」操作列在横滚区外。这里在 ≤720px：
+   - 账号 / 设备 / UA 单行省略（完整值仍在单元格 title 里）；账号邮箱副行在窄屏收起
+     （本表全是当前管理员的会话，邮箱每行相同，腾出的宽度让设备列整列落在首屏内）；
+   - 账号 80 + 设备 178 正好在吸右操作列（92）左缘前收住：首屏能读全「浏览器 + Windows 10/11」，
+     不再出现「Windows 10/1」这种被吸右列切掉的半截字；
+   - 操作列 sticky 固定右缘，首屏即可点「强制下线」；
+   - 卡头下给「左右滑动查看全部列」提示。
+   桌面（>720px）完全不受影响。 */
+@media (max-width: 720px) {
+  /* 多带一段 .ss-table（0,3,0）：压过组件 scoped 的 ≤1599 档（0,2,0），否则 min-width 1000 与列宽摊薄会盖掉这里的值 */
+  .ss-card .ss-table.ss-table { min-width: 760px; }
+  .ss-card .ss-table .ss-col--account { width: 80px; }
+  .ss-card .ss-table .ss-col--device { width: 178px; }
+  .ss-card .ss-table .ss-col--ip { width: 120px; }
+  .ss-card .ss-table .ss-col--time { width: 122px; }
+  .ss-card .ss-table .ss-col--status { width: 76px; }
+  .ss-card .ss-table .ss-col--act { width: 92px; }
+
+  /* 账号列副行（邮箱）窄屏收起：本页会话都属于当前管理员，邮箱逐行重复；腾出的宽度给设备列。
+     完整账号/邮箱仍在单元格 title（adminTitle）里，桌面档照常显示。 */
+  .ss-card .ss-table .ss-tr .ss-account + .mk-cell-sub { display: none; }
+
+  /* 单行省略：邮箱 / UA 不再折行把行高撑大；完整值由 title 提供 */
+  .ss-card .ss-table .ss-tr .ss-account,
+  .ss-card .ss-table .ss-tr .ss-browser,
+  .ss-card .ss-table .ss-tr .mk-cell-sub {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+    line-height: 1.35;
+  }
+  .ss-card .ss-table .ss-tr .ss-device { min-width: 0; }
+  .ss-card .ss-table .ss-tr .mk-cell-main { min-width: 0; }
+  /* 设备行里「当前」徽章不参与压缩，浏览器名先省略 */
+  .ss-card .ss-table .ss-tr .ss-browser { flex: 0 1 auto; }
+
+  /* 操作列 sticky 右缘：始终可见；表头同时保持 sticky top */
+  .ss-card .ss-table thead th:last-child {
+    position: sticky;
+    top: 0;
+    right: 0;
+    z-index: 3;
+    background: var(--mk-table-head-bg);
+    box-shadow: -8px 0 12px -10px color-mix(in srgb, var(--mk-ink) 35%, transparent);
+  }
+  .ss-card .ss-table tbody .ss-tr td:last-child {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    background: var(--mk-surface);
+    box-shadow: -8px 0 12px -10px color-mix(in srgb, var(--mk-ink) 35%, transparent);
+  }
+  .ss-card .ss-table tbody .ss-tr--current td:last-child { background: var(--mk-blue-bg); }
+  .ss-card .ss-table tbody .ss-tr:hover td:last-child { background: var(--mk-table-row-hover-bg); }
+  .ss-card .ss-table tbody .ss-tr--current:hover td:last-child {
+    background: color-mix(in srgb, var(--mk-blue-bg) 75%, var(--mk-line));
+  }
+  /* 触控：强制下线按钮在 390 下保持可点高度 */
+  .ss-card .ss-table tbody .ss-tr td:last-child .mk-btn { min-height: 32px; padding-block: 5px; }
+  .ss-card .ss-head-acts { width: 100%; justify-content: flex-start; }
+}
+
+/* 横滑提示：桌面隐藏，仅窄屏出现（贴近表格首屏） */
+.ss-swipe-hint {
+  display: none;
+  margin: 0;
+  padding: 8px 16px 2px;
+  color: var(--mk-muted);
+  font-size: var(--mk-fs-micro);
+  line-height: 1.4;
+  background: var(--mk-surface);
+}
+@media (max-width: 720px) {
+  .ss-swipe-hint { display: block; }
+}

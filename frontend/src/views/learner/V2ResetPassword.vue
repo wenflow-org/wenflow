@@ -2,15 +2,16 @@
   <V2AuthLayout>
     <form class="reset" :aria-busy="submitting" @submit.prevent="submit">
       <div class="head">
-        <h1>{{ hasToken ? '设置新密码' : '找回密码' }}</h1>
+        <h1>{{ tokenInvalid ? '重置链接已失效' : hasToken ? '设置新密码' : '找回密码' }}</h1>
         <!-- 不再复述「输入用户名」（label 已说一次，走查 2026-09-27 冗余文案项）；
              也不承诺「发送链接」——当前链路是验证身份后直接设置新密码 -->
-        <p v-if="!hasToken">提交后将提供重置密码的方式。</p>
+        <p v-if="tokenInvalid">请重新找回密码，获取新的重置链接。</p>
+        <p v-else-if="!hasToken">提交后将提供重置密码的方式。</p>
         <p v-else>重置后所有已登录设备将退出。</p>
       </div>
 
       <!-- 带 token 但校验不过（伪造/截断链接）：此前静默降级为找回表单，用户不知道手里的链接已废（走查 2026-09-27 P2） -->
-      <div v-if="formError" class="errorbar" role="alert">
+      <div v-if="formError" ref="errorEl" class="errorbar" role="alert" tabindex="-1">
         {{ formError }}
       </div>
       <div v-else-if="tokenRejected && !notice" class="errorbar" role="alert">
@@ -22,7 +23,7 @@
         {{ notice }}
       </div>
 
-      <template v-if="hasToken">
+      <template v-if="hasToken && !tokenInvalid">
         <label class="field" :class="{ 'field--error': errors.newPassword }">
           <span class="field__label">新密码</span>
           <span class="field__pwd">
@@ -38,7 +39,7 @@
               :disabled="submitting"
               :aria-invalid="errors.newPassword ? 'true' : undefined"
               :aria-describedby="errors.newPassword ? 'reset-new-password-error' : undefined"
-              @blur="touch('newPassword')"
+              @blur="onBlur('newPassword')"
               @input="onFieldInput('newPassword')"
             />
             <button type="button" class="field__eye" @click="showPwd = !showPwd" :aria-label="showPwd ? '隐藏密码' : '显示密码'">
@@ -61,14 +62,14 @@
             :disabled="submitting"
             :aria-invalid="errors.confirmPassword ? 'true' : undefined"
             :aria-describedby="errors.confirmPassword ? 'reset-confirm-password-error' : undefined"
-            @blur="touch('confirmPassword')"
+            @blur="onBlur('confirmPassword')"
             @input="onFieldInput('confirmPassword')"
           />
           <span v-if="errors.confirmPassword" id="reset-confirm-password-error" class="field__error">{{ errors.confirmPassword }}</span>
         </label>
       </template>
 
-      <template v-else>
+      <template v-else-if="!hasToken">
         <label class="field" :class="{ 'field--error': errors.name }">
           <span class="field__label">用户名</span>
           <input
@@ -82,14 +83,16 @@
             :disabled="submitting"
             :aria-invalid="errors.name ? 'true' : undefined"
             :aria-describedby="errors.name ? 'reset-username-error' : undefined"
-            @blur="touch('name')"
+            @blur="onBlur('name')"
             @input="onFieldInput('name')"
           />
           <span v-if="errors.name" id="reset-username-error" class="field__error">{{ errors.name }}</span>
         </label>
       </template>
 
-      <button type="submit" class="btn-primary btn-primary--block" :disabled="submitting || !canSubmit">
+      <!-- PUB-08 复核：64 位 token 被服务端判失效后，表单已无意义；给明确下一步「重新找回密码」 -->
+      <router-link v-if="tokenInvalid" :to="forgotTo" replace class="btn-primary btn-primary--block">重新找回密码</router-link>
+      <button v-else type="submit" class="btn-primary btn-primary--block" :disabled="submitting || !canSubmit">
         <span v-if="submitting" class="spinner spinner--sm" aria-hidden="true"></span>
         {{ submitting ? '提交中…' : (hasToken ? '重置密码' : '提交') }}
       </button>
@@ -103,7 +106,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
+import { computed, nextTick, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Eye, EyeOff } from 'lucide-vue-next';
 import { toast } from '@/utils/toast';
@@ -133,11 +136,15 @@ function readResetToken(rawQuery: unknown, rawHash: unknown): string {
   }
 }
 
+/* 重置令牌由后端 randomBytes(32).toString('hex') 生成，固定为 64 位小写十六进制。
+   PUB-08：此前只按长度 >= 20 判定，20–63 位伪造/截断 token 也会直接展示「设置新密码」表单；
+   现在形状不符一律视作无效链接，显式提示而不是先让用户填两遍密码再报错。 */
+const RESET_TOKEN_RE = /^[a-f0-9]{64}$/;
 const resetToken = computed(() => readResetToken(route.query.token, route.hash).trim());
-const hasToken = computed(() => resetToken.value.length >= 20);
+const hasToken = computed(() => RESET_TOKEN_RE.test(resetToken.value));
 
-/* 有 token 但长度不过：显式告知链接无效，而不是悄悄换成找回表单 */
-const tokenRejected = computed(() => resetToken.value.length > 0 && resetToken.value.length < 20);
+/* 有 token 但形状不符：显式告知链接无效，而不是悄悄换成找回表单 */
+const tokenRejected = computed(() => resetToken.value.length > 0 && !hasToken.value);
 
 /** 回跳目标只接站内绝对路径（// 与外部 origin 一律丢弃），口径与登录/注册/引导一致。 */
 const safeRedirect = computed(() => {
@@ -162,6 +169,24 @@ const form = reactive({
   confirmPassword: ''
 });
 const errors = reactive({ name: '', newPassword: '', confirmPassword: '' });
+
+/* PUB-08 复核：服务端明确判令牌失效后，收起无意义的改密表单并给出「重新找回密码」下一步。 */
+const tokenInvalid = computed(() => hasToken.value && /(无效|过期|失效|invalid|expired)/i.test(formError.value));
+const forgotTo = computed(() => safeRedirect.value
+  ? { path: '/reset-password', query: { redirect: safeRedirect.value } }
+  : '/reset-password');
+/* 从失效 token 切回找回表单（同一路由组件复用）时清掉上一轮的报错与输入错误。 */
+watch(resetToken, () => {
+  formError.value = '';
+  notice.value = '';
+  errors.name = '';
+  errors.newPassword = '';
+  errors.confirmPassword = '';
+  void nextTick(() => {
+    const id = hasToken.value ? 'reset-new-password' : 'reset-username';
+    document.getElementById(id)?.focus();
+  });
+});
 
 const passwordChecks = computed(() => ({
   length: form.newPassword.length >= 8,
@@ -198,21 +223,25 @@ function validateField(key: 'name' | 'newPassword' | 'confirmPassword') {
   else errors.confirmPassword = '';
 }
 
-function touch(key: 'name' | 'newPassword' | 'confirmPassword') {
-  formError.value = '';
-  validateField(key);
-}
-
 function onFieldInput(key: 'name' | 'newPassword' | 'confirmPassword') {
   formError.value = '';
   if (errors[key]) validateField(key);
   /* 改新密码会改变两次输入是否一致：已显示错误时同步重算确认框。 */
   if (key === 'newPassword' && errors.confirmPassword) validateField('confirmPassword');
 }
+
+/* 失焦只在「该字段已有内容或已显示错误」时校验（PUB-13 回归）：空表单一加载就 autofocus，
+   用户直接点「返回登录 / 返回首页」会先触发 blur；无条件校验会立刻跳红字、撑高表单，把点击目标
+   顶走导致首次点击落空。空字段的必填错误仍由 submit() 统一给出。 */
+function onBlur(key: 'name' | 'newPassword' | 'confirmPassword') {
+  if (errors[key] || Boolean(form[key])) validateField(key);
+}
 /* 错误定位：提交时焦点落到第一个出错的字段（与登录/注册同口径） */
 const nameEl = ref<HTMLInputElement | null>(null);
 const newPasswordEl = ref<HTMLInputElement | null>(null);
 const confirmPasswordEl = ref<HTMLInputElement | null>(null);
+/* PUB-08：提交后服务端判定令牌无效时把焦点移到错误提示（role=alert），不再留在 BODY。 */
+const errorEl = ref<HTMLElement | null>(null);
 
 async function submit() {
   formError.value = '';
@@ -258,6 +287,8 @@ async function submit() {
       : '操作失败，请稍后重试';
     formError.value = message;
     // 网络与业务错误都只走可停留的 errorbar，不再叠同文案 toast
+    await nextTick();
+    errorEl.value?.focus();
   } finally {
     submitting.value = false;
   }

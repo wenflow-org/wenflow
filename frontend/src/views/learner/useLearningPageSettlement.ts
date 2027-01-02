@@ -48,6 +48,7 @@ export function useLearningPageSettlement(
     assessTarget,
     confirmCheck,
     extensionMode,
+    isReviewMode,
     input,
   } = rt;
   const {
@@ -155,10 +156,13 @@ export function useLearningPageSettlement(
       // 会话可能已收束但轮询异常：提供进入反馈页的途径（完成浮层不弹，直接弹全局确认引导，
       // 不再用 setTimeout（此前 timer 未在卸载清理，路由离开后弹窗会出现在下一个页面上））
       if (session.value) {
+        const reason = msg.replace(/[。.]+$/, '');
+        const retryTarget = finishAction.value === 'end_only' ? '「提前结束」' : '「完成本节」';
         const go = await askConfirm({
           title: '结算未完成',
-          message: '课堂结算遇到问题。你可以稍后重试，或直接查看学习反馈（反馈可能仍在生成中）。',
+          message: `本次课堂尚未完成结算：${reason}。关闭后可再次点击${retryTarget}重试，或直接查看学习反馈（反馈可能仍在生成中）。`,
           confirmText: '查看学习反馈',
+          cancelText: '关闭',
           danger: false,
         });
         if (go && evaluationUrl.value) router.push(evaluationUrl.value);
@@ -269,9 +273,11 @@ export function useLearningPageSettlement(
 
   async function endSession() {
     if (actionBusy.value) return;
+    // 复习/延伸课借用主任务 taskId，end_only 不会复位主任务；不能对它们承诺“任务回到未开始”。
+    const taskNote = extensionMode.value || isReviewMode.value ? '主任务状态不受影响' : '结束后任务回到「未开始」';
     const ok = await askConfirm({
       title: END_WITHOUT_FINISH_LABEL,
-      message: '不计入完成',
+      message: `不计入完成；${taskNote}，之后可以重新学习。本次对话和学习总结会保留。`,
       confirmText: '结束学习',
       danger: false,
     });

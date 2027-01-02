@@ -18,6 +18,18 @@
   min-width: 0;
 }
 
+/* GL-07：挂载来源说明（与资料库「去规划 →」预挂载链路对得上） */
+.mat-upload__attached-note {
+  margin: 0 0 4px;
+  font-size: var(--mk-fs-micro);
+  line-height: 1.5;
+  color: var(--muted);
+}
+.mat-upload__attached-note strong {
+  color: var(--mk-blue-text);
+  font-weight: 800;
+}
+
 /* 资料 chip：扩展名徽标 + 文件名（省略）+ ✕；完整元信息在 title */
 .mat-upload__chip {
   display: inline-flex;
@@ -52,6 +64,10 @@
   white-space: nowrap;
   color: var(--ink);
   font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .mat-upload__chip { max-width: min(260px, calc(100vw - 96px)); }
 }
 
 .mat-upload__chip-x {

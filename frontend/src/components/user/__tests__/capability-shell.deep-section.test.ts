@@ -140,11 +140,16 @@ describe('CapabilityShell 分段器激活判定（走查 2026-11-01 P20）', () 
     expect(segButtons(history)[2].attributes('aria-current')).toBe('page');
   });
 
-  it('分段器与内容区左对齐（2026-12-05 跨页基准统一），Tab 内距/字号放宽', () => {
+  it('分段器四页统一居中（2027-01-02 修「四个导航来回跳」），不再按路由换轨', () => {
     const css = source.slice(source.indexOf('<style'));
     const row = css.match(/\.uc__segrow\s*\{[^}]*\}/)?.[0] ?? '';
-    expect(row, '取不到 .uc__segrow 规则').toContain('justify-content: flex-start;');
-    expect(row, '又回到居中：个人中心 tab 会与其他页标题的对齐基准跳一次').not.toContain('justify-content: center;');
+    expect(row, '取不到 .uc__segrow 规则').toContain('justify-content: center;');
+    /* 根因：ACC-06 只给账户/设置套 760 居中轨，成就/历史仍左对齐 → 切页时 tab.x 跳 182/392px。
+       锁死：不许再出现按页面切换宽度/对齐的类，也不许再有 space-between 让 tab 贴边。 */
+    expect(source, '又按路由给分段器换轨：四个分区来回切时 tab 会再次左右跳').not.toContain('narrowRail');
+    expect(source, '不许再出现按页面切换的窄轨类').not.toContain('uc__segrow--narrow');
+    expect(row, '有 seg-right 时也不许把 tab 顶回两端对齐').not.toContain('space-between');
+    expect(source).not.toContain('.uc__segrow:has(.uc__seg-right)');
     const btn = css.match(/\.uc__seg__btn\s*\{[^}]*\}/)?.[0] ?? '';
     expect(btn, '取不到 .uc__seg__btn 规则').toContain('padding: 6px 20px;');
     // 基准 14px，随字级档位倍率放大（<1440 恒为 14px）

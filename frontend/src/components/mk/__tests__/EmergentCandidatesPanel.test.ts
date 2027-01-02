@@ -248,12 +248,12 @@ describe('EmergentCandidatesPanel · 分组图谱布局', () => {
 
     expect(groups[0].findAll('.ecp__label').map((n) => n.text())).toEqual(['候选A1', '候选A2'])
     expect(groups[0].find('.ecp__anchor-note').text()).toContain('锚点概念')
-    expect(groups[0].find('.ecp__anchor-note').text()).toContain('2 条候选')
+    expect(groups[0].find('.ecp__anchor-note').text()).toContain('2 条线索')
     expect(groups[0].find('.ecp__anchor').classes()).not.toContain('ecp__anchor--loose')
     expect(groups[1].find('.ecp__anchor').classes()).toContain('ecp__anchor--loose')
     expect(groups[1].find('.ecp__anchor-note').text()).toContain('尚未挂接现有概念')
     expect(groups[1].findAll('.ecp__label').map((n) => n.text())).toEqual(['候选B1', '候选C1', '候选D1'])
-    expect(groups[1].find('.ecp__anchor-note').text()).toContain('3 条候选')
+    expect(groups[1].find('.ecp__anchor-note').text()).toContain('3 条线索')
 
     // 未命中的 anchorKc 只在候选卡内以虚线弱化提示，不落在锚点 pill 里
     const hints = w.findAll('.ecp__suggested')

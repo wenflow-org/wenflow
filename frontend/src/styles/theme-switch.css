@@ -1,0 +1,14 @@
+/* ==========================================
+   明暗主题切换瞬时化（2027-01-02 admin 反馈「部分组件延时不一致」）
+   admin 只有一部分组件带 background/color 过渡：导航项 120ms、顶栏按钮/搜索框
+   140ms、body 200ms；卡片/表格/壳层/侧栏是 0ms。切换时于是「有的先变、有的后变」。
+   用户主动切换的瞬间（Shell.toggleTheme → applyDocumentThemeInstant）给 <html>
+   挂 .theme-switching，两帧内全局关过渡，所有组件同一帧落定；只影响切换瞬间，
+   hover / 展开等常规过渡不变。不要把这条规则挪进 prefers-reduced-motion 块。
+   ========================================== */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}

@@ -61,7 +61,7 @@ export function useEvaluationPolling(options: {
   const shouldContinuePolling = (detail: SessionDetail | null) => {
     if (!detail) return true;
     // 终态/不可恢复状态：停止轮询，展示明确状态（不再空等 60s）
-    if (['failed', 'discarded', 'superseded'].includes(detail.status)) {
+    if (['failed', 'discarded', 'superseded', 'abandoned'].includes(detail.status)) {
       stopPolling();
       error.value = '课堂未能正常完成，暂无可展示的学习反馈。';
       return false;
@@ -152,6 +152,7 @@ export function useEvaluationPolling(options: {
     ].join('|');
   };
   const applyDetail = (detail: SessionDetail) => {
+    loading.value = false;
     if (detailSignature(sessionDetail.value) === detailSignature(detail)) return false;
     sessionDetail.value = detail;
     return true;
@@ -187,6 +188,7 @@ export function useEvaluationPolling(options: {
     // 结算自动重试期间不套用 60s 总超时：后端冷却 2 分钟/次，窗口由重试轮数约束
     if (!finalizationRetrying.value && Date.now() - pollStartedAt >= POLL_TIMEOUT_MS) {
       stopPolling();
+      loading.value = false;
       error.value = '评估生成超时，请稍后重试。';
       return;
     }
@@ -196,16 +198,37 @@ export function useEvaluationPolling(options: {
       if (componentUnmounted || !pollingActive) return;
       if (!snapshot.detail) throw new Error(EVAL_NOT_FOUND_MSG);
       const detail = snapshot.detail;
-      if (!snapshot.light) applyDetail(detail);
+      if (!snapshot.light) {
+        applyDetail(detail);
+      } else if (['failed', 'discarded', 'superseded', 'abandoned'].includes(detail.status)) {
+        // 轻量快照也要把终态写回，error 分支才能识别「终态未完成」而不误给重试
+        sessionDetail.value = { ...(sessionDetail.value || ({} as SessionDetail)), status: detail.status, wrapup: detail.wrapup ?? null } as SessionDetail;
+      }
       void probeTaskCompleted();
       if (shouldContinuePolling(detail)) {
         schedulePoll(finalizationRetrying.value ? FINALIZATION_RETRY_POLL_MS : POLL_INTERVAL_MS);
       } else {
-        stopPolling();
         if (snapshot.light && detail.status === 'completed') {
-          const full = await aiTeachingAPI.getSessionDetail(sessionId.value);
-          if (!componentUnmounted && full) applyDetail(full);
+          try {
+            const full = await aiTeachingAPI.getSessionDetail(sessionId.value);
+            if (componentUnmounted) return;
+            if (full) applyDetail(full);
+            else { loading.value = false; error.value = EVAL_NOT_FOUND_MSG; }
+          } catch (err: unknown) {
+            if (componentUnmounted) return;
+            const info = extractApiError(err, '加载评估失败');
+            if (info.status === 404 || info.status === 401) {
+              loading.value = false;
+              error.value = info.message;
+            } else {
+              // 完整详情瞬时失败：保持 loading 继续轮询，60s 总超时兜底，不留空白页
+              schedulePoll();
+            }
+            return;
+          }
         }
+        stopPolling();
+        loading.value = false;
       }
     } catch (err: unknown) {
       if (componentUnmounted) return;
@@ -216,6 +239,7 @@ export function useEvaluationPolling(options: {
       const info = extractApiError(err, '加载评估失败');
       if (info.status === 404 || info.status === 401) {
         stopPolling();
+        loading.value = false;
         error.value = info.message;
         return;
       }
@@ -387,7 +411,9 @@ export function useEvaluationPolling(options: {
         schedulePoll();
       }
     } finally {
-      loading.value = false;
+      // 首拉非 404 失败已转入轮询：保持 loading，避免正文三分支全空最长 60s；
+      // 轮询拿到内容/终态或 404/401/超时后再收 loading。
+      if (!pollingActive || error.value || sessionDetail.value) loading.value = false;
     }
   };
 

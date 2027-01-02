@@ -58,13 +58,13 @@
            320px 可用宽 ~200px 下一行放得下。注释必须在标签外——属性区里写 HTML 注释
            会让 vue compiler 报 Illegal '/' in tags（52da9cba 引入，cc2b80cb 后修正）。 -->
       <textarea
-        :ref="registerComposerEl"
+        :ref="bindTextarea"
         v-model="input"
         class="composer__textarea"
         rows="1"
         maxlength="800"
         :disabled="completed || finalizing"
-        :placeholder="checkpoint && !completed ? '想聊别的，直接说…' : exitTicket?.status === 'pending' ? '在这里独立作答课末题…' : '写下你的判断或卡点…'"
+        :placeholder="placeholderText"
         @keydown.enter.exact.prevent="emit('send')"
         @paste="emit('paste', $event)"
       ></textarea>
@@ -117,9 +117,10 @@
 </template>
 
 <script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { clearBoardInteraction, lastBoardTelemetry } from '@/utils/boardTelemetry';
 
-defineProps<{
+const props = defineProps<{
   checkpointTakesComposer: boolean;
   pendingImages: Array<{ id: string; url: string }>;
   completed: boolean;
@@ -136,6 +137,25 @@ defineProps<{
 
 const input = defineModel<string>('input', { required: true });
 
+/* CL-01 配套（2027-01-01）：伴学按钮回到同行后，320–390 的输入框可用宽从 ~160px 收窄到
+   63–133px，原先「压到 11 字内」的占位仍会在 390 被切掉尾字、在 320 只剩 4 个字。
+   窄屏（≤420）改用更短的完整短句（不折行、不截断），宽屏文案保持不变。 */
+const narrow = ref(false);
+let narrowMq: MediaQueryList | null = null;
+const syncNarrow = (event?: MediaQueryListEvent) => { narrow.value = event ? event.matches : !!narrowMq?.matches; };
+onMounted(() => {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+  narrowMq = window.matchMedia('(max-width: 420px)');
+  syncNarrow();
+  narrowMq.addEventListener?.('change', syncNarrow);
+});
+onBeforeUnmount(() => { narrowMq?.removeEventListener?.('change', syncNarrow); });
+const placeholderText = computed(() => {
+  if (props.checkpoint && !props.completed) return narrow.value ? '想聊别的…' : '想聊别的，直接说…';
+  if (props.exitTicket?.status === 'pending') return narrow.value ? '独立作答课末题…' : '在这里独立作答课末题…';
+  return narrow.value ? '写下你的判断…' : '写下你的判断或卡点…';
+});
+
 const emit = defineEmits<{
   (e: 'send'): void;
   (e: 'stop'): void;
@@ -145,6 +165,29 @@ const emit = defineEmits<{
   (e: 'remove-pending-image', id: string): void;
   (e: 'open-peer'): void;
 }>();
+
+/* CL-01 二次优化（2027-01-01 UX 复核）：390 下输入框只有 ~133px 宽，原来 textarea 固定单行
+   36px、多出来的字靠内部滚动，真实输入两行以上就只露出半截字（上/下都被裁）。现在按内容
+   自增高（与目标入口页一致），最高 120px（约 5 行），超出才在框内滚动；清空后回到单行。 */
+const taEl = ref<HTMLTextAreaElement | null>(null);
+const TA_MAX_H = 120;
+/** 同时保留父级登记的 composer 元素与本地 ref（同一元素不能挂两个 ref 属性）。 */
+function bindTextarea(el: unknown) {
+  taEl.value = (el as HTMLTextAreaElement | null) || null;
+  props.registerComposerEl(el);
+}
+function autogrow() {
+  const el = taEl.value;
+  if (!el) return;
+  el.style.height = 'auto';
+  const full = el.scrollHeight;
+  if (!full) return;
+  el.style.height = Math.min(full, TA_MAX_H) + 'px';
+  el.style.overflowY = full > TA_MAX_H ? 'auto' : 'hidden';
+}
+watch(input, () => { void nextTick(autogrow); });
+onMounted(() => { void nextTick(autogrow); window.addEventListener('resize', autogrow); });
+onBeforeUnmount(() => { window.removeEventListener('resize', autogrow); });
 </script>
 
 <style scoped>

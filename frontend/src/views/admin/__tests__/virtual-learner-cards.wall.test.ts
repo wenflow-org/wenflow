@@ -10,6 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { nextTick } from 'vue';
 import MkPillSelect from '@/components/mk/MkPillSelect.vue';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const readCss = (rel: string) => readFileSync(resolve(here, rel), 'utf8').replace(/\r\n/g, '\n');
 
 // 轮询测试用假定时器；失败中断时也要还原
 afterEach(() => { vi.useRealTimers(); });
@@ -614,6 +620,38 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     w.unmount();
   });
 
+  it('卡头状态区：故事生成中/失败与「已派生」收进同一组 .vlc-card__status（窄卡整组上移到标题上方）', async () => {
+    cardsIndexMock.mockImplementation(async () => ({
+      data: { data: {
+        cards: [
+          baseCard({ profileId: 'p1', name: '生成中的卡', storyGenerationStatus: 'generating', derivedCount: 2 }),
+          baseCard({ profileId: 'p2', name: '失败的卡', storyGenerationStatus: 'failed', storyGenerationError: '模型超时' }),
+          baseCard({ profileId: 'p3', name: '普通卡', storyGenerationStatus: 'idle', derivedCount: 1 }),
+        ],
+        summary: { total: 3, builtin: 0, custom: 3, derived: 3 },
+      } },
+    }));
+    const w = await mountPage();
+    const cards = w.findAll('.vlc-card');
+    const status = cards[0].find('.vlc-card__status');
+    expect(status.exists()).toBe(true);
+    expect(status.text()).toContain('故事生成中…');
+    expect(status.find('.vlc-derived-soft').text()).toContain('已派生 2');
+    // 失败态也在同一状态区（此前是三个独立 flex 子项）
+    expect(cards[1].find('.vlc-card__status').text()).toContain('故事生成失败');
+    // 普通卡只有已派生时也走同一状态区
+    expect(cards[2].find('.vlc-card__status').text()).toContain('已派生 1');
+    w.unmount();
+  });
+
+  it('窄卡（≤346px 容器）状态区整组 order:-1 上移，不再只提「已派生」把生成中徽章留在标题下', () => {
+    const simResponsiveCss = readCss('../sim-responsive.css');
+    expect(simResponsiveCss).toContain('.mk-page.vlc-page .vlc-card__status { order: -1; flex: 0 0 100%; }');
+    expect(simResponsiveCss).not.toContain('.mk-page.vlc-page .vlc-derived-soft { order: -1; flex: 0 0 100%; }');
+    // 两处窄卡规则（≤720 移动端 + @container ≤346px）都指向状态区
+    expect(simResponsiveCss.match(/\.mk-page\.vlc-page \.vlc-card__status \{ order: -1; flex: 0 0 100%; \}/g)?.length).toBe(2);
+  });
+
   it('生成中的卡会静默轮询卡库：故事落库后徽标消失、开场白出现，并停止轮询', async () => {
     vi.useFakeTimers();
     cardsIndexMock.mockImplementationOnce(async () => ({
@@ -670,6 +708,4 @@ describe('学习者卡库卡墙（2026-10-05 卡库改版 / 2026-10-06 二级页
     w.unmount();
   });
 });
-
-
 

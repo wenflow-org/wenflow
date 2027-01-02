@@ -23,7 +23,7 @@
           autofocus
           :aria-invalid="errors.name ? 'true' : undefined"
           :aria-describedby="errors.name ? 'login-name-error' : undefined"
-          @blur="touch('name')"
+          @blur="onBlur('name')"
           @input="formError = ''"
         />
         <span v-if="errors.name" id="login-name-error" class="field__error">{{ errors.name }}</span>
@@ -41,7 +41,7 @@
             autocomplete="current-password"
             :aria-invalid="errors.password ? 'true' : undefined"
             :aria-describedby="errors.password ? 'login-password-error' : undefined"
-            @blur="touch('password')"
+            @blur="onBlur('password')"
             @input="formError = ''"
           />
           <button type="button" class="field__eye" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @click="showPwd = !showPwd">
@@ -62,8 +62,9 @@
 
       <div class="switch">
         <span>还没有账号？</span>
-        <!-- 真链接：可中键/⌘+点击/新标签；普通左键点击仍先查注册开关再由路由跳转 -->
-        <router-link :to="registerTo" class="switch__link" @click="onRegisterClick">立即注册</router-link>
+        <!-- 真链接：可中键/⌘+点击/新标签；普通左键点击用捕获阶段先查注册开关（PUB-05：
+             RouterLink 自己的冒泡监听先于普通 @click，旧写法 preventDefault 晚于导航），未开放时原地提示 -->
+        <router-link :to="registerTo" class="switch__link" :class="{ 'is-busy': registerChecking }" :aria-busy="registerChecking ? 'true' : undefined" @click.capture="onRegisterClick">{{ registerChecking ? '正在检查…' : '立即注册' }}</router-link>
       </div>
 
       <div class="forgot-row">
@@ -91,6 +92,7 @@ const router = useRouter();
 const route = useRoute();
 const userStore = useUserStore();
 const loading = ref(false);
+const registerChecking = ref(false);
 
 const LAST_NAME_KEY = 'v2_last_username';
 /** 本机存着用户名 = 这台设备上登录过；否则按首次到访对待，文案不预设「上次」（走查 2026-10-08 #31）。
@@ -115,6 +117,14 @@ const passwordEl = ref<HTMLInputElement | null>(null);
 function touch(key: 'name' | 'password') {
   if (key === 'name') errors.name = form.name ? '' : '请输入用户名';
   if (key === 'password') errors.password = form.password ? '' : '请输入密码';
+}
+
+/* 失焦时只在「已经显示过该字段错误」时重算：首次 autofocus 聚焦在空用户名框，用户直接去点
+   「立即注册 / 忘记密码 / 记住我 / 登录」会先触发 blur；若无条件校验，空表单会在用户还没提交时
+   就跳出红字并把布局撑高，点击目标下移、首次点击落空（PUB-13 回归，真实浏览器实测）。
+   提交（handleLogin 的 touch）与输入时仍按原口径即时校验。 */
+function onBlur(key: 'name' | 'password') {
+  if (errors[key] || form[key]) touch(key);
 }
 
 const safeRedirect = computed(() => {
@@ -196,10 +206,14 @@ const registerTo = computed(() => ({
 
 /* 「立即注册」是 router-link 渲染的真 <a href>：中键/⌘/Ctrl/Shift/Alt 点击不拦截，
    直接交给浏览器新标签/新窗口打开（注册页自己会显示「暂未开放注册」）；普通左键点击
-   仍沿用原行为，先查注册开关、未开放就 toast 拦截，查询失败则放行到注册页。 */
+   先查注册开关、未开放就 toast 拦截，查询失败则放行到注册页。
+   复核（2027-01-01）：状态查询慢时按钮改为「正在检查…」并置 aria-busy，避免 1.5s 无反馈；
+   查询中再次点击不再重复发请求。 */
 async function onRegisterClick(event: MouseEvent) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
+  if (registerChecking.value) return;
+  registerChecking.value = true;
   try {
     const status = await authAPI.getRegistrationStatus();
     if (!status.registrationEnabled) {
@@ -208,6 +222,8 @@ async function onRegisterClick(event: MouseEvent) {
     }
   } catch {
     /* 状态查询失败时仍允许进入注册页，由注册页自行处理 */
+  } finally {
+    registerChecking.value = false;
   }
   await router.push(registerTo.value);
 }
@@ -286,6 +302,7 @@ onMounted(() => {
   transition: color 0.15s ease, background 0.15s ease;
 }
 .switch__link:hover { text-decoration: underline; }
+.switch__link.is-busy { opacity: 0.65; cursor: progress; pointer-events: none; }
 
 .forgot-row {
   display: flex;

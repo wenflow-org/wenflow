@@ -117,7 +117,7 @@ describe('学习台全生命周期状态检查', () => {
       paths: [makePath()],
       stats: { state: { ktl: 26.1 }, suggestion: { level: 'optimal', message: '学习状态极佳', action: '继续当前学习节奏' } },
     });
-    expect(w.find('.week__state').text()).toContain('当前状态：充沛');
+    expect(w.find('.week__state').text()).toContain('当前状态：精力充沛');
     expect(w.find('.state-tag').exists()).toBe(false);
     expect(w.find('.tip').exists()).toBe(false);
   });
@@ -243,7 +243,8 @@ describe('学习台全生命周期状态检查', () => {
 
     expect(w.find('.action__actions .btn-primary').text()).toBe('继续学习');
     expect(w.find('.action__reason').text()).toContain('接着上次的进度继续');
-    expect(w.find('.action__today').text()).toContain('今日已学 12 分钟 · 继续上次进度');
+    expect(w.find('.action__today').text()).toContain('今日已学 12 分钟');
+    expect(w.find('.action__today').text()).not.toContain('继续上次进度');
     // 2026-12-20 P1：进行中不再冒充 50% 完成度；状态用「今日任务 · 进行中」签，路径进度另标「路径总进度」
     expect(w.find('.action__today-bar').exists()).toBe(false);
     expect(w.find('.action__today-state').text()).toBe('今日任务 · 进行中');

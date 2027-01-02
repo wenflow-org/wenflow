@@ -79,7 +79,7 @@
              下拉筛选在左、搜索在右。本页左组 = 关注 / 归属 / 模型 三个维度（都只筛这张表），
              与 LearnerCenter / MemoryReview 同一形态（筛选左、搜索右）。
              「窗口」2026-12-05 已上行到页头：它同时改上方 KPI，不是本表筛选。 -->
-        <div class="mk-filter">
+        <div id="sk-filter-panel" class="mk-filter" :class="{ 'mk-filter--open': filtersOpen }">
           <MkPillSelect
             v-model="focusSelect"
             label="关注"
@@ -108,20 +108,14 @@
              而是下拉 + 方向按钮；列头仍承担「调用次数 / 成功率 / 最近更新 / 归属 / 名称」
              的可点排序，与下拉共用同一 useTableSort 单点）。 -->
         <div class="mk-card__head-right">
+          <button type="button" class="mk-btn mk-btn--sm sk-filter-toggle" :aria-expanded="filtersOpen" aria-controls="sk-filter-panel" @click="filtersOpen = !filtersOpen"
+          >筛选<span v-if="activeFilterCount" class="sk-filter-count">{{ activeFilterCount }}</span></button>
           <MkFilterSearch v-model="keyword" placeholder="搜索名称 / ID" />
-          <span class="sk-sort-label">排序</span>
-          <MkSelect
-            v-model="sortSelect"
-            :options="SORT_OPTIONS"
-            aria-label="排序字段"
-          />
-          <button
-            type="button"
-            class="mk-btn mk-btn--sm"
-            :disabled="!sortKey"
-            title="切换排序方向"
-            @click="toggleDir"
-          >{{ sortDir === 'asc' ? '升序' : '降序' }}</button>
+          <div class="sk-sort-group">
+            <span class="sk-sort-label">排序</span>
+            <MkSelect v-model="sortSelect" :options="SORT_OPTIONS" aria-label="排序字段" />
+            <button type="button" class="mk-btn mk-btn--sm" :disabled="!sortKey" title="切换排序方向" @click="toggleDir">{{ sortDir === 'asc' ? '升序' : '降序' }}</button>
+          </div>
         </div>
       </div>
 
@@ -205,27 +199,27 @@
                 </div>
               </td>
               <!-- 归属 Agent：有归属显示标签，无归属显示「未归属」徽章（B 项中区成列，不再悬空） -->
-              <td class="sk-c-agent">
+              <td class="sk-c-agent" data-label="归属">
                 <span v-if="s.agentId" class="sk-agent-tag" :title="s.agentId"><span class="sk-agent-tag__text">{{ s.agentName || s.agentId }}</span></span>
                 <span v-else class="mk-badge mk-badge--sm mk-badge--muted">未归属</span>
               </td>
               <!-- 路由模型：coverage 生效 model（空=平台默认）；未加载 → 「—」 -->
-              <td class="sk-c-model">
+              <td class="sk-c-model" data-label="模型">
                 <span class="sk-model-chip" :title="routingTitleOf(s.id)">{{ routingOf(s.id) }}</span>
               </td>
               <!-- 最近更新 -->
-              <td class="sk-c-updated">
+              <td class="sk-c-updated" data-label="更新">
                 <!-- 相对时间（2 小时前）为主口径，绝对时刻（YYYY-MM-DD HH:mm）进 title：
                      全站口径统一，且相对时间跨会话不会变成「昨天」却无法还原到具体时刻。 -->
                 <span class="sk-recent" :class="{ 'mk-na': !s.calls }" :title="recentTitleOf(s)">{{ s.lastAt }}</span>
               </td>
               <!-- 调用次数 -->
-              <td class="sk-c-calls mk-num">
+              <td class="sk-c-calls mk-num" data-label="调用">
                 <b :title="callCountTitle(s)">{{ s.calls }}</b>
               </td>
               <!-- 成功率：只保留数字。档位色已由首列健康点承载（同一阈值），
                    两处各画一颗圆点会让人以为是两个不同指标。 -->
-              <td class="sk-c-rate mk-num">
+              <td class="sk-c-rate mk-num" data-label="成功率">
                 <span class="sk-rate">
                   <span :title="rowRateTitle(s)">{{ successRateText(s.calls, s.errors) || '—' }}</span>
                 </span>
@@ -347,6 +341,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import SkillModelCoverage from './SkillModelCoverage.vue'
 import { adminSkillsApi, adminApiConfigApi, type SkillCompletion, type SkillReconciliationReport } from '@/api/adminApi'
+import './sim-responsive.css'
 
 /* ================= 目录页（2026-10-25 用户「拆成单页，把这个 tab 撤掉，放到组里」：
    本页只剩目录（Prompt 评估当时拆成的独立页 2026-11-01 已整体下线，旧深链改投回本页）；
@@ -461,6 +456,9 @@ const keyword = ref('')
 const agentFilter = ref('')
 /** 生效模型筛选：模型与接入页「路由使用」下钻带 ?model= 进来 */
 const modelFilter = ref('')
+/** 移动端「筛选」开关（SIM-10）：默认收起，把首屏让给 Skill 记录；计数只算面板内三个维度 */
+const filtersOpen = ref(false)
+const activeFilterCount = computed(() => [onlyAttention.value, agentFilter.value, modelFilter.value].filter(Boolean).length)
 
 /* 列表行（2026-10-28 重新设计）：一行一个 Skill，不再有列显隐。
    排序走工具条下拉，键与方向仍由 useTableSort 单点持久化。 */

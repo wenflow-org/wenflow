@@ -87,7 +87,9 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     await w.find('tbody tr').trigger('click');
     // 账号级列表 → 详情记忆页需带 pathScope=all，避免默认落单路径后 0 条误导
     expect(routerPush).toHaveBeenCalledWith(expect.objectContaining({
-      path: expect.stringContaining('/admin/learner-state/'),
+      // L-12（2027-01-01）：详情挂在「复习积压」场景下，面包屑/侧栏/返回都保留来源；
+      // 详情路由对所有场景生成（detailRoutesOf），/admin/memory-review/learners/:id 即学习者详情。
+      path: expect.stringContaining('/admin/memory-review/learners/'),
       query: { tab: 'memory', pathScope: 'all' },
     }));
   });
@@ -579,7 +581,7 @@ describe('MemoryReviewOverview：跨用户总览（2026-10-12 恢复，2026-10-1
     const w = mount(MemoryReviewOverview);
     await flushPromises();
     expect(routerReplace).toHaveBeenCalledWith(expect.objectContaining({
-      path: expect.stringContaining('/admin/learner-state/u9'),
+      path: expect.stringContaining('/admin/memory-review/learners/u9'),
       query: expect.objectContaining({ tab: 'memory', pathScope: 'all' }),
     }));
     w.unmount();

@@ -38,7 +38,8 @@ defineEmits<{
 /* 收束确认卡（2026-12-10）：与小测卡同槽位、同边距；语气是「提议」不是「判定」，
    用品牌蓝细边 + 中性底，让两颗动作（结算/继续）等权，不替学员做决定。 */
 .closure {
-  margin: 8px 14px 0;
+  /* 2027-01-02：底部留 8px，与输入区顶线分开（同 .ready / .gate） */
+  margin: 8px 14px 8px;
   padding: 12px 14px;
   border: 1px solid color-mix(in srgb, var(--blue) 26%, transparent);
   background: var(--surface);

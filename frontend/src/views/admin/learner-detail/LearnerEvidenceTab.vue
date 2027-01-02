@@ -43,18 +43,18 @@
             <tbody>
               <tr v-for="c in conceptRowsVisible" :key="c.label">
                 <td><strong :title="c.label">{{ c.label }}</strong></td>
-                <td class="ld-ce__time" :title="c.lastSeenAt ? absTime(c.lastSeenAt) : ''">
+                <td class="ld-ce__time" :title="c.lastSeenAt ? absTime(c.lastSeenAt) : ''" data-label="最近证据">
                   <span v-if="c.lastSeenAt">{{ timeAgo(c.lastSeenAt) }}</span>
                   <span v-else class="mk-na">—</span>
                 </td>
-                <td>
+                <td data-label="状态">
                   <span class="ld-cstatus" :class="conceptStatusCls(c.statusKey)">{{ c.statusLabel }}</span>
                 </td>
-                <td class="mk-num" :title="masteryTitle(c)">
+                <td class="mk-num" :title="masteryTitle(c)" data-label="掌握度">
                   <span v-if="c.masteryPct === null" class="mk-na">—</span>
                   <span v-else>{{ c.masteryPct }}%</span>
                 </td>
-                <td class="mk-num">
+                <td class="mk-num" data-label="证据">
                   <button
                     v-if="c.count > 0"
                     type="button"

@@ -104,6 +104,7 @@ export function useEvaluationActions(options: {
       return;
     }
     if (action === 'continue-task') {
+      const pathId = route.query.pathId as string | undefined;
       /* P27（2026-11-01 走查实锤）：任务已结算时直进课堂，boot() 会拿到 mode:'completed'
          并原路 replace 回本页（后端拒绝为已完成任务开新课的守卫），一来一回表现为
          「点了没反应」。先探任务态：已完成 → 带 ?mode=extension 进延伸课（课堂页既有通道，
@@ -111,7 +112,6 @@ export function useEvaluationActions(options: {
       try {
         const task = unwrap<{ status?: string } | null>(await api.get(`/learning/tasks/${taskId.value}`));
         if (task?.status === 'completed') {
-          const pathId = route.query.pathId as string | undefined;
           router.push({
             path: `${learnBasePath.value}/${taskId.value}`,
             query: { mode: 'extension', ...(pathId ? { pathId } : {}) },
@@ -119,7 +119,7 @@ export function useEvaluationActions(options: {
           return;
         }
       } catch { /* 探测失败按未完成处理：常规课堂入口本来就能进 */ }
-      router.push(`${learnBasePath.value}/${taskId.value}`);
+      router.push(pathId ? { path: `${learnBasePath.value}/${taskId.value}`, query: { pathId } } : `${learnBasePath.value}/${taskId.value}`);
       return;
     }
 

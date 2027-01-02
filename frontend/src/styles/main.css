@@ -30,5 +30,15 @@
 @import './main/part-02.css';
 @import './main/part-03.css';
 
+/* 2027-01-02 明暗主题切换瞬时化：主动切换的两帧内全局关过渡，避免部分组件 120/140/200ms 先后差。 */
+@import './theme-switch.css';
+
+/* PUB-13：全局 skip-link 隐藏态改用 clip 技术（保留 Tab 可达），独立文件守 filesize 棘轮。 */
+@import './skip-link.css';
+
 /* 2026-12-19 HIGHRES-B-04：≥3400 4K 字级档的文本截断/列宽修复（仅 admin 五页作用域，≤3399 不生效）。 */
 @import './admin-4k-text-fit.css';
+
+/* 2027-01-01 fix-learning L-01/02/03/04：学习业务域移动端卡片表 / 紧凑 KPI / 统一工具栏（历史区域内部样式，
+   跨组件生效需全局加载；独立文件守 filesize，main.css 仅增 1 行 @import）。 */
+@import '../views/admin/learning-mobile.css';

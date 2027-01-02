@@ -201,7 +201,7 @@
                   <strong class="pjp-mat__name" :title="mat.name">{{ mat.displayName }}</strong>
                   <span class="mk-badge mk-badge--sm mk-badge--muted">{{ mat.format }}</span>
                 </span>
-                <span class="pjp-mat__meta">{{ mat.sectionText }} · 被 {{ mat.lessonCount }} 课引用</span>
+                <span class="pjp-mat__meta">{{ mat.sectionText }} · {{ mat.refText }}</span>
               </button>
             </div>
             <p v-else class="pjp-side__empty">未引用外部资料</p>
@@ -224,12 +224,7 @@
 <script setup lang="ts">
 /**
  * 路径内容面板（会话座舱 Path 页签的内容体，2026-10-12 自 PathDetail.vue 移植）。
- * 数据口径不变：全部来自 adminLearningContentApi.getPathDetail 的真实字段，
- * 原型有而接口没有的字段（验收点/关联产出/学习证据）不渲染，绝不硬造。
- * 动作口径：重试生成（只服务 failed 行，守卫自动判 core/stageDesign）、
- * 下线/恢复（恢复文案按状态分支，2026-10-06 审核 #55）。治理动作收在右缘 ⋯ 菜单；
- * 刷新跟顶栏（watch liveRefreshSeq），本面板不再出第二颗刷新。
- * 成功后 emit('changed') 让宿主（座舱）重拉路径状态，页签 meta 与 stepper 不留旧值。
+ * 数据/动作口径全部来自 adminLearningContentApi.getPathDetail 真实字段，不硬造；刷新跟顶栏，成功后 emit('changed')。
  */
 import { computed, ref, watch } from 'vue'
 import { adminLearningContentApi } from '@/api/adminApi'
@@ -366,10 +361,7 @@ const failureDescription = computed(() => {
 })
 
 /* ===== 路径资料与引用（2026-12-01） =====
-   资料包与 materialRefs 都在路径生成快照 aiPromptTemplate 里：
-   - 资料包：sceneFraming.normalizedInput.resources.materials（新旧快照层级略有差异，逐层兜底）
-   - 引用：materialRefs.byStage（阶段号）/ byTask（subtaskId），生成期已逐字核对
-   接口不单独返回资料清单；这里解析失败只回退「未引用外部资料」，不硬造。 */
+   资料包（sceneFraming.normalizedInput.resources.materials 逐层兜底）与 materialRefs.byStage/byTask 都在生成快照 aiPromptTemplate 里；解析失败回退「未引用外部资料」，不硬造。 */
 type JsonRecord = Record<string, unknown>
 interface MaterialRefView {
   materialId: string
@@ -391,6 +383,8 @@ interface MaterialPack {
 }
 interface MaterialRow extends MaterialPack {
   lessonCount: number
+  stageCount: number
+  refText: string
 }
 function asRecord(value: unknown): JsonRecord {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as JsonRecord : {}
@@ -491,51 +485,53 @@ const materialPacks = computed<MaterialPack[]>(() => {
     const pack = materialFromPack(item)
     if (pack?.key && !map.has(pack.key)) map.set(pack.key, pack)
   }
-  // 旧快照只留 refs、没留资料包：按引用补一行，避免「有引用却显示未引用资料」
+  // 旧快照只留 refs、没留资料包：按引用补一行；无文件名时用引用章节/原文片段作可识别名称（L-08），badge 保留「外部资料」并带短 id。
   for (const ref of allMaterialRefs.value) {
     const key = materialKeyFor(ref)
     if (!key || map.has(key)) continue
-    const name = ref.sourceTitle || '外部资料'
+    const labeled = !!ref.sourceTitle
+    const name = ref.sourceTitle || [ref.sectionTitle, ref.quote].filter(Boolean).join('：') || '外部资料'
     const origin: 'upload' | 'web' = ref.materialId ? 'upload' : 'web'
-    const extMatch = name.match(/\.([A-Za-z0-9]{1,8})$/)
+    const extMatch = labeled ? name.match(/\.([A-Za-z0-9]{1,8})$/) : null
     const ext = extMatch?.[1]?.toUpperCase() || ''
     map.set(key, {
       key,
       id: ref.materialId,
       name,
       displayName: extMatch ? name.slice(0, -extMatch[0].length) : name,
-      format: ext === 'MARKDOWN' ? 'MD' : ext || (origin === 'web' ? 'WEB' : '资料'),
+      format: ext === 'MARKDOWN' ? 'MD' : ext || '外部资料',
       sectionCount: 0,
-      sectionText: '章节数未知',
+      sectionText: ref.materialId ? `外部资料 ${ref.materialId.slice(0, 8)}` : '外部资料',
       sourceUrl: ref.sourceUrl,
       origin,
     })
   }
   return [...map.values()]
 })
-const taskRefCount = computed(() => {
+function refOwnerCounts(by: Record<string, MaterialRefView[]>): Map<string, Set<string>> {
   const map = new Map<string, Set<string>>()
-  for (const [taskId, refs] of Object.entries(materialRefs.value.byTask)) {
+  for (const [ownerId, refs] of Object.entries(by)) {
     for (const ref of refs) {
       const key = materialKeyFor(ref)
       if (!key) continue
       const set = map.get(key) || new Set<string>()
-      set.add(taskId)
+      set.add(ownerId)
       map.set(key, set)
     }
   }
   return map
-})
+}
+const taskRefCount = computed(() => refOwnerCounts(materialRefs.value.byTask))
+const stageRefCount = computed(() => refOwnerCounts(materialRefs.value.byStage))
+function refCountText(lessonCount: number, stageCount: number): string {
+  if (lessonCount && stageCount) return `被 ${lessonCount} 课 + ${stageCount} 阶段引用`
+  if (lessonCount) return `被 ${lessonCount} 课引用`
+  if (stageCount) return `被 ${stageCount} 阶段引用`
+  return '被 0 课引用'
+}
 /**
- * 侧栏「引用资料」= **本路径真的引用过**的资料。
- *
- * 2026-12-05 用户走查：此前直接把路径快照里的资料包全量列出来，引用数只是加个数字，
- * 于是侧栏顶着一份 `wf-physics8（共 0 处引用）`——那份资料属于同一账号的另一条路径，
- * 在这条路径里一次都没被用过。这一栏是「本路径读了什么」，不是账号资料仓库。
- *
- * 判据用「有任意引用」而不是「有课引用」：旧快照只有 refs、没有资料包时，materialPacks
- * 是由 refs 反推出来的，那些行的 lessonCount 算不出来（taskRefCount 只按 byTask 建索引，
- * byStage 的引用不计入）。用 lessonCount > 0 会把它们误删，于是「明明有引用却显示未引用」。
+ * 侧栏「引用资料」= 本路径真的引用过（byTask 或 byStage 任一）的资料——不列账号资料仓库里未被本路径引用的资料包；
+ * 仅阶段引用的行也保留（L-08，按阶段数显示引用量）。
  */
 const pathMaterials = computed<MaterialRow[]>(() => {
   const referenced = new Set<string>()
@@ -545,7 +541,11 @@ const pathMaterials = computed<MaterialRow[]>(() => {
   }
   return materialPacks.value
     .filter((pack) => referenced.has(pack.key))
-    .map((pack) => ({ ...pack, lessonCount: taskRefCount.value.get(pack.key)?.size || 0 }))
+    .map((pack) => {
+      const lessonCount = taskRefCount.value.get(pack.key)?.size || 0
+      const stageCount = stageRefCount.value.get(pack.key)?.size || 0
+      return { ...pack, lessonCount, stageCount, refText: refCountText(lessonCount, stageCount) }
+    })
 })
 const materialByKey = computed(() => new Map(pathMaterials.value.map((pack) => [pack.key, pack])))
 function firstTaskRef(taskId: string): MaterialRefView | null {

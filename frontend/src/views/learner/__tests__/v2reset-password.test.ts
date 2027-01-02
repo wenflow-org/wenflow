@@ -28,7 +28,9 @@ vi.mock('@/utils/toast', () => ({
 
 import V2ResetPassword from '../V2ResetPassword.vue';
 
-const LONG_TOKEN = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6';
+/* 后端重置令牌固定为 64 位十六进制（randomBytes(32).toString('hex')）；PUB-08 起按该形状判定。
+   旧夹具用 36 位样例，会被新的形状校验判为无效链接，故同步换成真实形状。 */
+const LONG_TOKEN = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2';
 
 const RouterLinkStub = {
   props: {
@@ -113,6 +115,27 @@ describe('V2ResetPassword', () => {
     expect(h.resetPassword).not.toHaveBeenCalled();
   });
 
+  it('20–63 位伪造/截断 token 也显式提示链接无效，不渲染新密码表单（PUB-08）', async () => {
+    h.route.query = { token: 'b'.repeat(20) };
+    const w = mountReset();
+    expect(w.find('[role="alert"]').text()).toContain('链接无效或已过期');
+    expect(w.find('#reset-new-password').exists()).toBe(false);
+    expect(w.find('h1').text()).toBe('找回密码');
+    await w.find('form').trigger('submit.prevent');
+    await flushPromises();
+    expect(h.resetPassword).not.toHaveBeenCalled();
+  });
+
+  it('64 位 token 提交后服务端判失效：错误提示获得焦点（不再落回 BODY，PUB-08）', async () => {
+    h.route.query = { token: 'd'.repeat(64) };
+    h.resetPassword.mockRejectedValueOnce({ message: '重置链接无效或已过期', status: 400 });
+    const w = mountReset(document.body);
+    await submitReset(w);
+    expect(w.find('[role="alert"]').text()).toContain('重置链接无效或已过期');
+    expect(document.activeElement).toBe(w.find('[role="alert"]').element);
+    w.unmount();
+  });
+
   it('无 token 时唯一 h1 为「找回密码」；用户名为空时提交按钮 disabled，填入后启用', async () => {
     const w = mountReset();
     expect(w.findAll('h1')).toHaveLength(1);
@@ -120,9 +143,10 @@ describe('V2ResetPassword', () => {
     const btn = w.find('button[type="submit"]');
     expect(btn.attributes('disabled')).toBeDefined();
 
-    // 失焦即提示必填错误（按钮禁用时用户仍能知道原因）
+    /* PUB-13 回归：空表单一加载就 autofocus，用户直接点走会触发 blur；空字段失焦不再立刻弹红字
+       撑高布局导致点击落空，必填错误改由 submit 统一给出（下方用例验证）。 */
     await w.find('#reset-username').trigger('blur');
-    expect(w.find('#reset-username-error').text()).toBe('请输入用户名');
+    expect(w.find('#reset-username-error').exists()).toBe(false);
     await w.find('#reset-username').setValue('demo-user');
     expect(w.find('#reset-username-error').exists()).toBe(false);
     expect(btn.attributes('disabled')).toBeUndefined();

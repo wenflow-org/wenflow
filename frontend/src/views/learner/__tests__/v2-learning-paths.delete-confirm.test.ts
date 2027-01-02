@@ -115,7 +115,7 @@ function confirmButtons() {
   const confirm = confirmWrapper();
   if (!confirm) throw new Error('confirm modal not mounted');
   return {
-    yes: confirm.findAll('button').find((b) => ['删除', '归档', '删除中…', '归档中…'].includes(b.text().trim()))!,
+    yes: confirm.findAll('button').find((b) => ['永久删除', '归档', '删除中…', '归档中…'].includes(b.text().trim()))!,
     cancel: confirm.findAll('button').find((b) => b.text().trim() === '取消')!,
   };
 }
@@ -159,7 +159,7 @@ describe('删除确认：文案含具体路径与课数', () => {
     const confirm = await openConfirm(w, '删除路径', 0);
     expect(confirm.find('.pcard__confirm-heading').text()).toBe('删除学习路径');
     expect(confirm.find('.pcard__confirm-msg').text().replace(/\s+/g, ' ').trim()).toBe(
-      '确认删除这条路径「路径一」？含 4 节课 · 2 个阶段。删除后不可自行恢复。'
+      '删除「路径一」？含 4 节课 · 2 个阶段。这条路径及学习进度、掌握记录、知识图谱关联将永久删除，无法恢复；历史课堂记录保留在学习历史。'
     );
     const title = confirm.find('.pcard__confirm-title');
     expect(title.text()).toBe('路径一');
@@ -351,7 +351,7 @@ describe('同页归档确认弹窗一致性', () => {
     const confirm = await openConfirm(w, '归档', 0);
     expect(confirm.find('.pcard__confirm-heading').text()).toBe('归档学习路径');
     expect(confirm.find('.pcard__confirm-msg').text().replace(/\s+/g, ' ').trim()).toBe(
-      '归档路径「路径一」？归档后将从列表隐藏（暂不支持自助恢复），学习记录会保留。'
+      '归档路径「路径一」？归档后将从你的路径列表移除，无法继续学习；学习记录会保留，暂不支持自助恢复，如需恢复请联系管理员。'
     );
     expect(confirm.attributes('role')).toBe('dialog');
     expect(confirm.attributes('aria-modal')).toBe('true');
@@ -396,8 +396,9 @@ describe('静态契约', () => {
     expect(confirm).toContain("event.preventDefault()");
     expect(confirm).toContain(':aria-busy="busy ? \'true\' : undefined"');
     expect(confirm).toContain(':disabled="busy"');
-    expect(confirm).toContain('确认删除这条路径');
-    expect(confirm).toContain('删除后不可自行恢复。');
+    expect(confirm).toContain('这条路径及学习进度、掌握记录、知识图谱关联将永久删除，无法恢复');
+    expect(confirm).toContain('历史课堂记录保留在学习历史');
+    expect(confirm).toContain("props.kind === 'delete' ? '永久删除' : '归档'");
     expect(helper).toContain('节课');
     expect(helper).toContain('个阶段');
   });
@@ -405,6 +406,6 @@ describe('静态契约', () => {
   it('删除与归档共用页面级单一弹窗；归档留旧后果文案常量不回归', () => {
     expect(page.match(/<PathInlineConfirm/g)?.length).toBe(1);
     expect(page).not.toContain('CONFIRM_DELETE_PATH_MSG');
-    expect(page).toContain("const CONFIRM_ARCHIVE_PATH_MSG = '归档后将从列表隐藏（暂不支持自助恢复），学习记录会保留。';");
+    expect(page).toContain("const CONFIRM_ARCHIVE_PATH_MSG = '归档后将从你的路径列表移除，无法继续学习；学习记录会保留，暂不支持自助恢复，如需恢复请联系管理员。';");
   });
 });

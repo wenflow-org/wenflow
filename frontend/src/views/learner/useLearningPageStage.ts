@@ -495,7 +495,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
   /* 知识点已学完但契约还没过（如课末终检未作答）：在输入区说明还差什么，不能继续摆必被拒的「完成本节」；
      判据含「老师已收尾（phase=close）」，缺口卡要给出「还差哪几条 + 继续练习」。 */
   const showFinishBlocked = computed(() =>
-    !canCompleteLesson.value && !closureVisible.value &&
+    !canCompleteLesson.value && !typing.value && !closureVisible.value && /* 2027-01-02：新一轮生成中 / 收束卡在场时旧缺口条让位，结束仍缺再回来 */
     shouldShowFinishGapBanner({
       hasLessonReport: !!lessonReport.value,
       contractMet: lessonReport.value?.met,

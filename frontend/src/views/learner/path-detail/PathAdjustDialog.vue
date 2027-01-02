@@ -19,7 +19,7 @@
       <div v-if="blockingSessions.length" class="clear-sessions">
         <div class="clear-sessions__head">
           <span class="clear-sessions__tag">还需要一步</span>
-          <p>请先结束以下未完成课堂，完成后将自动继续调整。</p>
+          <p>请先处理以下未完成课堂，处理完会自动继续调整。</p>
         </div>
         <ul class="clear-sessions__list">
           <li v-for="(s, si) in blockingSessions" :key="s.sessionId || si" class="clear-sessions__item">
@@ -34,13 +34,13 @@
               @click="emit('clear-session', s)"
             >
               <span v-if="clearingSessions" class="spinner spinner--sm"></span>
-              {{ retryingAfterClear ? '正在继续调整…' : '结束并继续调整' }}
+              {{ retryingAfterClear ? '正在继续调整…' : '放弃并继续调整' }}
             </button>
           </li>
         </ul>
         <div class="adjust-dialog__actions">
           <button type="button" class="btn-ghost" :disabled="clearingSessions || retryingAfterClear" @click="emit('dismiss-blocking'); emit('update:adjustMode', null)">
-            返回修改
+            返回选择调整方式
           </button>
           <button
             v-if="blockingSessions.length > 1"
@@ -50,10 +50,10 @@
             @click="emit('clear-all-sessions')"
           >
             <span v-if="clearingSessions" class="spinner spinner--sm"></span>
-            {{ retryingAfterClear ? '正在继续调整…' : `全部结束（${blockingSessions.length}）并继续` }}
+            {{ retryingAfterClear ? '正在继续调整…' : `全部放弃（${blockingSessions.length}）并继续` }}
           </button>
         </div>
-        <p class="clear-sessions__hint">结束的未完成课堂不计入进度，对话记录保留在学习历史。</p>
+        <p class="clear-sessions__hint">放弃后不计入完成，对应任务回到「未开始」；对话记录保留在学习历史。</p>
       </div>
 
       <!-- 场景选择：按 adjustmentPolicy.allowedModes 门控（禁用 + 原因），推荐场景带引导标记 -->

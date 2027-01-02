@@ -120,9 +120,7 @@
             </div>
           </article>
         </div>
-        <div v-else class="empty">
-          <p>{{ emptyText }}</p>
-        </div>
+        <AchievementEmptyState v-else :text="emptyText" :hint="emptyHint" />
       </template>
     </div>
 
@@ -157,6 +155,7 @@ import { unwrapArray } from './unwrap';
 import { clientTimeZoneParams } from '@/utils/clientTimeZone';
 import AchievementDetailDialog from './achievements/AchievementDetailDialog.vue';
 import AchievementShareDialog from './achievements/AchievementShareDialog.vue';
+import AchievementEmptyState from './achievements/AchievementEmptyState.vue';
 import { useAchievementFilters } from './achievements/achievementFilters';
 import {
   achievementIcon as achIconOf,
@@ -185,7 +184,7 @@ function iconCls(a: Achievement): string {
   return a.unlocked ? `ach-card__icon--${tone}` : `ach-card__icon--${tone} ach-card__icon--locked`;
 }
 /* 状态/类型筛选与空态文案统一走 achievements/achievementFilters（含 URL 双向同步）。 */
-const { statusFilter, typeFilter, hasActiveFilter, clearFilters, emptyText } = useAchievementFilters(items);
+const { statusFilter, typeFilter, hasActiveFilter, clearFilters, emptyText, emptyHint } = useAchievementFilters(items);
 const toastMsg = ref('');
 
 const statusFilters = [
@@ -271,7 +270,6 @@ onMounted(() => {
   load();
 });
 </script>
-
 <style scoped>
 /* AI 提示：页脚由 CapabilityShell 提供，这里只留一行居中说明 */
 /* 内容容器：宽度/内边距交给 CapabilityShell 的 .uc__main，这里只管卡间距 */
@@ -464,12 +462,14 @@ onMounted(() => {
    现在三重编码——虚线边框（未完成/占位）+ 略暗卡底 + 图标角小锁；
    已解锁卡用绿色描边强调完成。颜色仍走 token，不新增硬编码色值。 */
 .ach-card--locked {
-  opacity: 0.78;
   border-style: dashed;
   /* 2026-12-21 R11：原 --ink 2% 混底在暗色下会反向提亮（ink 翻成浅色）→ 未解锁卡底比已解锁还亮。
      改用 canvas 混 surface：浅色/暗色都稳定比卡面略暗，方向不再随主题翻转。 */
   background: color-mix(in srgb, var(--canvas) 45%, var(--surface));
 }
+/* GL-11（2027-01-01）：去掉整卡 opacity 0.78（会把描述/状态对比度压到 3.3–3.65:1，低于 AA 4.5:1）。
+   未解锁态继续由虚线边框、略暗卡底、图标角小锁、进度条与灰阶状态行共同表达；状态文字改用 --muted。 */
+.ach-card--locked .ach-card__state { color: var(--muted); }
 .ach-card--unlocked {
   border-color: color-mix(in srgb, var(--green) 32%, var(--line));
 }

@@ -214,7 +214,7 @@
                 <span class="mk-cell-text--wrap" :title="r.summary">{{ r.summary }}</span>
               </div>
             </td>
-            <td v-if="showCol('user')">
+            <td v-if="showCol('user')" data-label="学习者">
               <!-- 学习者格五页共用（2026-12-02）：姓名作为第 2 列统一 400 字重，
                    邮箱只进 title，不再占一行副文本 -->
               <MkLearnerCell
@@ -226,7 +226,7 @@
                 @select="openLearner(r.userId)"
               />
             </td>
-            <td v-if="showCol('status')">
+            <td v-if="showCol('status')" data-label="状态">
               <!-- 2026-10-22 用户「目标对话怎么会有阶段这一说？不应是完成未完成吗」：
                    状态列只回答完成没有——进行中 / 已完成 / 已取消 / 失败 / 已放弃。
                    四步过程点条退役；进行中的细阶段（正在了解情况 / 方案待确认 /
@@ -255,24 +255,24 @@
                 >生成路径中…</span>
               </div>
             </td>
-            <td v-if="showCol('turns')" class="mk-num gc-c-turns">
+            <td v-if="showCol('turns')" class="mk-num gc-c-turns" data-label="澄清轮次">
               <span v-if="r.turns != null" class="gc-turns">{{ r.turns }} 轮</span>
               <span v-else class="mk-na">—</span>
             </td>
-            <td v-if="showCol('constraints')">
+            <td v-if="showCol('constraints')" data-label="约束条件">
               <div v-if="r.constraints.length" class="gc-constraints">
                 <span v-for="cst in r.constraints" :key="cst" class="mk-badge mk-badge--muted">{{ cst }}</span>
               </div>
               <span v-else class="mk-na">—</span>
             </td>
-            <td v-if="showCol('stageDate')">
+            <td v-if="showCol('stageDate')" data-label="最近活动">
               <span v-if="r.timelineDate" :title="`阶段时间线 ${r.timeline}
 最近活动 ${absDateTime(r.timelineDateAbs)}`">{{ r.timelineDate }}</span>
               <span v-else class="mk-na">—</span>
             </td>
             <!-- 相对时间是人话（「3 天前」），走正文无衬线；等宽只留给 id/代码类机器串 -->
-            <td v-if="showCol('created')"><span class="mk-cell-sub mk-cell-value" :title="absDateTime(r.createdAtAbs)">{{ r.createdAt }}</span></td>
-            <td>
+            <td v-if="showCol('created')" data-label="创建时间"><span class="mk-cell-sub mk-cell-value" :title="absDateTime(r.createdAtAbs)">{{ r.createdAt }}</span></td>
+            <td data-label="操作">
               <div class="mk-actions">
                 <!-- 2026-11-09 用户走查「只有孤零零一个 ⋯，最常用的详情被藏进二级菜单」：
                      操作列统一为「主操作 + 溢出菜单」——详情回到一级（与学习路径/复习积压同构），
@@ -1035,10 +1035,9 @@ onMounted(() => {
 .gc-c-constraints { width: 140px; }
 .gc-c-stage-date { width: 92px; }
 .gc-c-created { width: 84px; }
-/* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
-/* 2026-12-21 R11：操作列表头/动作改左对齐（与公告表同判例；原右对齐只压在 ⋯ 上，「详情」上方像空白表头） */
-.gc-table th.mk-c-act { text-align: left; }
-.gc-table .mk-actions { justify-content: flex-start; }
+/* 操作列宽度由全局 .mk-c-act 统一（2026-10-27）；对齐走平台规范
+   th.mk-th--right.mk-c-act + .mk-actions 右对齐（ADMIN_VISUAL_LAYER_SPEC §4.2）。
+   2027-01-02：撤掉 R11 只在本页生效的左对齐，学习业务五页统一回同一口径。 */
 .gc-table .gc-c-summary-cell .mk-cell-text--wrap {
   min-width: 0;
   /* 40em ≈ 40 个汉字/行，随字号档同步放大；列宽不够时回落到 100% */

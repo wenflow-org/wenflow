@@ -91,10 +91,13 @@ describe('B-STATES-03 放弃未保存公告改动确认 · 受众', () => {
     await openBtn!.trigger('click');
     await nextTick();
     const audienceBtn = [...document.body.querySelectorAll<HTMLButtonElement>('[aria-label="公告受众"] button')]
-      .find((b) => b.textContent?.includes('仅管理员'));
+      .find((b) => b.textContent?.includes('仅管理端'));
     expect(audienceBtn).toBeTruthy();
     audienceBtn!.click();
     await nextTick();
+    const hint = document.body.querySelector('.an-modal .mk-field__hint');
+    expect(hint?.textContent).toContain('仅管理端列表记录');
+    expect(hint?.textContent).toContain('前台不展示');
     const cancel = [...document.body.querySelectorAll<HTMLButtonElement>('.an-modal .mk-modal__foot button')]
       .find((b) => b.textContent?.trim() === '取消');
     expect(cancel).toBeTruthy();

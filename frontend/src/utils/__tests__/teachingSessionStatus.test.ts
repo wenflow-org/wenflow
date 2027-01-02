@@ -11,6 +11,8 @@ import { teachingSessionStatusLabel } from '../teachingSessionStatus';
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), 'utf8');
 const notif = read('../../views/learner/V2NotifCenter.vue');
+/* 2027-01-01 ACC-01/03：课堂列表拆为子组件（可继续/已超时/已完成分档），状态词随子组件同源。 */
+const notifSessions = read('../../views/learner/V2NotifOpenSessions.vue');
 const history = read('../../views/learner/V2LearningHistory.vue');
 const admin = read('../../views/admin/TeachingSessions.vue');
 
@@ -35,7 +37,7 @@ describe('teachingSessionStatusLabel（唯一状态字典）', () => {
 
 describe('跨页同源（静态契约 + 渲染断言见各页测试）', () => {
   it('三处页面都从 @/utils/teachingSessionStatus 取词，不再自造旧状态词', () => {
-    for (const [name, src] of [['通知铃铛', notif], ['学习历史', history], ['后台教学会话', admin]] as const) {
+    for (const [name, src] of [['通知铃铛', notif + notifSessions], ['学习历史', history], ['后台教学会话', admin]] as const) {
       expect(src, `${name} 未引用共享状态字典`).toContain('teachingSessionStatusLabel');
       expect(src, `${name} 未从共享模块导入`).toContain('@/utils/teachingSessionStatus');
     }

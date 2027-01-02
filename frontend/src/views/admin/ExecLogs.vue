@@ -49,13 +49,9 @@
         @click="switchView(v.id)"
       >{{ v.label }}</button>
     </div>
-    <!-- 页级 KPI 带（2026-10-27 用户「执行日志的 kpi 设计和其他的都不一样」）：
-         此前用 MkStatStrip layout=grid——那是详情页 hero 下面的一行读数条（无白面卡片、
-         数值 18px 级），在本页既不成卡也不成带，与目标对话 / 教学会话 / 学习路径的 KPI
-         带是两副面孔。改回列表页统一形态：section.mk-kpi-grid + MkKpi。
-         失败数仍不在此重复（卡头「失败」pill 角标单源）。
-         也不随 logs.length 隐藏：无行时读数是「—」（与目标对话同语义），
-         整条消失会让下面的页签与明细卡整体上跳。 -->
+    <!-- 页级 KPI 带（2026-10-27）：列表页统一形态 section.mk-kpi-grid + MkKpi（原 MkStatStrip
+         是详情页读数条，在本页不成带）；失败数仍由卡头「失败」pill 单源；
+         不随 logs.length 隐藏，无行读「—」，避免下方页签与明细卡整体上跳。 -->
     <AdminKpiStrip v-show="activeView === 'logs'" label="执行读数">
       <!-- 2026-11-07 用户「同组三页指标卡数量不齐」：执行日志此前只有 3 张（成功率/P50/P99），
            漏掉了最基础的总量与失败数；补成 4 张，与审计日志 / 健康中心同构。
@@ -164,6 +160,8 @@
       </div>
       <!-- 三态均在卡片内（对齐 Users.vue）：首载骨架 / 加载失败 / 表格；筛选头常驻不随数据空否消失。
            骨架撑满卡片剩余高度（行高均分），分页位同时占位，避免卡底一大片空白 -->
+      <!-- OPS-01：<=900px 横滑提示 + 操作列吸右（MobileTableHint；桌面不占位） -->
+      <MobileTableHint v-if="logs.length" />
       <div v-if="skeletonVisible" class="exec-skel">
         <AdminSkeletonTable class="exec-skel__table" :cols="visibleColCount" :rows="6" flat />
         <div class="exec-skel__foot" aria-hidden="true"></div>
@@ -240,14 +238,15 @@
                     <span v-if="isTestLog(log)" class="exec-test-tag">测试</span>
                   </span>
                 </td>
-                <!-- Skill 格显完整名（原型 Skill 列=真实名；此前只给短标签、全名藏在 title 提示里） -->
+                <!-- Skill 格显完整名。OPS-06（2027-01-01）：已注册 Skill 是进 Skill 详情页的下钻，
+                     静止态须有链接线索（蓝字+虚线下划线+↗）；可访问名「打开 Skill 详情：」与操作列「日志详情」区分。 -->
                 <td v-if="!hiddenCols.has('agent')"><span
                   class="mono exec-stage"
                   :class="{ 'exec-stage--link': isRegisteredSkill(log.agent) }"
-                  :title="isRegisteredSkill(log.agent) ? `查看 ${log.agent} 详情` : `${log.agent}（流程节点，没有独立 Skill 详情）`"
+                  :title="isRegisteredSkill(log.agent) ? `打开 Skill 详情：${log.agent}（进入 Skill 详情页）` : `${log.agent}（流程节点，没有独立 Skill 详情）`"
                   :role="isRegisteredSkill(log.agent) ? 'button' : undefined"
                   :tabindex="isRegisteredSkill(log.agent) ? 0 : undefined"
-                  :aria-label="isRegisteredSkill(log.agent) ? `查看 ${log.agent} 详情` : undefined"
+                  :aria-label="isRegisteredSkill(log.agent) ? `打开 Skill 详情：${log.agent}` : undefined"
                   @click.stop="isRegisteredSkill(log.agent) ? openSkillDrawer(log.agent) : undefined"
                   @keydown.enter.stop.prevent="isRegisteredSkill(log.agent) ? openSkillDrawer(log.agent) : undefined"
                   @keydown.space.stop.prevent="isRegisteredSkill(log.agent) ? openSkillDrawer(log.agent) : undefined"
@@ -299,17 +298,17 @@
                   </div>
                 </td>
                 <td v-if="!hiddenCols.has('dur')" class="right"><span class="mk-latency exec-dur" :class="latencyTone(log.durationMs)" :title="`${fmtMs(log.durationMs)}（P90 ${latencyP90} · P99 ${latencyP99}）`">{{ fmtMs(log.durationMs) }}</span></td>
-                <!-- 操作列：主操作「详情」= 行点击同一落点（打开右侧详情抽屉）。
-                     aria-expanded 让读屏知道这枚按钮控制的是哪一条详情；stop 冒泡避免与行点击叠加。 -->
+                <!-- 操作列：主操作「日志详情」= 行点击同一落点（打开右侧详情抽屉；OPS-06 正名，区别于 Skill 下钻）。
+                     aria-expanded 让读屏知道这枚按钮控制的是哪一条日志详情；stop 冒泡避免与行点击叠加。 -->
                 <td class="right">
                   <div class="mk-actions">
                     <button
                       type="button"
                       class="mk-link"
                       :aria-expanded="openId === log.id"
-                      :aria-label="`查看这条日志的详情（${fmtTime(log.ts)}）`"
+                      :aria-label="`查看日志详情（${fmtTime(log.ts)}）`"
                       @click.stop="openLog(log.id)"
-                    >详情</button>
+                    >日志详情</button>
                   </div>
                 </td>
               </tr>
@@ -383,6 +382,7 @@ import MkPillSelect from '@/components/mk/MkPillSelect.vue'
 import MkKpi from '@/components/mk/MkKpi.vue'
 import MkPageHead from '@/components/mk/MkPageHead.vue'
 import AdminKpiStrip from '@/components/admin/AdminKpiStrip.vue'
+import MobileTableHint from './MobileTableHint.vue'
 import ExecLogDetailDrawer from './ExecLogDetailDrawer.vue'
 import AnswerExposureLogs from './AnswerExposureLogs.vue'
 type ExecDrawerTab = 'io' | 'prompt' | 'timeline'

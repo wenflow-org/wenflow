@@ -84,6 +84,11 @@ function ariaCurrent(t: { to: string }): 'page' | undefined {
 }
 
 const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
+
+/* 四个分区页共用同一位置（2027-01-02 用户反馈：点头像在账户/成就/学习历史/设置之间切换时，
+   这排 tab 会左右来回跳）。此前 ACC-06 只给账户/设置两页加了 760 居中轨，成就/历史仍贴内容区
+   左缘，于是 1440 下 tab.x 在 340↔158 之间跳、2560 下在 900↔508 之间跳。现在四页统一整组
+   居中：账户/设置仍居中于 760 正文列正上方，成就/历史居中于整幅内容上方，位置不再随页面变。 */
 </script>
 
 <style scoped>
@@ -113,21 +118,22 @@ const onCapabilityTab = computed(() => tabs.some((t) => route.path === t.to))
   align-content: start;
 }
 
-/* ===== 页头分段器：与内容区左缘对齐（2026-12-05 C 端走查改口径） =====
-   两个口径都记录在这里，别再互相翻烧饼：
-   - 2026-11-08：居中，理由是「顶部 5 个主导航水平居中，上下两条轴要重合」；
-   - 2026-12-05：改左对齐。理由是跨页基准——学习台 / 知识图谱 / 学习状态三页的标题
-     全部贴内容区左缘，只有个人中心这组 tab 飘在正中，切页时对齐基准跳一次；
-     页内内容（卡片、表单）也都是左对齐，tab 跟着内容走更稳。
-   seg-right 插槽存在时仍靠右（学习历史页的总计量），此时整行 space-between。 */
+/* ===== 页头分段器：四个分区页共用同一位置（2027-01-02 用户反馈后定稿） =====
+   历史口径：
+   - 2026-11-08：居中；
+   - 2026-12-05：改左对齐（与内容区左缘对齐）；
+   - 2027-01-01 ACC-06：只给账户/设置两页套 760 居中轨，成就/历史仍左对齐；
+   - 2027-01-02：用户反馈「点头像，四个导航来回跳」。根因就是上一条按页面换轨：
+     账户/设置 tab.x=340（1440）/900（2560），成就/历史 tab.x=158（1440）/508（2560）。
+   现在四页统一整组居中（整组中心 = 页面/内容中心）：账户/设置居中于 760 正文列正上方，
+   成就/历史居中于整幅内容上方；切页时四个 tab 不再移动，也不再按路由加任何宽度/对齐类。 */
 .uc__segrow {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
+  justify-content: center;
   gap: var(--wf-space-4);
   flex-wrap: wrap;
 }
-.uc__segrow:has(.uc__seg-right) { justify-content: space-between; }
 .uc__seg {
   display: inline-grid;
   grid-template-columns: repeat(4, minmax(0, auto));

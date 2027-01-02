@@ -1,5 +1,5 @@
 <template>
-  <div :class="embedded ? 'mk-page--fill oc-embedded' : 'mk-page mk-page--fill'">
+  <div :class="embedded ? 'mk-page--fill oc-embedded oc-host' : 'mk-page mk-page--fill oc-host'">
     <!-- 页头（mk-pagehead 标准形态，2026-10-03 用户拍板全站统一）：页名 + 读数卡带
          2026-12-05：数据范围从表格工具栏的绿开关提到页头——它管整页 KPI 与列表。 -->
     <MkPageHead v-if="!embedded" title="学习路径">
@@ -171,8 +171,9 @@
                 :aria-sort="ocSortState('updated')"
                 @click="toggleOcSort('updated')"
               ><button type="button" class="mk-th__btn" @click.stop="toggleOcSort('updated')">最近活动<span class="mk-th__caret" aria-hidden="true"></span></button></th>
-              <!-- R11：操作列收窄并左对齐，避免表头贴右把列间空白读成空表头格（thead/列定义一一对应）。 -->
-              <th scope="col" class="oc-c-act">操作</th>
+              <!-- 操作列对齐走平台规范 th.mk-th--right.mk-c-act + .mk-actions 右对齐
+                   （ADMIN_VISUAL_LAYER_SPEC §4.2）；2027-01-02 学习业务五页统一口径。 -->
+              <th scope="col" class="mk-th--right mk-c-act">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -198,7 +199,7 @@
                        本页搜索虽支持 ID，但 ID 的真实来源是日志，不在列表里认。 -->
                 </div>
               </td>
-              <td v-if="!hiddenCols.has('user')">
+              <td v-if="!hiddenCols.has('user')" data-label="学习者">
                 <!-- 原型学习者格 .celluser = 首字母头像 + 姓名；tone 与行内虚拟/测试标记同语义
                      （MkCellAvatar 共享原语，同 GoalConversations 用户格） -->
                 <!-- 学习者格五页共用（2026-12-02）：姓名作为第 2 列统一 400 字重，
@@ -212,13 +213,13 @@
                   @select="openLearnerOf(p)"
                 />
               </td>
-              <td v-if="!hiddenCols.has('status')"><span class="mk-badge" :class="statusBadge(p.status)">{{ statusText(p.status) }}</span></td>
-              <td v-if="!hiddenCols.has('hours')">
+              <td v-if="!hiddenCols.has('status')" data-label="状态"><span class="mk-badge" :class="statusBadge(p.status)">{{ statusText(p.status) }}</span></td>
+              <td v-if="!hiddenCols.has('hours')" data-label="预计时长">
                 <!-- 等宽数字由 .mk-table td 的 tabular-nums 承担，不再需要私有类 -->
                 <span v-if="p.estimatedHours">~{{ p.estimatedHours }}h</span>
                 <span v-else class="mk-na">—</span>
               </td>
-              <td v-if="!hiddenCols.has('progress')" class="oc-c-progress">
+              <td v-if="!hiddenCols.has('progress')" class="oc-c-progress" data-label="进度">
                 <!-- 两行：上行进度条 + 右侧百分比，下行课程数与阶段数（2026-11-30）。
                      正常进行中不上绿色，满绿只留给真正 completed 的路径。 -->
                 <div class="oc-progress" :title="PROGRESS_SCOPE_HINT">
@@ -229,10 +230,10 @@
                   <span class="oc-progress__count mk-cell-sub">{{ progressCount(p) }}</span>
                 </div>
               </td>
-              <td v-if="!hiddenCols.has('updated')" :title="formatActivityAt(activityAt(p))">
+              <td v-if="!hiddenCols.has('updated')" :title="formatActivityAt(activityAt(p))" data-label="最近活动">
                 <span class="mk-cell-sub mk-cell-value">{{ activityAgo(activityAt(p)) }}</span>
               </td>
-              <td class="oc-c-act">
+            <td class="mk-c-act" data-label="操作">
                 <!-- 操作列（2026-10-27 统一）：每行一枚一级文字动作 + ⋯ 菜单。
                      失败行的一级动作 = 「重试生成」（这页唯一要动手的动作）；
                      其它行的一级动作 = 「详情」；其余（下线恢复 / 删除）收进 ⋯。 -->
@@ -847,13 +848,9 @@ defineExpose({ reload: () => void reload(true) })
 .oc-table .oc-c-progress { width: 164px; }
 .oc-table td.oc-c-progress { padding-right: 24px; }
 .oc-table .oc-c-updated { width: 84px; }
-/* R11（2026-12-21）：操作列不再吃全局 .mk-c-act 的 140px 右对齐（fixed 布局还会按比例把余量
-   摊进这一列，1440 实测 191px、1920 达 264px）——表头「操作」贴最右、上一列之后一大片空白，
-   看起来像多出一个空表头单元格。按内容收窄（够放「重试生成 + ⋯」），表头与动作统一左对齐，
-   让表头文字紧跟「最近活动」列，空白移出表头可视区。其它列表页的 .mk-c-act 不动。 */
-.oc-table .oc-c-act { width: 124px; }
-.oc-table th.oc-c-act { text-align: left; }
-.oc-table td.oc-c-act .mk-actions { justify-content: flex-start; }
+/* 操作列宽度与对齐统一走全局 .mk-c-act（140px）/ th.mk-th--right / .mk-actions 右对齐
+   （ADMIN_VISUAL_LAYER_SPEC §4.2）。2027-01-02：撤掉 R11 只在本页生效的 124px 左对齐特例，
+   学习业务五页（目标对话/学习路径/教学会话/学习状态/复习积压）回到同一口径。 */
 /* fixed 档里列宽即契约：进度条的 120px 最小宽会把内容顶出单元格，归零后由 flex 吸收 */
 .oc-table .oc-progress { min-width: 0; }
 /* 行点击已升共享契约（table.mk-table--click + tr:focus-visible 原语，2026-10-03） */

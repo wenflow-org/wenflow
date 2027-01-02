@@ -14,12 +14,14 @@ const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 const learning = vi.hoisted(() => ({ getPathsOverview: vi.fn() }));
 const aiTeaching = vi.hoisted(() => ({ getActiveSessions: vi.fn() }));
 const getAgentLogs = vi.hoisted(() => vi.fn());
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }));
 
 vi.mock('@/utils/api', () => ({ default: api, API_BASE_URL: '/api' }));
 vi.mock('@/api/learning', () => ({ learningAPI: learning }));
 vi.mock('@/api/aiTeaching', () => ({ aiTeachingAPI: aiTeaching }));
 vi.mock('@/api/userCustom', () => ({ getAgentLogs }));
 vi.mock('@/views/admin/live', () => ({ timeAgo: () => '刚刚' }));
+vi.mock('@/utils/toast', () => ({ toast }));
 vi.mock('vue-router', async (importOriginal) => {
   const actual = await importOriginal<typeof import('vue-router')>();
   return { ...actual, useRouter: () => ({ push: vi.fn() }), useRoute: () => ({ path: '/library' }) };
@@ -132,6 +134,62 @@ describe('V2NotifCenter 通知行与默认页签', () => {
     expect(link.exists()).toBe(true);
     expect(link.attributes('href')).toContain('/learning-path/p1');
     expect(w.find('.nc__all-logs').exists()).toBe(false);
+  });
+
+  it('全部已读：提交中禁用并显示进度；失败提示且未读状态不丢', async () => {
+    let rejectPost!: (reason?: unknown) => void;
+    api.post.mockImplementationOnce(() => new Promise((_, reject) => { rejectPost = reject; }));
+    const w = await mountCenter();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    const button = w.find('.nc__readall');
+    expect(button.text()).toBe('全部已读');
+    await button.trigger('click');
+    await flushPromises();
+    expect(button.attributes('disabled')).toBeDefined();
+    expect(button.text()).toBe('标记已读中…');
+
+    rejectPost(new Error('network'));
+    await flushPromises();
+    expect(toast.error).toHaveBeenCalledWith('标记已读失败，未读状态没有保存，请重试。');
+    expect(w.find('.nc__readall').attributes('disabled')).toBeUndefined();
+    expect(w.find('.nc__readall').text()).toBe('全部已读');
+    expect(w.find('.nc__tab').text()).toContain('1 未读');
+    expect(w.findAll('.nc__item--unread').length).toBe(1);
+  });
+
+  it('单条通知：成功后才标已读；失败提示本条仍为未读', async () => {
+    api.get.mockImplementation((url: string, cfg?: { params?: { limit?: number } }) => {
+      if (String(url).includes('/notifications')) {
+        if (cfg?.params?.limit === 1) return Promise.resolve({ data: { unread: 1 } });
+        return Promise.resolve({
+          data: {
+            items: [{ id: 'n9', title: '未读公告', body: '正文', kind: 'system', link: null, isRead: false, createdAt: '2026-11-11T08:00:00Z' }],
+            pagination: { total: 1 },
+            unread: 1,
+          },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    api.post.mockRejectedValueOnce(new Error('network'));
+    const w = await mountCenter();
+    await w.find('.nc__bell').trigger('click');
+    await flushPromises();
+    const row = w.findAll('.nc__item').find((r) => r.text().includes('未读公告'))!;
+    expect(row.classes()).toContain('nc__item--unread');
+    await row.trigger('click');
+    await flushPromises();
+    expect(api.post).toHaveBeenCalledWith('/notifications/n9/read');
+    expect(toast.error).toHaveBeenCalledWith('标记已读失败，本条仍为未读，请重试。');
+    expect(w.findAll('.nc__item--unread').length).toBe(1);
+    expect(w.find('.nc__tab').text()).toContain('1 未读');
+
+    api.post.mockResolvedValueOnce({ data: {} });
+    await w.findAll('.nc__item').find((r) => r.text().includes('未读公告'))!.trigger('click');
+    await flushPromises();
+    expect(w.findAll('.nc__item--unread').length).toBe(0);
+    expect(w.find('.nc__readall').exists()).toBe(false);
   });
 
   it('× 同级的操作有明确文本（title/aria-label 说「移除」）', async () => {

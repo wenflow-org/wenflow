@@ -14,6 +14,7 @@
         <div class="library__head-main">
           <h1>资料库</h1>
           <p v-if="!loading && !loadError" class="library__sub">{{ summaryText }}</p>
+          <p v-if="!loading && !loadError" class="library__rules">{{ uploadRulesText }}</p>
         </div>
         <!-- 「上传资料」每屏只保留一个入口（2026-11-04：空资料库时页头 PRIMARY 与空态居中 CTA
              同屏重复）——空态显示居中 CTA，有资料后本按钮是唯一入口。同 V2LearningPaths。 -->
@@ -27,9 +28,7 @@
 
       <input ref="fileInput" type="file" class="library__input" multiple :accept="MATERIAL_UPLOAD_ACCEPT" @change="onPick" />
 
-      <div v-if="uploadErrors.length" class="library__error" role="alert">
-        <p v-for="(message, index) in uploadErrors" :key="index">{{ message }}</p>
-      </div>
+      <LibraryUploadErrors :errors="uploadErrors" @dismiss="uploadErrors = []" />
 
       <div v-if="items.length" class="library__tools">
         <!-- 2026-12-16 设计契约：资料筛选页签统一走 MkSubTabs 下划线式（键盘 roving/方向键由原语承担）。 -->
@@ -125,7 +124,7 @@
             </div>
             <div class="lib-card__actions">
               <router-link
-                v-if="!item.usage?.pathCount"
+                v-if="!item.usage?.pathCount && item.origin !== 'web'"
                 :to="{ path: '/goal-conversation', query: { materialId: item.id } }"
                 class="lib-action lib-action--primary"
               >去规划 →</router-link>
@@ -176,13 +175,13 @@
 
     <div v-if="pendingDelete" class="lib-modal" @click.self="closeDelete">
       <section class="lib-modal__card lib-modal__card--confirm" role="alertdialog" aria-modal="true" aria-labelledby="lib-delete-title">
-        <h2 id="lib-delete-title">删除这份资料？</h2>
-        <p>「{{ pendingDelete.name }}」删除后不可恢复。</p>
+        <h2 id="lib-delete-title">删除资料</h2>
+        <p>「{{ pendingDelete.name }}」的原文、解析内容与检索索引将永久删除，无法恢复。</p>
         <p v-if="deleteUsageWarn" class="lib-modal__usage-warn">{{ deleteUsageWarn }}</p>
         <div class="lib-modal__actions">
           <button type="button" class="lib-action" :disabled="deleting" @click="closeDelete">取消</button>
           <button type="button" class="lib-action lib-action--danger" :disabled="deleting" @click="confirmDelete">
-            {{ deleting ? '删除中…' : '删除' }}
+            {{ deleting ? '删除中…' : '永久删除' }}
           </button>
         </div>
       </section>
@@ -198,6 +197,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { Eye, Search, Trash2, Upload, X } from 'lucide-vue-next';
 import V2Nav from './V2Nav.vue';
 import V2Footer from './V2Footer.vue';
+import LibraryUploadErrors from './library/LibraryUploadErrors.vue';
 import SkeletonLoader from '@/components/ui/SkeletonLoader.vue';
 import V2ResultState from '@/components/ui/V2ResultState.vue';
 import MkSelect from '@/components/mk/MkSelect.vue';
@@ -342,8 +342,8 @@ const deleteUsageWarn = computed<string>(() => {
         : titles.join('、')
       : '';
   return listed
-    ? `这份资料已被 ${usage.pathCount} 条路径引用：${listed}，删除后相关路径不会重建。`
-    : `这份资料已被 ${usage.pathCount} 条路径引用，删除后相关路径不会重建。`;
+    ? `这份资料已被 ${usage.pathCount} 条路径引用：${listed}；这些路径中引用它的原文将无法再打开，路径也不会自动重建。`
+    : `这份资料已被 ${usage.pathCount} 条路径引用；这些路径中引用它的原文将无法再打开，路径也不会自动重建。`;
 });
 
 /* 上传前校验（旧版/不支持格式、空文件、单文件 10 MB 上限、剩余配额）在 utils/materialUpload，
@@ -569,6 +569,13 @@ onMounted(load);
   color: var(--muted);
   font-size: calc(13px * var(--mk-fs-scale));
   line-height: 1.5;
+}
+
+.library__rules {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale));
+  line-height: 1.55;
 }
 
 .library__upload {
@@ -1111,3 +1118,5 @@ onMounted(load);
   }
 }
 </style>
+
+<style scoped src="./library/libraryPreview.css"></style>

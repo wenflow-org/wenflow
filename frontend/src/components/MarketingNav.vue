@@ -31,8 +31,8 @@
           <Sun v-if="isDark" :size="19" :stroke-width="1.75" aria-hidden="true" />
           <Moon v-else :size="19" :stroke-width="1.75" aria-hidden="true" />
         </button>
-        <router-link :to="secondaryPath" class="mknav__btn mknav__btn--ghost">{{ secondaryLabel }}</router-link>
-        <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary">{{ primaryLabel }}</router-link>
+        <router-link v-if="showSecondary" :to="secondaryPath" class="mknav__btn mknav__btn--ghost">{{ secondaryLabel }}</router-link>
+        <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary" @click.capture="onPrimaryClick">{{ primaryLabel }}</router-link>
         <button
           type="button"
           class="mknav__burger"
@@ -63,8 +63,8 @@
         <a href="https://github.com/wenflow-org/wenflow" target="_blank" rel="noreferrer" class="mknav__link" @click="closeMenu">GitHub</a>
         <!-- 两颗 CTA 同排（2026-11-06 走查：移动端抽屉里上下两行太占高，页头本来也是同排） -->
         <div class="mknav__cta-row">
-          <router-link :to="secondaryPath" class="mknav__btn mknav__btn--ghost" @click="closeMenu">{{ secondaryLabel }}</router-link>
-          <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary" @click="closeMenu">{{ primaryLabel }}</router-link>
+          <router-link v-if="showSecondary" :to="secondaryPath" class="mknav__btn mknav__btn--ghost" @click="closeMenu">{{ secondaryLabel }}</router-link>
+          <router-link :to="primaryPath" class="mknav__btn mknav__btn--primary" @click.capture="onPrimaryClick" @click="closeMenu">{{ primaryLabel }}</router-link>
         </div>
       </div>
     </Transition>
@@ -78,7 +78,7 @@ import { useMarketingNav } from './useMarketingNav'
 const props = defineProps<{ loggedIn: boolean }>()
 const {
   isDark, route, menuOpen, scrolled, toggleTheme,
-  primaryPath, secondaryPath, primaryLabel, secondaryLabel, closeMenu, onNavHome,
+  primaryPath, secondaryPath, primaryLabel, secondaryLabel, showSecondary, closeMenu, onNavHome, onPrimaryClick,
 } = useMarketingNav(props)
 </script>
 
@@ -388,6 +388,10 @@ const {
     width: 100%;
     min-width: 0;
     padding: 0 8px;
+  }
+  /* 注册关闭时只剩主 CTA（已去登录）：单按钮占满整行，不留在半格 */
+  .mknav__cta-row .mknav__btn:only-child {
+    grid-column: 1 / -1;
   }
 }
 

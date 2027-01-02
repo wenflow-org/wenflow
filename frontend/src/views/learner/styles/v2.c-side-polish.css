@@ -2,6 +2,14 @@
  * 覆盖：/dashboard · /learning-paths · /knowledge-map · /learning-state · /library
  */
 
+/* 0. 高分屏标准容器（2027-01-02 PC 高分屏全检；本片最后加载，覆盖 part-02 的 1280 档上限）。
+   1280 档 1600 封顶在 2560 是 62.5%，到 3840 只剩 42%，标准页又缩成中间一块（与首页 1960、
+   admin 2800 都不成比例）。2560 起改连续 clamp(1600px, 62.5vw, 2400px)：2560 仍 1600（不变），
+   3400→2125，3840→2400（同为 62.5%）；顶栏/页脚/公告/个人中心/标准页共用这一根轴，不按页开小灶。 */
+@media (min-width: 2560px) {
+  :root { --vp-container: clamp(1600px, 62.5vw, 2400px); }
+}
+
 /* 1. /dashboard：日期与 <h1> 同行基线（切页零垂直跳动） + 深色弱对比度微提亮 */
 .v2-page.dash .greet__main {
   display: flex;
@@ -64,6 +72,29 @@ html[data-theme='dark'] .v2-page.dash .week__dash {
 .v2-page.paths .pcard__resume:hover {
   text-decoration: underline;
 }
+/* HOME-08/09（2027-01-01）：卡片底栏右侧一组「已完成徽章 · 阶段 · 查看/继续 →」，
+   窄卡放不下时整组下移换行；待重试卡徽章与按钮左右分列。 */
+.v2-page.paths .pcard__nums { align-items: center; gap: 6px 10px; flex-wrap: wrap; }
+.v2-page.paths .pcard__nums-right { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px 8px; flex-wrap: wrap; margin-left: auto; }
+.v2-page.paths .pcard__nums-right .pcard__resume { margin-left: 0; }
+.v2-page.paths .pcard__actions { align-items: center; gap: 8px; }
+.v2-page.paths .pcard__actions .pcard__badge { margin-right: auto; }
+
+/* 3b. /learning-state（2027-01-01 HOME-13）：复习清单百分比口径说明 + 窄屏条目名放开换行、不再省略号截断 */
+.v2-page.state .rlist__hint {
+  margin: 8px 0 0; font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.5; color: var(--faint);
+}
+/* HOME-11（2027-01-01）：SkeletonLoader 的 lines 变体只给 .skel 渐变、没给高度（实测 0px → 加载中整卡空白）；
+   状态页所有 lines 骨架补齐 14px 行高（带修饰类的 circle/title 等不受影响）。 */
+.v2-page.state .chart__loading .skel:not([class*='skel--']) { height: 14px; }
+@media (max-width: 720px) {
+  .v2-page.state .rlist__row { grid-template-columns: minmax(0, 1fr) 60px 40px; gap: 8px; }
+  .v2-page.state .rlist__name {
+    white-space: normal; text-overflow: clip;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+    line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere;
+  }
+}
 
 /* 4. /knowledge-map：控制栏底边发丝线 + 深色模式下复选框与缩放按钮对比度微提亮 */
 .v2-page.km .mk-ge__bar {
@@ -83,6 +114,49 @@ html[data-theme='dark'] .v2-page.km .mk-ge__check input[type='checkbox'] {
   border-color: color-mix(in srgb, var(--ink) 38%, transparent);
 }
 
+/* 4b. /knowledge-map（2027-01-01 HOME-01/06/07）：窄屏首屏聚焦说明；建议条收成单行横滑、
+   画布加高，让 7 节点路径在首屏完整可读；桌面默认聚合全景，不再静默收窄。 */
+.v2-page.km .km__autofocus {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+  margin: 0 0 10px; padding: 8px 12px;
+  border: 1px dashed var(--line); border-radius: var(--wf-radius-lg);
+  background: var(--surface); color: var(--muted);
+  font-size: calc(12px * var(--mk-fs-scale)); line-height: 1.6;
+}
+.v2-page.km .km__autofocus-btn {
+  margin-left: auto; min-height: 32px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: var(--wf-radius-md);
+  background: var(--surface); color: var(--blue-deep);
+  font: inherit; font-size: calc(12px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer;
+}
+.v2-page.km .km__autofocus-btn:hover { border-color: color-mix(in srgb, var(--blue) 40%, var(--line)); }
+@media (max-width: 720px) {
+  .v2-page.km .km__autofocus { margin-bottom: 8px; padding: 5px 10px; gap: 4px 6px; }
+  .v2-page.km .km__autofocus--hint { padding: 6px 10px; }
+  .v2-page.km .km__autofocus-btn { margin-left: auto; min-height: 36px; padding: 0 8px; }
+  /* 建议先看：只保留概念名，不再显示「全部路径」建议（页面默认就是聚合全景，二者是同一视图）；
+     窄屏下这条摘要还占一屏；名称即切换入口，与下方画布/节点清单同源。 */
+  .v2-page.km .mk-ge__suggest { display: none; }
+  /* 压缩卡内行距，让「标题 + 说明 + 建议 + 统计 + 画布」在首屏内完整落下（画布顶从 460 → ~370） */
+  .v2-page.km .mk-ge { gap: 8px; }
+  .v2-page.km .mk-ge__card { gap: 8px; }
+  .v2-page.km .mk-ge__bar { gap: 8px; padding-bottom: 8px; }
+  /* 建议先看：3 条全宽胶囊占 ~150px，把画布推到首屏折线以下；窄屏收成单行横滑，统计仍单独成行 */
+  .v2-page.km .mk-ge__suggest {
+    flex-wrap: nowrap; overflow-x: auto; width: 100%;
+    column-gap: 8px; row-gap: 0; padding-bottom: 2px; scrollbar-width: none;
+  }
+  .v2-page.km .mk-ge__suggest::-webkit-scrollbar { display: none; }
+  .v2-page.km .mk-ge__summary-label { flex: none; margin-bottom: 0; }
+  .v2-page.km .mk-ge__suggest-chip {
+    width: auto; max-width: min(260px, 78vw); flex: 0 0 auto;
+    min-height: 44px; padding: 8px 12px; border-radius: var(--wf-radius-md);
+  }
+  .v2-page.km .mk-ge__suggest-chip::after { display: none; }
+  /* 画布 380（原 360）：多给标签 ~30px 纵向空间，同时整块画布落在首屏 dock 上方（底 ≤ ~760） */
+  html .v2-page.km .km__card .mk-graph { height: 380px; }
+}
+
 /* 5. /library：已关联路径可点击强调 + 去规划主闭环按钮 */
 .v2-page.library .lib-card__usage a {
   color: var(--blue);
@@ -95,4 +169,11 @@ html[data-theme='dark'] .v2-page.km .mk-ge__check input[type='checkbox'] {
 .v2-page.library .lib-action--primary {
   color: var(--blue);
   border-color: color-mix(in srgb, var(--blue) 35%, transparent);
+}
+
+/* 6. 触控可达性（2027-01-01 UX 复核 HOME-07/13）：窄屏下「展开线索」「展开全部 N 条 / 收起」
+   实测只有 25px / 18px 高，低于全站 36px 触控下限；补到 36px，桌面形态不变。 */
+@media (max-width: 720px) {
+  .v2-page.state .ctl__more { display: inline-flex; align-items: center; min-height: 36px; padding: 8px 0; }
+  .v2-page.km .km__emergent-toggle { min-height: 36px; padding: 6px 14px; }
 }

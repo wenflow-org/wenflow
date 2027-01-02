@@ -112,12 +112,7 @@
             </thead>
             <tbody>
               <tr v-for="row in jobs" :key="row.id" :data-job-id="row.id">
-                <td>
-                  <div class="ot-job">
-                    <span class="ot-job__type mono" :title="row.jobType">{{ row.jobType }}</span>
-                    <span class="ot-job__id mono" :title="row.id">{{ shortId(row.id) }}</span>
-                  </div>
-                </td>
+                <td><JobTaskCell :row="row" /></td>
                 <td>
                   <span class="mk-badge ot-job__badge" :class="statusBadge(row.status)" :title="'任务状态：' + statusText(row.status)">{{ statusText(row.status) }}</span>
                 </td>
@@ -227,6 +222,7 @@ import type {
 } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { liveRefreshSeq, shortId, timeAgo } from './live'
+import JobTaskCell from './ops-tools/JobTaskCell.vue'
 
 /** 2026-12-17：系统设置宿主内嵌时不再渲染自己的 MkPageHead / 页面内衬；独立旧入口仍可整页渲染。 */
 withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
@@ -621,9 +617,9 @@ watch(liveRefreshSeq, () => { void loadJobs() })
 .ot-loading { padding: 8px 16px 18px; }
 /* ----- 队列表 ----- */
 .ot-table { width: 100%; }
-.ot-job { display: grid; gap: 2px; /* token-literal-ok */ min-width: 0; }
-.ot-job__type { font-size: var(--mk-fs-micro); font-weight: 600; color: var(--mk-ink); overflow-wrap: anywhere; }
-.ot-job__id { font-size: var(--mk-fs-micro); color: var(--mk-faint); white-space: nowrap; }
+/* SYS-06：任务类型 + ID + 复制同排单行，行高从 64（两行）收到 44；表头仍按全局 44px */
+.ot-table tbody td { height: 44px; padding-block: 8px; }
+/* 任务单元格布局与复制钮在 ops-tools/JobTaskCell.vue；此处只保留行高与徽章规则 */
 .ot-job__badge { white-space: nowrap; }
 /* 最近错误：长错误折行显示完整内容（最多留合理列宽），title 仍保留全文便于复制 */
 .ot-job-error {

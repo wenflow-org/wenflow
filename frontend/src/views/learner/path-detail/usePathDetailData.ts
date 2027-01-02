@@ -109,9 +109,9 @@ export function usePathDetailData() {
   const kcRetrying = ref(false);
   let kcPollTimer = 0;
 
-  /** 触发后台补全并轮询详情：最多看 3 分钟，成功后横幅自动消失。 */
+  /** 触发后台补全并轮询详情：最多看 3 分钟，成功后横幅自动消失。已下线路径不允许再触发。 */
   async function retryKcMapping() {
-    if (!path.value?.id || kcRetrying.value) return;
+    if (!path.value?.id || kcRetrying.value || pathOffline.value) return;
     kcRetrying.value = true;
     try {
       await learningAPI.retryPathKc(String(path.value.id));

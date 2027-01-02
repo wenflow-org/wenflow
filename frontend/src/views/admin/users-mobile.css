@@ -1,0 +1,48 @@
+/* 用户账号列表 · 移动端列适配（SYS-04，2027-01-01；2027-01-01 UX 复核二调）。
+   390 实测：窄屏此前画到 472px，操作列（编辑/删除）落在横滚区外。现在：
+   - 勾选 / 注册时间 / 最后登录 / 角色随 useIsNarrow 隐藏（角色并入用户行：管理员行副行已写「管理账号」），
+     邮箱 / 路径保留可横滑查看；
+   - 操作列 sticky 固定右缘，编辑 / 删除首屏始终可见；
+   - 用户列宽按可视区算（视口 − 左右边距 42 − 吸右操作 104），下一列正好从操作列左缘开始，
+     首屏不出现被切成半截的「角」表头或徽章残片；横滑后路径 / 课堂整列完整出现；
+   - 表格上方给出「左右滑动查看全部列」提示（sticky 左缘，横滚时仍可见）。
+   仅 ≤720px 生效，桌面列宽与列显隐完全不受影响。 */
+@media (max-width: 720px) {
+  .ul-tablewrap .ul-table th.mk-c-act,
+  .ul-tablewrap .ul-table tbody td:last-child {
+    position: sticky;
+    right: 0;
+    z-index: 2;
+    width: 104px;
+    background: var(--mk-surface);
+    box-shadow: -8px 0 12px -10px color-mix(in srgb, var(--mk-ink) 35%, transparent);
+  }
+  .ul-tablewrap .ul-table th.mk-c-act { z-index: 3; }
+  .ul-tablewrap .ul-table tbody tr:hover td:last-child { background: var(--mk-table-row-hover-bg); }
+  /* 触控：编辑 / 删除的点击热区在 390 下保持可点（行内文字链默认只有行高） */
+  .ul-tablewrap .ul-table tbody td:last-child .mk-actions { gap: var(--wf-space-2); }
+  .ul-tablewrap .ul-table tbody td:last-child .mk-link { padding-block: 7px; margin-block: -7px; }
+
+  /* 首屏列对齐（2027-01-01 UX 复核）：用户列恰好铺到吸右操作列左缘，不留半截的下一列表头。
+     100vw − 21（表格左缘）− 104（操作列）− 21（右缘）= 可视宽；窄于 160px 时保底 160。 */
+  .ul-tablewrap .ul-table .u-c-user { width: calc(100vw - 146px); min-width: 160px; }
+
+  /* 横滑提示：在滚动容器内左缘 sticky，横滚时仍贴左可见 */
+  .ul-swipe-hint {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    display: block;
+    width: fit-content;
+    margin: 0;
+    padding: 7px 12px 5px;
+    color: var(--mk-muted);
+    font-size: var(--mk-fs-micro);
+    line-height: 1.4;
+    white-space: nowrap;
+    background: var(--mk-surface);
+  }
+}
+@media (min-width: 721px) {
+  .ul-swipe-hint { display: none; }
+}

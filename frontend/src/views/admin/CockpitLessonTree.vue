@@ -2,7 +2,7 @@
   <nav class="cp-learn-tree" :aria-label="label">
     <div v-for="group in groups" :key="group.milestone" class="cp-learn-tree__group">
       <div class="cp-learn-tree__ms">
-        <span class="cp-learn-tree__ms-text">{{ group.milestone }}</span>
+        <span class="cp-learn-tree__ms-text" :title="group.milestone">{{ group.milestone }}</span>
         <span class="cp-learn-tree__ms-count">{{ group.doneCount }}/{{ group.lessons.length }}</span>
       </div>
       <button
@@ -113,13 +113,21 @@ function advisoryTitleOf(l: LearnLesson): string {
   color: var(--mk-ink);
   background: transparent;
   letter-spacing: 0.02em;
+  /* L-07 二次优化（2027-01-01）：阶段组头与计数顶端对齐（组头可换行） */
+  align-items: flex-start;
 }
+/* L-07 二次优化（2027-01-01）：阶段组头原先单行省略——1920/1440 下「逐项核对会议纪要与周报的
+   行动项…」被截成半句，只修了课次标题。改为最多 3 行完整换行，层级（micro / 800 / 计数右上）不变。 */
 .cp-learn-tree__ms-text {
   flex: 1;
   min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
   margin-right: 6px;
 }
 .cp-learn-tree__ms-count {
@@ -132,10 +140,11 @@ function advisoryTitleOf(l: LearnLesson): string {
   background: var(--mk-surface);
   padding: 1px 6px;
   border-radius: var(--wf-radius-xs);
+  line-height: 1.45;
 }
 .cp-learn-tree__lesson {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--wf-space-2);
   width: 100%;
   padding: 7px 12px;
@@ -164,6 +173,7 @@ function advisoryTitleOf(l: LearnLesson): string {
 .cp-learn-tree__num {
   flex: none;
   min-width: 20px;
+  line-height: 1.45;
   font-family: var(--mk-mono);
   font-size: var(--mk-fs-micro);
   font-weight: 400;
@@ -172,7 +182,9 @@ function advisoryTitleOf(l: LearnLesson): string {
   letter-spacing: 0.02em;
 }
 .cp-learn-tree__lesson.is-active .cp-learn-tree__num { color: var(--mk-blue-text); }
-.cp-learn-tree__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* L-07（2027-01-01）：课次标题原先单行省略，1920 下 01/02/03 三条全截成残句、难以区分。
+   改为最多 3 行换行（序号已在左，标题整句可读）；390/≤900 仍单列。 */
+.cp-learn-tree__title { flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.45; }
 /* 建议标记（2026-12-05）：琥珀小点 + 弱字，贴在课名右缘。
    它必须比课名弱、比序号略强——读者扫一列找「哪节有建议」时能一眼命中，
    但读正文时不会反复拽走注意力。已处理（adopted/dismissed）的再压一档，只用灰点。 */

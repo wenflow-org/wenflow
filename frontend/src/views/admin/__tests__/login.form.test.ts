@@ -9,11 +9,13 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import Login from '../Login.vue'
 
-const { loginMock } = vi.hoisted(() => ({ loginMock: vi.fn() }))
+const { loginMock, getMeMock } = vi.hoisted(() => ({ loginMock: vi.fn(), getMeMock: vi.fn(async () => ({ status: 200 })) }))
 
 vi.mock('@/api/adminApi', () => ({
-  adminAuthApi: { login: loginMock },
-  markAdminSession: vi.fn()
+  adminAuthApi: { login: loginMock, getMe: getMeMock },
+  markAdminSession: vi.fn(),
+  // 登录页门控（SH-01/02）无 flash 时会检查本地标记：本文件只测表单交互，给「已有标记」直接跳过自举
+  hasAdminSession: vi.fn(() => true)
 }))
 vi.mock('@/utils/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }

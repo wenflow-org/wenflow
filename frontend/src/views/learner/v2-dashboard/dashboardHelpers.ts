@@ -310,11 +310,11 @@ export function computeStateTag(
   const state = stats?.state as { ktl?: unknown } | null | undefined;
   if (!state || typeof state.ktl !== 'number' || state.ktl <= 0) return null;
   const sugLevel = (stats?.suggestion as { level?: unknown } | null | undefined)?.level;
-  if (sugLevel === 'optimal') return { label: '充沛' };
+  if (sugLevel === 'optimal') return { label: '精力充沛' };
   if (sugLevel === 'normal') return { label: '平稳' };
   const summary = guidanceSummary as RawGuidanceSummary | null;
   const level = summary?.global?.stateLevel;
-  if (level === 'strong') return { label: '充沛' };
+  if (level === 'strong') return { label: '精力充沛' };
   if (level === 'balanced') return { label: '平稳' };
   return null;
 }

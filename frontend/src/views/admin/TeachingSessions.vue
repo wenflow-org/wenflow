@@ -1,5 +1,5 @@
 <template>
-  <div :class="embedded ? 'mk-page--fill ts-embedded' : 'mk-page mk-page--fill'">
+  <div :class="embedded ? 'mk-page--fill ts-embedded ts-host' : 'mk-page mk-page--fill ts-host'">
     <!-- 教学会话页头（embedded 由宿主承载，本组件不渲染页头）。
          本页 20s 静默轮询 + 顶栏刷新（watch liveRefreshSeq）；拉取失败走错误条重试钮。
          2026-12-05：数据范围从表格工具栏的绿开关提到页头——它管整页 KPI 与列表。 -->
@@ -253,7 +253,7 @@
                   <span class="mk-cell-sub ts-sub" :class="{ 'ts-summary': tsSubNote(r) }" :title="sessionSubTitle(r)"><span class="ts-sub__subject">{{ r.subject }}</span><template v-if="r.taskType && taskTypeText(r.taskType) !== '—'"><span class="ts-sub__sep" aria-hidden="true"> · </span><span class="ts-sub__task">任务 {{ taskTypeText(r.taskType) }}</span></template><template v-if="tsSubNote(r)"><span class="ts-sub__sep" aria-hidden="true"> · </span><span class="ts-sub__note">{{ tsSubNote(r)!.text }}</span></template></span>
                 </div>
               </td>
-              <td v-if="!tsHiddenCols.has('user')">
+              <td v-if="!tsHiddenCols.has('user')" data-label="学习者">
                 <!-- 学习者格五页共用（2026-12-02）：姓名作为第 2 列统一 400 字重；
                      邮箱不再占一行副文本，只进 title（重名仍可悬停核对） -->
                 <MkLearnerCell
@@ -265,39 +265,39 @@
                   @select="openLearner(r.userId)"
                 />
               </td>
-              <td v-if="!tsHiddenCols.has('status')">
+              <td v-if="!tsHiddenCols.has('status')" data-label="状态">
                 <!-- 2026-10-27 用户「还是太多数据了，为什么放那么多」：状态列只留一枚状态徽章。
                      进度 x/y、低参与 / 手动结束等从属说明全部收进 title，行内不再复述。 -->
                 <div class="ts-status" :title="statusTitle(r)">
                   <span class="mk-badge ts-status__main" :class="statusBadge(r.status)">{{ teachingSessionStatusLabel(r.status) }}</span>
                 </div>
               </td>
-              <td v-if="!tsHiddenCols.has('mode')">
+              <td v-if="!tsHiddenCols.has('mode')" data-label="课型">
                 <!-- 2026-10-27：课型是分类值（正课/复习课/延伸课），不是需要着色的状态，去掉胶囊改纯文本。 -->
                 <span class="ts-mode">{{ sessionModeText(r.mode) }}</span>
               </td>
-              <td v-if="!tsHiddenCols.has('track')">
+              <td v-if="!tsHiddenCols.has('track')" data-label="完成方式">
                 <div class="ts-track">
                   <span v-if="r.closure" class="ts-track__mode">{{ closureSourceText(r.closure.completionSource) }}</span>
                   <span v-else class="mk-na">—</span>
                 </div>
               </td>
-              <td v-if="!tsHiddenCols.has('duration')">
+              <td v-if="!tsHiddenCols.has('duration')" data-label="时长">
                 <div class="ts-ia ts-ia--dur" :title="interactTitle(r)">
                   <span v-if="r.duration" class="ts-ia__dur">{{ fmtDuration(r.duration) }}</span>
-                  <span v-else class="mk-na">—</span>
+                  <span v-else class="mk-na" :title="durationEmptyTitle(r)">{{ durationEmptyText(r) }}</span>
                 </div>
               </td>
-              <td v-if="!tsHiddenCols.has('messages')">
+              <td v-if="!tsHiddenCols.has('messages')" data-label="学习者发言">
                 <div class="ts-ia ts-ia--msg" :title="interactTitle(r)">{{ fmtCount(r.messageCount) }} 条</div>
               </td>
-              <td v-if="!tsHiddenCols.has('knowledge')">
+              <td v-if="!tsHiddenCols.has('knowledge')" data-label="知识点">
                 <div class="ts-ia ts-ia--kp" :title="interactTitle(r)">
                   <span v-if="r.knowledgePointCount">{{ r.knowledgePointCount }} 个</span>
                   <span v-else class="mk-na">—</span>
                 </div>
               </td>
-              <td v-if="!tsHiddenCols.has('output')">
+              <td v-if="!tsHiddenCols.has('output')" data-label="总结 · 建议">
                 <!-- 2026-12-08 降噪（A+）：这一列只放「例外」，不再复读正常态。
                      · 正常完课/未到生成时机 → 空白。状态列已有「已完成」，
                        「有总结」在这屏是零增量信息（总结档位仍可从 KPI 与筛选查）。
@@ -316,13 +316,13 @@
                   >{{ r.advisory?.learnerResponse?.action === 'keep' ? '已保持计划' : '有建议' }}</span>
                 </div>
               </td>
-              <td v-if="!tsHiddenCols.has('attention')">
+              <td v-if="!tsHiddenCols.has('attention')" data-label="关注">
                 <span
                   class="ts-att"
                   :class="`ts-att--${r.attention}`"
                 >{{ r.attention === 'high' ? '高' : r.attention === 'medium' ? '中' : '低' }}</span>
               </td>
-              <td v-if="!tsHiddenCols.has('start')" class="ts-c-start">
+              <td v-if="!tsHiddenCols.has('start')" class="ts-c-start" data-label="开始时间">
                 <span v-if="r.startAt" class="mk-cell-sub mk-cell-value" :title="startAbsTitle(r)">{{ r.startAt }}</span>
                 <span v-else class="mk-na">—</span>
               </td>
@@ -331,7 +331,7 @@
                    详情 ...」：补 ⋯ 菜单，把「看这个人 / 看这次课的总结」这类点名动作收进来
                    （仍不放执行日志入口——2026-10-19 用户拍板：工程排查面不进运营列表）。
                    详情 stop 冒泡，避免连带触发行点击进座舱两次。 -->
-              <td>
+              <td data-label="操作">
                 <div class="mk-actions">
                   <button
                     type="button"
@@ -1097,9 +1097,8 @@ const isMissingWrapup = (r: Row) => wrapupTier(r) === 'missing'
 const statusNote = (r: Row): string => {
   if (r.status !== 'completed') return ''
   const notes: string[] = []
-  /* 2026-11-11（困惑测试 #30）：裸词「手动结束」没有主语与含义——ops 脚本收束悬挂会话
-     也记这个原因，不必是人点的。把完整子句还给 title（该解释句在 2026-10-27 搬进 title
-     的提交里丢了，属回归）。 */
+  /* 2026-11-11（困惑测试 #30）：裸词「手动结束」没有主语与含义——ops 脚本收束悬挂会话也记这个原因，
+     不必是人点的。把完整子句还给 title（该解释句在 2026-10-27 搬进 title 的提交里丢了，属回归）。 */
   if (r.endReason === 'manual-end') {
     notes.push('手动结束：非任务完成结算——学习者点「结束学习」或系统主动结束悬挂课都会记这个原因，任务未必做完')
   }
@@ -1224,9 +1223,8 @@ function goWrapupTab(r: Row) {
 /* 状态徽章已上收共享单源 statusText.sessionStatusBadgeCls（收尾批 C10，import 别名 statusBadge——语义逐值等价迁移） */
 /* 建议徽章带优先级色（T3）：high=bad / medium=warn / 其余 info */
 /* 任务类型字典已上收共享单源 statusText.ts（F2-2：路径详情同批枚举不再各自维护一份） */
-/* 时长格式化。后端 duration 的单位是**分钟**（computeEffectiveDurationMinutes = ms/60000），
-   不是秒——原先按秒解释，3 分钟的课在列表里显示成「3 秒」（2026-10-20 跑数时发现）。
-   1 分钟以内后端已封底为 1，这里只需要「N 分钟 / N 小时 M 分」两档。 */
+/* 时长格式化。后端 duration 的单位是**分钟**（computeEffectiveDurationMinutes = ms/60000），不是秒——
+   原先按秒解释，3 分钟的课在列表里显示成「3 秒」；1 分钟以内后端已封底为 1，只需「N 分钟 / N 小时 M 分」两档。 */
 const fmtDuration = (minutes: number) => {
   if (minutes < 60) return `${minutes} 分钟`
   const h = Math.floor(minutes / 60)
@@ -1238,9 +1236,12 @@ function startAbsTitle(r: Row): string | undefined {
   if (!r.startTime) return r.startAt || undefined
   return absDateTime(r.startTime) || r.startAt || undefined
 }
+/** 时长 0 的两种成因（L-09）：无发言=未开始，有发言=后端未记录有效时长；可见文案与 title 都要区分 */
+const durationEmptyText = (r: Row) => (r.messageCount ? '未记录' : '未开始')
+const durationEmptyTitle = (r: Row) => (r.messageCount ? '时长未记录：学习者已有发言，但本次课堂没有记录到有效时长' : '未开始：学习者还没有发言，时长尚未产生')
 /** 时长 / 消息 / 知识点共用的悬停读数：拆列后知识点在窄档不占列宽，读数仍可查 */
 function interactTitle(r: Row): string | undefined {
-  if (!r.duration) return undefined
+  if (!r.duration) return durationEmptyTitle(r)
   const parts = [`时长 ${fmtDuration(r.duration)}`, `${fmtCount(r.messageCount)} 次学习者发言`]
   if (r.knowledgePointCount) parts.push(`${fmtCount(r.knowledgePointCount)} 个知识点`)
   return parts.join(' · ')
@@ -1335,8 +1336,7 @@ defineExpose({ refreshNow })
 /* 固定列内不允许内容越界挤压邻列（徽章/按钮按内容裁切，悬停 title 仍在） */
 .ts-table td { overflow: hidden; }
 /* 2026-11-09 审计 #1（底部腰斩）：表格滚动区底部加渐隐遮罩与留白，最后一行不被分页栏切掉一半。
-   保留内部滚动——mk-card--fill 锁卡片高度，改页面级滚动会让表格溢出卡体而非整页滚动（同
-   LearnerCenter .lc-tablewrap 判例）。留白 16px 大于渐隐 12px，渐隐只落在空白区、不裁字形。 */
+   保留内部滚动——mk-card--fill 锁卡片高度，改页面级滚动会溢出卡体（同 LearnerCenter .lc-tablewrap 判例）。 */
 .ts-table-scroll {
   padding-bottom: 16px;
   -webkit-mask-image: linear-gradient(to bottom, var(--mk-ink) 0, var(--mk-ink) calc(100% - 12px), transparent 100%);

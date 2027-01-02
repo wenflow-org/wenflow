@@ -324,71 +324,61 @@ function onSendStateToTeacher() {
 
 <style scoped>
 .wfi-root {
-  --wf-bg: #ffffff;
-  --wf-surface: #f8fafc;
-  --wf-surface-2: #f1f5f9;
-  --wf-border: rgba(15, 23, 42, 0.14);
-  --wf-ink: #0f172a;
-  --wf-muted: #64748b;
-  --wf-accent: #2563eb;
-  --wf-accent-soft: rgba(37, 99, 235, 0.1);
-  --wf-warm: #d97706;
-  --wf-warm-soft: rgba(217, 119, 6, 0.12);
-  --wf-ok: #059669;
+  /* 2027-01-02 设计一致性：互动板不再自带一套 Tailwind 调色板，全部映射到平台 token；
+     浅/深主题由 :root token 自动翻转，不再维护 .wfi-root--dark 的第二套色值。 */
+  --wf-bg: var(--surface);
+  --wf-surface: color-mix(in srgb, var(--ink) 3%, var(--surface));
+  --wf-surface-2: color-mix(in srgb, var(--ink) 5%, var(--surface));
+  --wf-border: var(--line);
+  --wf-ink: var(--ink);
+  --wf-muted: var(--muted);
+  --wf-accent: var(--blue);
+  --wf-accent-soft: color-mix(in srgb, var(--blue) 10%, transparent);
+  --wf-warm: var(--amber);
+  --wf-warm-soft: color-mix(in srgb, var(--amber) 12%, transparent);
+  --wf-ok: var(--green);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px 14px 12px;
+  gap: var(--wf-space-2);
+  padding: var(--wf-space-2) var(--wf-space-3) var(--wf-space-3);
   color: var(--wf-ink);
-  font-size: 13px;
+  font-size: var(--mk-fs-micro);
 }
-.wfi-root--dark {
-  --wf-bg: #161b22;
-  --wf-surface: #1f2631;
-  --wf-surface-2: #273040;
-  --wf-border: rgba(148, 163, 184, 0.24);
-  --wf-ink: #e6edf3;
-  --wf-muted: #94a3b8;
-  --wf-accent: #60a5fa;
-  --wf-accent-soft: rgba(96, 165, 250, 0.16);
-  --wf-warm: #f59e0b;
-  --wf-warm-soft: rgba(245, 158, 11, 0.16);
-  --wf-ok: #34d399;
-}
-.wfi-chart { background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: 10px; padding: 8px; }
+.wfi-chart { background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: var(--wf-radius-lg); padding: var(--wf-space-2); }
 .wfi-chart svg { width: 100%; height: auto; display: block; }
-.wfi-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 8px; }
-.wfi-card { background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: 9px; padding: 8px 10px; }
+.wfi-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: var(--wf-space-2); }
+.wfi-card { background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: var(--wf-radius-md); padding: var(--wf-space-2) var(--wf-space-3); }
 .wfi-tone--accent { border-color: var(--wf-accent); background: var(--wf-accent-soft); }
 .wfi-tone--warm { border-color: var(--wf-warm); background: var(--wf-warm-soft); }
 .wfi-tone--ok { border-color: var(--wf-ok); }
-.wfi-card__label { font-size: 11px; color: var(--wf-muted); }
-.wfi-card__val { font-size: 15px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.wfi-controls { display: flex; flex-direction: column; gap: 8px; padding: 9px 11px; background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: 10px; }
-.wfi-ctrl { display: flex; flex-direction: column; gap: 3px; }
-.wfi-ctrl__head { display: flex; justify-content: space-between; font-size: 12px; }
-.wfi-ctrl__val { font-weight: 600; color: var(--wf-accent); font-variant-numeric: tabular-nums; }
+.wfi-card__label { font-size: var(--mk-fs-micro); color: var(--wf-muted); }
+.wfi-card__val { font-size: var(--mk-fs-body); font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.wfi-controls { display: flex; flex-direction: column; gap: var(--wf-space-2); padding: var(--wf-space-2) var(--wf-space-3); background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: var(--wf-radius-lg); }
+.wfi-ctrl { display: flex; flex-direction: column; gap: var(--wf-space-1); }
+.wfi-ctrl__head { display: flex; justify-content: space-between; font-size: var(--mk-fs-micro); }
+.wfi-ctrl__val { font-weight: 600; color: var(--blue-deep); font-variant-numeric: tabular-nums; }
 .wfi-ctrl input { width: 100%; accent-color: var(--wf-accent); cursor: pointer; }
 .wfi-ctrl__foot { display: flex; justify-content: flex-end; }
 .wfi-reset, .wfi-btn, .wfi-dot, .wfi-tab {
-  font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 7px;
-  border: 1px solid var(--wf-border); background: var(--wf-surface-2); color: var(--wf-ink); cursor: pointer;
+  font: inherit; font-size: var(--mk-fs-micro); padding: var(--wf-space-1) var(--wf-space-3); border-radius: var(--wf-radius-md);
+  border: 1px solid var(--wf-border); background: var(--wf-surface); color: var(--wf-ink); cursor: pointer;
 }
-.wfi-tab.is-active, .wfi-dot.is-active { background: var(--wf-accent-soft); border-color: var(--wf-accent); color: var(--wf-accent); font-weight: 600; }
+.wfi-reset:hover, .wfi-btn:hover:not(:disabled), .wfi-dot:hover, .wfi-tab:hover { border-color: var(--wf-accent); color: var(--blue-deep); }
+.wfi-tab.is-active, .wfi-dot.is-active { background: var(--wf-accent-soft); border-color: var(--wf-accent); color: var(--blue-deep); font-weight: 600; }
 .wfi-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.wfi-tabs, .wfi-step-nav, .wfi-step-dots, .wfi-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.wfi-toggles { padding: 9px 10px; background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: 10px; gap: 12px; }
-.wfi-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; cursor: pointer; }
-.wfi-panel { display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: 10px; }
-.wfi-notes { margin: 0; padding-left: 18px; font-size: 12px; color: var(--wf-muted); line-height: 1.5; }
-.wfi-step-title { font-weight: 650; font-size: 13.5px; }
-.wfi-step-summary, .wfi-obs { font-size: 12.5px; color: var(--wf-muted); line-height: 1.5; }
-.wfi-vars { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 6px; }
-.wfi-var { background: var(--wf-surface-2); border: 1px solid var(--wf-border); border-radius: 7px; padding: 5px 8px; display: flex; justify-content: space-between; font-size: 12px; }
-.wfi-sync { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 2px; }
+.wfi-tabs, .wfi-step-nav, .wfi-step-dots, .wfi-toggles { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-2); }
+.wfi-toggles { padding: var(--wf-space-2) var(--wf-space-3); background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: var(--wf-radius-lg); gap: var(--wf-space-3); }
+.wfi-toggle { display: inline-flex; align-items: center; gap: var(--wf-space-2); font-size: var(--mk-fs-micro); cursor: pointer; }
+.wfi-panel { display: flex; flex-direction: column; gap: var(--wf-space-2); padding: var(--wf-space-3); background: var(--wf-surface); border: 1px solid var(--wf-border); border-radius: var(--wf-radius-lg); }
+.wfi-notes { margin: 0; padding-left: 18px; font-size: var(--mk-fs-micro); color: var(--wf-muted); line-height: 1.5; }
+.wfi-step-title { font-weight: 650; font-size: var(--mk-fs-body); }
+.wfi-step-summary, .wfi-obs { font-size: var(--mk-fs-micro); color: var(--wf-muted); line-height: 1.5; }
+.wfi-vars { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: var(--wf-space-2); }
+.wfi-var { background: var(--wf-surface-2); border: 1px solid var(--wf-border); border-radius: var(--wf-radius-sm); padding: var(--wf-space-1) var(--wf-space-2); display: flex; justify-content: space-between; font-size: var(--mk-fs-micro); }
+.wfi-sync { display: flex; align-items: center; justify-content: flex-end; gap: var(--wf-space-2); padding-top: 2px; }
 .wfi-send-state {
-  font: inherit; font-size: 11.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+  font: inherit; font-size: var(--mk-fs-micro); font-weight: 600; padding: 3px 10px; border-radius: var(--wf-radius-pill);
   border: 1px solid var(--wf-ok); background: transparent; color: var(--wf-ok); cursor: pointer;
 }
-.wfi-send-state:hover { background: var(--wf-ok); color: #fff; }
+.wfi-send-state:hover { background: var(--wf-ok); color: var(--surface); }
 </style>

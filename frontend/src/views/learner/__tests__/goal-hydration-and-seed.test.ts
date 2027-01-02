@@ -25,6 +25,7 @@ vi.mock('@/stores/user', () => ({ useUserStore: () => ({ hasSession: true, user:
 import V2GoalConversation from '../V2GoalConversation.vue';
 import { useGoalLive } from '../useGoalLive';
 import { GOAL_SCENE_POOL } from '../goal-conversation/useGoalScenes';
+import { toast } from '@/utils/toast';
 
 const UID = 'u_r13';
 function envelope(cid = 'gc_1') {
@@ -182,5 +183,33 @@ describe('R13-B：停止文案依据真实会话', () => {
     expect(bar.text()).not.toContain('未创建会话');
     expect(bar.text()).toContain('后台可能仍在继续生成');
     expect(w.find('.errorbar__retry').text()).toBe('查看最新进展');
+  });
+});
+
+describe('GL-03：恢复失败不再停在坏 URL / 只弹顶部 toast', () => {
+  it('坏 cid：清掉地址栏坏 id、入口内联错误条 + 重试；重试按原 cid 重新拉取', async () => {
+    const toastSpy = vi.spyOn(toast, 'error');
+    apiMock.getGoalConversation.mockRejectedValueOnce({ status: 404 });
+    const w = await mountPage('/goal-conversation/gc_missing_404');
+    await flushPromises();
+    await nextTick();
+    expect(apiMock.getGoalConversation).toHaveBeenCalledWith('gc_missing_404');
+    expect(w.find('.work').exists()).toBe(false);
+    expect(w.find('.entry').exists()).toBe(true);
+    expect(router.currentRoute.value.params.conversationId).toBeUndefined();
+    const bar = w.find('.errorbar--resume');
+    expect(bar.exists()).toBe(true);
+    expect(bar.text()).toContain('原会话不存在或已被删除');
+    expect(bar.find('.errorbar__retry').text()).toBe('重试');
+    expect(toastSpy).not.toHaveBeenCalled();
+    toastSpy.mockRestore();
+
+    apiMock.getGoalConversation.mockResolvedValueOnce(envelope('gc_missing_404'));
+    await bar.find('.errorbar__retry').trigger('click');
+    await flushPromises();
+    await nextTick();
+    expect(apiMock.getGoalConversation).toHaveBeenLastCalledWith('gc_missing_404');
+    expect(w.find('.work').exists()).toBe(true);
+    expect(router.currentRoute.value.params.conversationId).toBe('gc_missing_404');
   });
 });

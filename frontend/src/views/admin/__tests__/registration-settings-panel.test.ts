@@ -99,4 +99,45 @@ describe('RegistrationSettingsPanel', () => {
     expect(w.text()).toContain('暂不可用')
     w.unmount()
   })
+
+  /* SYS-02（2027-01-01）：两枚开关常态必须带可见状态词（已开启 / 已关闭 / 读取失败），
+     并保留「已开启 · 暂不可用」双事实叠写；不能只靠轨道颜色与滑块位置表达开关。 */
+  it('常态可见状态词：注册=开→「已开启」、配额=关→「已关闭」；读取失败→「读取失败」', async () => {
+    const w = mount(RegistrationSettingsPanel)
+    await flushPromises()
+    expect(w.find('[role="switch"][aria-label="新用户注册"] .mk-switch__state').text()).toBe('已开启')
+    expect(w.find('[role="switch"][aria-label="单 IP 每日注册配额"] .mk-switch__state').text()).toBe('已关闭')
+    w.unmount()
+
+    registrationEnabled.value = false
+    registerIpQuotaEnabled.value = true
+    const w2 = mount(RegistrationSettingsPanel)
+    await flushPromises()
+    expect(w2.find('[role="switch"][aria-label="新用户注册"] .mk-switch__state').text()).toBe('已关闭')
+    expect(w2.find('[role="switch"][aria-label="单 IP 每日注册配额"] .mk-switch__state').text()).toBe('已开启')
+    w2.unmount()
+  })
+
+  it('读取失败：两枚开关禁用并显示「读取失败」，不把未知画成关闭', async () => {
+    registrationEnabled.value = null
+    registerIpQuotaEnabled.value = null
+    const w = mount(RegistrationSettingsPanel)
+    await flushPromises()
+    const states = w.findAll('.mk-switch__state').map((s) => s.text())
+    expect(states).toEqual(['读取失败', '读取失败'])
+    expect(w.find('[role="switch"][aria-label="新用户注册"]').attributes('disabled')).toBeDefined()
+    w.unmount()
+  })
+
+  it('核心服务阻断叠写「已开启 · 暂不可用」：开态本身不丢，警告色由 tone=warn 承担', async () => {
+    getRegistrationStatusMock.mockResolvedValue({ registrationEnabled: true, temporaryUnavailable: true })
+    const w = mount(RegistrationSettingsPanel)
+    await flushPromises()
+    const reg = w.find('[role="switch"][aria-label="新用户注册"]')
+    expect(reg.find('.mk-switch__state').text()).toBe('已开启 · 暂不可用')
+    expect(reg.classes()).toContain('mk-switch--warn')
+    // 配额仍然是正常「已关闭」；暂不可用只影响注册开关
+    expect(w.find('[role="switch"][aria-label="单 IP 每日注册配额"] .mk-switch__state').text()).toBe('已关闭')
+    w.unmount()
+  })
 })

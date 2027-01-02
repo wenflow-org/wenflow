@@ -215,7 +215,7 @@ describe('AuditLogs 传统分页（方案 A）', () => {
     expect(kpi.compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it('KPI 带：总数/失败/失败率/失败动作同屏，失败卡一键下钻，不再有常驻失败胶囊', async () => {
+  it('KPI 带：总数/失败记录数/失败率/失败动作种类同屏，失败卡一键下钻，不再有常驻失败胶囊', async () => {
     h.getStats.mockResolvedValue({
       data: { data: { stats: { total: 378, failed: 7 }, failureByAction: [{ action: 'user.delete', count: 5 }] } }
     });
@@ -230,9 +230,11 @@ describe('AuditLogs 传统分页（方案 A）', () => {
       return found;
     };
     expect(card('记录总数').text()).toContain('378');
-    expect(card('失败记录').text()).toContain('7');
+    expect(card('失败记录数').text()).toContain('7');
     expect(card('失败率').text()).toContain('1.9%');
-    expect(card('失败动作').find('.mk-kpi__num').text()).toBe('1');
+    // OPS-07：卡面正名「失败动作种类」且中性色（不再与失败率同屏三红）
+    expect(card('失败动作种类').find('.mk-kpi__num').text()).toBe('1');
+    expect(card('失败动作种类').classes()).not.toContain('mk-kpi--bad');
     // 2026-10-27 用户「不要这种说明文字」：KPI 只留 label + 数值，不写脚注
     expect(w.findAll('.mk-kpi__hint')).toHaveLength(0);
     // 常驻失败胶囊退役：计数只在 KPI / 下拉选项里
@@ -244,7 +246,7 @@ describe('AuditLogs 传统分页（方案 A）', () => {
       const k = wrap.find('.mk-pillselect__k');
       return k.exists() ? k.text() : wrap.find('button.mk-pillselect').attributes('aria-label');
     })).toEqual(['时间范围', '状态', '类别', '动作']);
-    await card('失败记录').trigger('click');
+    await card('失败记录数').trigger('click');
     await flushPromises();
     await nextTick();
     // 进入失败域后：动作下拉让位给失败动作下拉，默认读「全部」（前缀已写「失败动作」）
@@ -286,7 +288,7 @@ describe('AuditLogs 传统分页（方案 A）', () => {
     await w.findAll('.tab').find((x) => x.text() === '登录审计')!.trigger('click');
     await flushPromises();
     const labels = w.findAll('.mk-kpi .mk-kpi__label').map((x) => x.text());
-    expect(labels).toEqual(['记录总数', '失败记录', '失败率']);
+    expect(labels).toEqual(['记录总数', '失败记录数', '失败率']);
   });
 
   it('动作列：未映射接口不再直出 /api/ 路径，插件启停/卡派生显示中文名', async () => {

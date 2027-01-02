@@ -21,6 +21,13 @@
         </div>
         <img :src="theme === 'dark' ? '/favicon-dark.png' : '/favicon.png'" alt="问流" class="mshell__logo-mark" />
       </div>
+      <!-- 移动端抽屉顶部搜索（SH-04）：与顶栏搜索同一组件/同一检索口径；桌面隐藏 -->
+      <AdminPageSearch
+        ref="drawerSearchRef"
+        variant="drawer"
+        input-class="mshell__dsearch-input"
+        @navigate="onSearchNavigate"
+      />
       <!-- aria-label：页面内存在多个 <nav>/地标时读屏需要可区分的名称 -->
       <nav ref="navRef" class="mshell__nav" aria-label="管理导航">
         <!-- 置顶独立入口（D5）：驾驶舱类页面渲染在分组上方，无组标题 -->
@@ -32,7 +39,8 @@
             class="mshell__item"
             :class="{ 'mshell__item--active': item.id === current }"
             :aria-current="item.id === current ? 'page' : undefined"
-            :title="item.label"
+            :title="navItemTitle(item)"
+            :aria-label="navItemTitle(item)"
             @click="go(item)"
           >
             <span class="mshell__item-glyph" aria-hidden="true"><component :is="item.icon" :size="17" :stroke-width="1.75" /></span>
@@ -65,7 +73,8 @@
               class="mshell__item"
               :class="{ 'mshell__item--active': item.id === current }"
               :aria-current="item.id === current ? 'page' : undefined"
-              :title="item.label"
+              :title="navItemTitle(item)"
+              :aria-label="navItemTitle(item)"
               @click="go(item)"
             >
               <span class="mshell__item-glyph" aria-hidden="true"><component :is="item.icon" :size="17" :stroke-width="1.75" /></span>
@@ -148,72 +157,7 @@
           <strong class="mshell__top-title">{{ topTitle }}</strong>
         </div>
         <div class="mshell__top-grow" aria-hidden="true"></div>
-        <div class="mshell__search" ref="searchRef">
-          <Search :size="15" :stroke-width="1.75" aria-hidden="true" class="mshell__search-icon" />
-          <!-- combobox 语义 + 方向键导航（2026-10-06 审核 #192）：此前输入框与结果弹层
-               之间没有 ARIA 关系（无 combobox/aria-expanded/aria-controls/aria-activedescendant），
-               结果项是 role=option 的按钮却不参与任何键盘导航，键盘只能 Enter 去第一条。 -->
-          <input
-            v-model="searchQuery"
-            class="mshell__search-input"
-            type="text"
-            role="combobox"
-            :aria-expanded="searchPopoverOpen ? 'true' : 'false'"
-            :aria-controls="searchPopoverOpen ? 'mshell-search-list' : undefined"
-            aria-autocomplete="list"
-            aria-keyshortcuts="/"
-            :aria-activedescendant="searchActiveId || undefined"
-            placeholder="搜索页面"
-            aria-label="搜索页面，按 / 聚焦"
-            @focus="searchOpen = true"
-            @input="onSearchInput"
-            @keydown.enter.prevent="searchGoActive"
-            @keydown.down.prevent="searchMove(1)"
-            @keydown.up.prevent="searchMove(-1)"
-            @keydown.escape.prevent="closeSearch"
-          />
-          <kbd class="mshell__search-kbd" aria-hidden="true" title="按 / 快速聚焦搜索">/</kbd>
-          <div v-if="searchPopoverOpen" id="mshell-search-list" class="mshell__search-pop" role="listbox" aria-label="页面搜索结果">
-            <button
-              v-for="(hit, i) in searchHits"
-              :id="`mshell-search-opt-${hit.scene.id}`"
-              :key="hit.scene.id"
-              type="button"
-              role="option"
-              :aria-selected="i === searchActiveIndex"
-              class="mshell__search-hit"
-              :class="{ 'mshell__search-hit--active': i === searchActiveIndex }"
-              @mousemove="searchActiveIndex = i"
-              @click="searchGo(hit.scene, hit.keyword)"
-            >
-              <component :is="hit.scene.icon" :size="15" :stroke-width="1.75" aria-hidden="true" />
-              <span class="mshell__search-hit-label">
-                <template v-for="(part, pi) in hitParts(hit.scene.label)" :key="`l${pi}`">
-                  <mark v-if="part.hit" class="mshell__search-hit-mark">{{ part.text }}</mark>
-                  <template v-else>{{ part.text }}</template>
-                </template>
-              </span>
-              <!-- 命中只在关键词上时说清是哪个词（页名/分组命中已在原地高亮，不再解释一遍） -->
-              <span v-if="hit.keyword" class="mshell__search-hit-why">相关词「{{ hit.keyword }}」</span>
-              <span class="mshell__search-hit-group">
-                <template v-for="(part, pi) in hitParts(hit.scene.group)" :key="`g${pi}`">
-                  <mark v-if="part.hit" class="mshell__search-hit-mark">{{ part.text }}</mark>
-                  <template v-else>{{ part.text }}</template>
-                </template>
-              </span>
-            </button>
-            <div v-if="!searchHits.length" class="mshell__search-empty">
-              <p class="mshell__search-empty-title">没有匹配的页面</p>
-              <button
-                v-for="f in searchFallbacks"
-                :key="f.label"
-                type="button"
-                class="mshell__search-fallback"
-                @click="searchTo(f)"
-              >{{ f.label }}：搜「{{ searchQuery.trim() }}」</button>
-            </div>
-          </div>
-        </div>
+        <AdminPageSearch ref="searchRef" class="mshell__search" @navigate="onSearchNavigate" />
         <!-- 工具钮：刷新 / 术语表（原型侧栏底部只有「收起导航」一行，
              这三个低频工具钮回归顶栏右侧；主题钮紧随其后） -->
         <button
@@ -310,19 +254,20 @@
 </template>
 
 <script setup lang="ts">
-import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ChevronLeft, CircleHelp, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RotateCw, Search, Sun } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { ChevronLeft, CircleHelp, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, RotateCw, Sun } from 'lucide-vue-next'
 import { ADMIN_SCENES, type AdminSceneDef } from './manifest'
-import type { Router } from 'vue-router'
 import { liveNavBadges, liveNavDots, liveOpsBadgeBreakdown, exceptionNavBadges, loadLiveData, liveLoading, liveFailures } from './live'
 import { adminAuthApi, clearAdminSession } from '@/api/adminApi'
 import { askConfirm } from './useConfirm'
 import { useEscape, hasActiveEscapeLayer } from './useEscape'
 import { useOverlay, useMaskClose } from './useOverlay'
-import { readTheme, writeTheme, applyDocumentTheme } from '@/utils/theme'
+import { readTheme, writeTheme, applyDocumentTheme, applyDocumentThemeInstant } from '@/utils/theme'
 import { localStorageSafe, sessionStorageSafe } from '@/utils/storage'
 import { toast } from '@/utils/toast'
 import { navBadgeTitle } from './navBadgeTitle'
+import AdminPageSearch from './admin-shell/AdminPageSearch.vue'
+import { forgetAdminPresence } from './admin-shell/useAdminLoginGate'
 
 const props = defineProps<{ current: string; crumb?: string; crumbTitle?: string; crumbClickable?: boolean; release?: boolean; backLabel?: string }>()
 const emit = defineEmits<{
@@ -445,15 +390,16 @@ onBeforeUnmount(() => {
 /* —— 顶栏（newui/admin 原型壳）：面包屑 / 页面搜索 / 主题 / 账户菜单 —— */
 const userMenuOpen = ref(false)
 const userMenuRef = ref<HTMLElement | null>(null)
-const searchRef = ref<HTMLElement | null>(null)
-const searchQuery = ref('')
-const searchOpen = ref(false)
-/* 结果弹层真实可见的条件：聚焦/打开 + 有关键词。aria-expanded / aria-controls 跟它走——
-   此前 aria-expanded 还要求「有命中」，无命中时空态弹层明明显示着，读屏却报「已折叠」。 */
-const searchPopoverOpen = computed(() => searchOpen.value && !!searchQuery.value.trim())
-/* 转搜出口要 push 深链；无 Router 上下文（单测直接 mount 本组件）时整体降级为不发导航，
-   不调 useRouter()（那会往控制台打注入告警）。 */
-const router = getCurrentInstance()?.appContext.config.globalProperties.$router as Router | undefined
+interface PageSearchExposed { focusInput: () => void; closeIfOpen: () => void }
+const searchRef = ref<PageSearchExposed | null>(null)
+const drawerSearchRef = ref<PageSearchExposed | null>(null)
+/* `/` 在移动端打开抽屉并聚焦搜索时置真：抽屉打开默认聚焦当前导航项，不抢去聚焦搜索 */
+let focusSearchOnOpen = false
+/* 搜索组件与 Shell 的桥：有 query 才带第二参（无 query 时保持 emit('navigate', id) 单参契约） */
+function onSearchNavigate(id: string, query?: Record<string, string>) {
+  if (query) emit('navigate', id, query)
+  else emit('navigate', id)
+}
 
 const currentScene = computed(() => ADMIN_SCENES.find((s) => s.id === props.current))
 /* 详情页（有 crumb）：主标题=子页实体名；副行=父页名（原型：如「用户与学习者」）。
@@ -493,141 +439,7 @@ const crumbTitleText = computed(() => {
   return full.length > visible.length ? full : visible
 })
 
-/** 页面搜索结果：额外带上「为什么命中」（2026-11-02 评审 R6）。
-    此前只回 ADMIN_SCENES 条目，搜「健康」时「健康中心」（页面名命中）与「平台总览」
-    （只是 keywords 里登记了「健康」）并排出现，两条都不说命中在哪，读起来像误报。
-    现在页名/分组命中就照亮那一段文字，只在 keywords 命中时把该词亮出来。 */
-interface SearchHit { scene: AdminSceneDef; keyword: string }
-const searchHits = computed<SearchHit[]>(() => {
-  const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return []
-  const hits: SearchHit[] = []
-  for (const s of ADMIN_SCENES) {
-    const inLabel = s.label.toLowerCase().includes(q)
-    const inGroup = s.group.toLowerCase().includes(q)
-    const keyword = (s.keywords || []).find((k) => k.toLowerCase().includes(q)) || ''
-    if (!inLabel && !inGroup && !keyword) continue
-    hits.push({ scene: s, keyword: inLabel || inGroup ? '' : keyword })
-    if (hits.length >= 8) break
-  }
-  return hits
-})
-/** 把命中片段切成「高亮/普通」两段文本（大小写不敏感，查询词只取原文一段） */
-function hitParts(text: string): Array<{ text: string; hit: boolean }> {
-  const q = searchQuery.value.trim().toLowerCase()
-  const src = String(text || '')
-  if (!q) return [{ text: src, hit: false }]
-  const lower = src.toLowerCase()
-  const parts: Array<{ text: string; hit: boolean }> = []
-  let from = 0
-  let at = lower.indexOf(q, from)
-  while (at >= 0) {
-    if (at > from) parts.push({ text: src.slice(from, at), hit: false })
-    parts.push({ text: src.slice(at, at + q.length), hit: true })
-    from = at + q.length
-    at = lower.indexOf(q, from)
-  }
-  if (from < src.length) parts.push({ text: src.slice(from), hit: false })
-  return parts
-}
-/* 结果项键盘导航（#192）：activeIndex 是列表内高亮位，-1 = 未选（Enter 回落到第一条）。 */
-const searchActiveIndex = ref(-1)
-const searchActiveId = computed(() => {
-  const hit = searchHits.value[searchActiveIndex.value]
-  return hit ? `mshell-search-opt-${hit.scene.id}` : ''
-})
-function onSearchInput() {
-  searchOpen.value = true
-  searchActiveIndex.value = -1
-}
-function searchMove(delta: number) {
-  const n = searchHits.value.length
-  if (!n) return
-  if (!searchOpen.value) searchOpen.value = true
-  // 环形移动：从 -1 向下到 0、向上到末条
-  searchActiveIndex.value = (searchActiveIndex.value + delta + n) % n
-}
-/** 关键词落页签（2026-12-12 点击走查）：搜「公告 / 成就 / 站内通知」命中的是运营中心的
-    keywords，但落地只按 scene.id 跳 /admin/ops-hub，永远停在默认「反馈」页签——
-    搜到了却看不到搜的那一栏。命中页签名时带 ?tab= 直接落到对应页签。
-    只在词本身是页签名（或页签名包含该词，如「站内」）时生效，「待办」仍落默认页签。 */
-const SEARCH_TAB_TARGETS: Record<string, Array<{ keyword: string; tab: string }>> = {
-  'ops-hub': [
-    { keyword: '反馈', tab: 'feedback' },
-    { keyword: '成就', tab: 'achievements' },
-    { keyword: '公告', tab: 'announce' },
-    { keyword: '站内通知', tab: 'inapp' },
-    // 2026-12-16 合并后：运营中心新增「平台方向」页签，同一口径登记，搜到即直达 ?tab=topic。
-    { keyword: '平台方向', tab: 'topic' },
-    { keyword: '专题包', tab: 'topic' },
-  ],
-  // 2026-12-17：运维工具收进系统设置（?tab=tools），检索词挂在 system-settings 上；
-  // 搜「后台任务 / 结算 / 重试 / 运维工具」命中后必须带 ?tab=tools，不能只落默认 api 页签。
-  // 2026-12-22：答案暴露日志并入执行日志第二页签，搜到即直达 ?tab=answer-exposure
-  'execution-logs': [
-    { keyword: '答案暴露日志', tab: 'answer-exposure' },
-    { keyword: '答案暴露', tab: 'answer-exposure' },
-    { keyword: '暴露日志', tab: 'answer-exposure' },
-  ],
-  'system-settings': [
-    { keyword: '运维工具', tab: 'tools' },
-    { keyword: '后台任务', tab: 'tools' },
-    { keyword: '任务队列', tab: 'tools' },
-    { keyword: '队列', tab: 'tools' },
-    { keyword: '重排', tab: 'tools' },
-    { keyword: '重新排队', tab: 'tools' },
-    { keyword: '取消任务', tab: 'tools' },
-    { keyword: '结算', tab: 'tools' },
-    { keyword: '重试', tab: 'tools' },
-    { keyword: 'finalization', tab: 'tools' },
-    { keyword: 'retry', tab: 'tools' },
-  ],
-}
-function searchGo(scene: AdminSceneDef, keyword = '') {
-  closeSearch()
-  const hit = (SEARCH_TAB_TARGETS[scene.id] || []).find(
-    (t) => keyword && (t.keyword.includes(keyword) || keyword.includes(t.keyword))
-  )
-  if (hit) {
-    emit('navigate', scene.id, { tab: hit.tab })
-    return
-  }
-  go(scene)
-}
-
-/** 无页面命中时的转搜出口（2026-10-13 运营走查 O1）：运营最常搜的是实体（人 / 路径 / 调用），
-    而本搜索只索引页面名——搜「孙浩」得到「没有匹配的页面」，容易被读成「平台上没有这个人」。
-    给三条实体列表页的深链：这些页的搜索词住进 URL（?q=，见 learner-profile useListQueryState），
-    落地即是筛好的结果。 */
-const searchFallbacks = [
-  { label: '用户账号', path: (q: string) => `/admin/people?q=${encodeURIComponent(q)}` },
-  { label: '学习路径', path: (q: string) => `/admin/learning-paths?q=${encodeURIComponent(q)}` },
-  { label: '执行日志', path: (q: string) => `/admin/execution-logs?q=${encodeURIComponent(q)}` },
-  // 2026-12-20 走查：搜实体时只兜底这 3 类，教学会话 / 目标对话 / Skill 目录没有出口，
-  // 搜了这些名字的结果只剩「没有匹配的页面」。三页都已把 keyword 接进 ?q=。
-  { label: '教学会话', path: (q: string) => `/admin/teaching-sessions?q=${encodeURIComponent(q)}` },
-  { label: '目标对话', path: (q: string) => `/admin/goal-conversations?q=${encodeURIComponent(q)}` },
-  { label: 'Skill 目录', path: (q: string) => `/admin/skills?q=${encodeURIComponent(q)}` }
-]
-function searchTo(f: { label: string; path: (q: string) => string }) {
-  const q = searchQuery.value.trim()
-  if (!q) return
-  closeSearch()
-  if (router) void router.push(f.path(q))
-}
-/* Enter：落到当前高亮项；无高亮（未用方向键）时回落到第一条，保持既有手感 */
-function searchGoActive() {
-  const hit = searchHits.value[searchActiveIndex.value] ?? searchHits.value[0]
-  // 键盘 Enter 与鼠标点击同口径：关键词命中的页签也要带 ?tab=（此前 Enter 丢 keyword，
-  // 搜「公告」按回车仍落运营中心默认「反馈」页签，只有点一下才直达）。
-  if (hit) searchGo(hit.scene, hit.keyword)
-}
-function closeSearch() {
-  searchOpen.value = false
-  searchQuery.value = ''
-  searchActiveIndex.value = -1
-}
-/** `/` 全局聚焦页面搜索（输入态不抢焦点） */
+/** `/` 全局聚焦页面搜索（输入态不抢焦点）：桌面聚焦顶栏搜索；≤768 打开抽屉并聚焦抽屉搜索（SH-04） */
 function onGlobalKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     // useEscape 栈上有激活中的浮层/详情时让位：本监听在 document（冒泡先于 window 上的
@@ -636,23 +448,25 @@ function onGlobalKey(e: KeyboardEvent) {
     if (hasActiveEscapeLayer()) return
     userMenuOpen.value = false
     mobileNavOpen.value = false
-    // 焦点已离开搜索框时（Tab 到结果/别处），输入框自己的 Esc 收不到，弹层会一直浮着
-    if (searchPopoverOpen.value) closeSearch()
     return
   }
   if (e.key !== '/') return
   const t = e.target as HTMLElement | null
   if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
-  /* ≤768 顶栏搜索框按原型判例整块 display:none：此时不要再抢焦点。
-     浏览器对 display:none 元素 focus 通常无操作，但这依赖 UA 实现且焦点会莫名丢失；
-     与 CSS 断点共用同一个 MediaQueryList，窄屏下 `/` 明确不处理。 */
-  if (mobileMq?.matches) return
   e.preventDefault()
-  searchRef.value?.querySelector<HTMLInputElement>('input')?.focus()
+  if (mobileMq?.matches) {
+    // 移动端顶栏搜索按原型隐藏：`/` 直接打开导航抽屉，并把焦点落到抽屉顶部搜索框
+    focusSearchOnOpen = true
+    mobileNavOpen.value = true
+    void nextTick(() => drawerSearchRef.value?.focusInput())
+    /* 标记留到本轮 nextTick 全部跑完（含抽屉聚焦当前项的 watch），避免被它改回导航项 */
+    window.setTimeout(() => { focusSearchOnOpen = false }, 0)
+    return
+  }
+  searchRef.value?.focusInput()
 }
 function onDocDown(e: MouseEvent) {
   if (userMenuRef.value && !userMenuRef.value.contains(e.target as Node)) userMenuOpen.value = false
-  if (searchRef.value && !searchRef.value.contains(e.target as Node)) searchOpen.value = false
 }
 
 /* ≤1024 强制折叠（原型口径：窄屏只留图标轨）；用户的手动折叠只在宽屏生效 */
@@ -680,6 +494,15 @@ const navScrimRef = ref<HTMLElement | null>(null)
 useEscape(() => mobileNavOpen.value, () => { mobileNavOpen.value = false })
 useOverlay(computed(() => mobileNavOpen.value), sideRef)
 useMaskClose(navScrimRef, () => { mobileNavOpen.value = false })
+/* 抽屉打开时焦点落到当前页导航项：useOverlay 会先聚焦面板内首个 input——抽屉顶部现在有
+   搜索框，不纠正的话打开导航会直接聚焦搜索框（触屏还会弹键盘）。`/` 主动开抽屉找搜索时除外。 */
+watch(mobileNavOpen, (open) => {
+  if (!open) return
+  void nextTick(() => {
+    if (!mobileNavOpen.value || focusSearchOnOpen) return
+    sideRef.value?.querySelector<HTMLElement>('.mshell__item[aria-current="page"]')?.focus()
+  })
+})
 
 /* D1 暗色模式：统一走 utils/theme.ts SSOT（readTheme/writeTheme）。
    背景：主题 key 已收敛到 v2_theme（用户侧 ThemeToggle 原 key）+ wenflow-theme 兼容 key，
@@ -692,7 +515,10 @@ function applyTheme() {
 }
 function toggleTheme() {
   theme.value = theme.value === 'dark' ? 'light' : 'dark'
-  applyTheme()
+  /* 2027-01-02：admin 组件主题过渡时长不一致（120/140/200ms 与 0ms 并存），
+     主动切换时用瞬时版统一关过渡，避免「有的先变、有的后变」；首屏仍走 applyTheme。 */
+  applyDocumentThemeInstant(theme.value)
+  writeTheme(theme.value)
 }
 applyTheme()
 
@@ -740,6 +566,16 @@ async function refreshData() {
   } else {
     toast.success('数据已刷新')
   }
+}
+
+/* 收起态与展开态共用同一个 title：页名 + 角标口径 + 运行中绿点，收起后悬停也能看到计数（SH-03） */
+function navItemTitle(item: AdminSceneDef): string {
+  const parts = [item.label]
+  const badge = badgeOf(item)
+  if (badge) parts.push(navBadgeTitle(item, badge, liveOpsBadgeBreakdown.value))
+  const dot = dotOf(item)
+  if (dot) parts.push(dotTitle(item))
+  return parts.join(' · ')
 }
 
 function badgeOf(item: AdminSceneDef): string {
@@ -839,6 +675,8 @@ async function logout() {
     // 登出接口失败：本地清理会话再跳转，避免守卫检测到残留会话又弹回控制台
     clearAdminSession()
   }
+  // 主动登出：清掉「曾在此浏览器登录过」标记，之后未登录直达管理页用中性提示而不是「已过期」（SH-01）
+  forgetAdminPresence()
   // 带 redirect：登录成功后回到登出时的深链（含二级页 ?view=&id=，Login.safeRedirect 已做同源校验）
   const back = encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)
   window.location.replace(`/admin/login?redirect=${back}`)
@@ -1289,118 +1127,9 @@ const groupedScenes = computed(() => {
   white-space: nowrap;
 }
 
-/* 页面搜索：场景跳转（label/组名过滤，Enter 去第一个命中） */
-.mshell__search { position: relative; flex: 0 1 280px; min-width: 200px; }
-.mshell__search-icon {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--mk-faint);
-  pointer-events: none;
-}
-.mshell__search-input {
-  width: 100%;
-  height: 34px;
-  padding: 0 34px 0 30px;
-  border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: var(--wf-radius-md);
-  background: var(--mk-surface, #fff);
-  color: var(--mk-ink);
-  font: inherit;
-  font-size: var(--mk-fs-micro, 12px);
-  outline: none;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease;
-}
-.mshell__search-input::placeholder { color: var(--mk-faint); }
-.mshell__search-input:focus {
-  /* 输入族统一：蓝边 + ring 是唯一一圈，屏蔽全局 :focus-visible 的 2px outline */
-  outline: none;
-  border-color: color-mix(in srgb, var(--mk-blue, #2f6ae0) 45%, transparent);
-  box-shadow: var(--mk-focus-ring);
-}
-.mshell__search-kbd {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
-  font-family: var(--mk-mono, monospace);
-  font-size: var(--mk-fs-micro, 12px);
-  color: var(--mk-faint);
-  border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: var(--wf-radius-xs);
-  padding: 0 5px;
-  background: var(--mk-surface-2, #eef2fa);
-  pointer-events: none;
-}
-.mshell__search-pop {
-  position: absolute;
-  top: calc(100% + 6px);
-  /* 弹层比输入框宽、向右不对齐（2026-12-12 走查）：280px 输入框宽度装不下
-     「图标 + 页名 + 相关词胶囊 + 分组」四项，带「相关词」的行会折成两行
-     （搜「会话」时「系统设置 / 系统与安全」各断成两行，行高 35→54）。
-     按内容撑宽、贴右缘向左长，落点仍在顶栏空白区，不遮面包屑。 */
-  left: auto;
-  right: 0;
-  min-width: 100%;
-  width: max-content;
-  max-width: min(420px, calc(100vw - 32px));
-  padding: 6px;
-  border: 1px solid var(--mk-line, #e6ebf4);
-  border-radius: var(--wf-radius-lg);
-  background: var(--mk-surface, #fff);
-  box-shadow: var(--wf-shadow-overlay);
-  display: grid;
-  gap: 2px;
-  z-index: 60;
-  transform-origin: top center;
-  animation: mshell-pop-in var(--wf-duration-fast) var(--wf-ease-out);
-}
-.mshell__search-hit {
-  display: flex;
-  align-items: center;
-  gap: var(--wf-space-2);
-  width: 100%;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: var(--wf-radius-md);
-  background: transparent;
-  font: inherit;
-  font-size: var(--mk-fs-micro, 12px);
-  font-weight: 600;
-  color: var(--mk-ink);
-  cursor: pointer;
-  text-align: left;
-  /* 页名 / 相关词 / 分组各占一行内一段，任何一段都不折行（弹层已按内容撑宽） */
-  white-space: nowrap;
-  transition: background var(--wf-duration-fast) var(--wf-ease-out);
-}
-.mshell__search-hit svg { color: var(--mk-muted); flex: none; }
-.mshell__search-hit:hover { background: var(--mk-hover-surface); }
-/* 键盘高亮项与 hover 同款（方向键导航时鼠标可能不在项上） */
-.mshell__search-hit--active { background: var(--mk-hover-surface); }
-/* 极端长页名（> 400px）在 max-width 内省略，分组仍贴右，不把行挤成两行 */
-.mshell__search-hit-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.mshell__search-hit-group { margin-left: auto; color: var(--mk-faint); font-weight: 400; }
-/* 命中高亮：只提亮字形，不铺底色——弹层本身就是浮层，再叠一层色块会把「这是一项可点的结果」读淡 */
-.mshell__search-hit-mark { background: transparent; color: var(--mk-blue-text); font-weight: 800; }
-.mshell__search-hit-why {
-  padding: 1px 6px;
-  border-radius: var(--wf-radius-pill);
-  background: var(--mk-surface-2);
-  color: var(--mk-muted);
-  font-weight: 400;
-  white-space: nowrap;
-}
-.mshell__search-empty { padding: 10px; font-size: var(--mk-fs-micro, 12px); color: var(--mk-faint); }
-/* 无页面命中时的转搜出口（走查 O1）：三条实体列表页深链，关键词跟着走 */
-.mshell__search-empty-title { margin: 0 0 8px; font-weight: 600; color: var(--mk-ink); }
-.mshell__search-fallback {
-  display: block; width: 100%; margin-top: 4px; padding: 6px 8px; text-align: left;
-  border: 1px solid var(--mk-line); border-radius: var(--wf-radius-sm, 6px);
-  background: var(--mk-surface); color: var(--mk-ink); font-size: var(--mk-fs-micro, 12px); cursor: pointer;
-}
-.mshell__search-fallback:hover { background: var(--mk-hover-surface); }
+/* 页面搜索样式随 AdminPageSearch.vue 抽出（顶栏 + 移动端抽屉共用同一组件）。 */
+/* 移动端抽屉搜索入口（SH-04）：桌面隐藏，≤768 由抽屉媒体查询打开 */
+.mshell__side .mshell__search--drawer { display: none; }
 
 /* 账户菜单（userchip）：头像 + 名字 → 退出登录。
    顶栏账户区定位（原侧栏底部的 .mshell__user 规则随底部改版删除——
@@ -1482,8 +1211,7 @@ const groupedScenes = computed(() => {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mshell__user-menu,
-  .mshell__search-pop { animation: none; }
+  .mshell__user-menu { animation: none; }
 }
 .mshell__user-item {
   display: flex;
@@ -1566,7 +1294,7 @@ const groupedScenes = computed(() => {
   .mshell__top { height: 68px; padding: 0 26px; }
   .mshell__top-title { font-size: var(--mk-fs-emphasis); }
   .mshell__top-btn { width: 38px; height: 38px; }
-  .mshell__search { flex: 0 1 440px; max-width: 440px; }
+  .mshell__search:not(.mshell__search--drawer) { flex: 0 1 440px; max-width: 440px; }
 }
 
 /* ≥3000 时内容收在 2800px 并居中（mk-primitives.css）。顶栏若继续通栏，
@@ -1583,9 +1311,24 @@ const groupedScenes = computed(() => {
    与 <860px 媒体查询兜底共用同一套隐藏规则 */
 .mshell[data-collapsed='true'] { grid-template-columns: var(--mshell-collapsed-w) minmax(0, 1fr); --mk-batchbar-inset: var(--mshell-collapsed-w); }
 .mshell[data-collapsed='true'] .mshell__item-label,
-.mshell[data-collapsed='true'] .mshell__item-badge,
-.mshell[data-collapsed='true'] .mshell__item-dot,
 .mshell[data-collapsed='true'] .mshell__caption { display: none; }
+/* 收起态保留异常角标/运行绿点（SH-03）：不再随文字一起隐藏，改为压在图标右上角的角标；
+   计数口径/点击落点与展开态一致（title=navItemTitle，点击仍走 goBadge）。仅图标轨生效，
+   ≤768 的抽屉保持展开态行内角标。 */
+@media (min-width: 769px) {
+  .mshell[data-collapsed='true'] .mshell__item { position: relative; }
+  .mshell[data-collapsed='true'] .mshell__item-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    position: absolute; top: 1px; right: 1px; margin: 0; min-width: 16px; height: 16px;
+    padding: 0 4px; border-radius: 999px; font-size: 10px; font-weight: 700; line-height: 1;
+    color: var(--mk-red-strong); background: var(--mk-red-bg-strong);
+    box-shadow: 0 0 0 2px var(--mk-side-bg);
+  }
+  .mshell[data-collapsed='true'] .mshell__item-dot {
+    position: absolute; top: 7px; right: 7px; margin: 0; width: 7px; height: 7px;
+    box-shadow: 0 0 0 2px var(--mk-side-bg);
+  }
+}
 /* 折叠轨里「收起导航」只剩图标（文字会撑破 64px 轨道） */
 .mshell[data-collapsed='true'] .mshell__foot { padding: 8px 0 0; }
 .mshell[data-collapsed='true'] .mshell__collapse { justify-content: center; padding: 9px 0; }
@@ -1637,8 +1380,6 @@ const groupedScenes = computed(() => {
 @media (max-width: 860px) {
   .mshell { grid-template-columns: var(--mshell-collapsed-w) minmax(0, 1fr); --mk-batchbar-inset: var(--mshell-collapsed-w); }
   .mshell__item-label,
-  .mshell__item-badge,
-  .mshell__item-dot,
   .mshell__caption { display: none; }
   .mshell__foot { padding: 8px 0 0; }
   .mshell__collapse { justify-content: center; padding: 8px 0; }
@@ -1717,8 +1458,12 @@ html[data-theme='dark'] {
 .mshell__menu-btn { display: none; }
 @media (max-width: 768px) {
   .mshell { grid-template-columns: minmax(0, 1fr); --mk-batchbar-inset: 0px; }
-  /* 原型 ≤1100 即隐藏顶栏搜索（.search{display:none}）：390 视口下搜索框挤压面包屑 */
-  .mshell__search { display: none; }
+  /* 原型 ≤1100 即隐藏顶栏搜索（.search{display:none}）：390 视口下搜索框挤压面包屑；
+     移动端搜索入口改到抽屉顶部（SH-04），与顶栏同一组件。 */
+  .mshell__search:not(.mshell__search--drawer) { display: none; }
+  .mshell__side .mshell__search--drawer { display: block; flex: none; margin: 0 2px 2px; }
+  /* 抽屉是覆盖层、没有「收起为图标轨」状态：不再渲染禁用态「收起导航」行（SH-05） */
+  .mshell__foot { display: none; }
   /* 尺寸/描边/悬停复用 .mshell__square-btn 基类，此处只切 display（移动端才出现） */
   .mshell__menu-btn { display: inline-grid; }
   .mshell__side {

@@ -269,7 +269,7 @@ describe('usePathAdjust × A10 课堂补充发现', () => {
     learningMock.regeneratePath
       .mockRejectedValueOnce({ response: { status: 409, data: { error: { code: 'PATH_MUTATION_HAS_OPEN_SESSION', details: { sessions: [{ sessionId: 's1', title: '旧课' }] } } } } })
       .mockReturnValueOnce(retryPromise);
-    learningMock.abandonOpenSessions.mockResolvedValue({ success: true, message: '已结束未完成课堂', data: { cleared: [{ sessionId: 's1' }], remaining: [] } });
+    learningMock.abandonOpenSessions.mockResolvedValue({ success: true, message: '已放弃未完成课堂', data: { cleared: [{ sessionId: 's1' }], remaining: [] } });
     const { w, vm } = mountHost();
     vm.openMode('reshape');
     await flushPromises();

@@ -5,10 +5,14 @@
       <p>注册后进入学习台，从一个真实问题开始推进。</p>
     </div>
 
-    <!-- 注册状态：查询中 -->
+    <!-- 注册状态：查询中（PUB-07：状态接口慢/挂起时也保留登录出口，不让用户只能返回首页） -->
     <div v-if="status === 'checking'" class="state">
       <span class="spinner spinner--sm spinner--blue"></span>
       <p>正在准备注册页面…</p>
+      <div class="switch">
+        <span>已有账号？</span>
+        <router-link :to="loginTo" replace class="switch__link">立即登录</router-link>
+      </div>
     </div>
 
     <!-- 注册状态：暂不可用 -->
@@ -28,6 +32,10 @@
       <div class="state__actions">
         <button type="button" class="btn-primary" @click="loadStatus">重新查询</button>
       </div>
+      <div class="switch">
+        <span>已有账号？</span>
+        <router-link :to="loginTo" replace class="switch__link">立即登录</router-link>
+      </div>
     </div>
 
     <form v-else class="form" :aria-busy="loading" @submit.prevent="handleRegister">
@@ -35,14 +43,14 @@
 
       <label class="field" :class="{ 'field--error': errors.name }">
         <span class="field__label">用户名</span>
-        <input id="register-name" ref="nameEl" v-model.trim="form.name" type="text" class="field__input" placeholder="2 - 64 个字符" autocomplete="username" autofocus :aria-invalid="errors.name ? 'true' : undefined" :aria-describedby="errors.name ? 'register-name-error' : undefined" @blur="touch('name')" @input="revalidateWhileTyping('name')" />
+        <input id="register-name" ref="nameEl" v-model.trim="form.name" type="text" class="field__input" placeholder="2 - 64 个字符" autocomplete="username" autofocus :aria-invalid="errors.name ? 'true' : undefined" :aria-describedby="errors.name ? 'register-name-error' : undefined" @blur="onBlur('name')" @input="revalidateWhileTyping('name')" />
         <span v-if="errors.name" id="register-name-error" class="field__error">{{ errors.name }}</span>
       </label>
 
       <label class="field" :class="{ 'field--error': errors.password }">
         <span class="field__label">密码</span>
         <span class="field__pwd">
-          <input id="register-password" ref="passwordEl" v-model="form.password" :type="showPwd ? 'text' : 'password'" class="field__input" autocomplete="new-password" :aria-invalid="errors.password ? 'true' : undefined" :aria-describedby="errors.password ? 'register-password-error' : undefined" @blur="touch('password')" @input="revalidateWhileTyping('password')" />
+          <input id="register-password" ref="passwordEl" v-model="form.password" :type="showPwd ? 'text' : 'password'" class="field__input" autocomplete="new-password" :aria-invalid="errors.password ? 'true' : undefined" :aria-describedby="errors.password ? 'register-password-error' : undefined" @blur="onBlur('password')" @input="revalidateWhileTyping('password')" />
           <button type="button" class="field__eye" :aria-label="showPwd ? '隐藏密码' : '显示密码'" @click="showPwd = !showPwd">
             <Eye v-if="showPwd" :size="17" :stroke-width="1.75" />
             <EyeOff v-else :size="17" :stroke-width="1.75" />
@@ -59,7 +67,7 @@
 
       <label class="field" :class="{ 'field--error': errors.confirm }">
         <span class="field__label">确认密码</span>
-        <input id="register-confirm" ref="confirmEl" v-model="form.confirm" :type="showPwd ? 'text' : 'password'" class="field__input" autocomplete="new-password" :aria-invalid="errors.confirm ? 'true' : undefined" :aria-describedby="errors.confirm ? 'register-confirm-error' : undefined" @blur="touch('confirm')" @input="revalidateWhileTyping('confirm')" />
+        <input id="register-confirm" ref="confirmEl" v-model="form.confirm" :type="showPwd ? 'text' : 'password'" class="field__input" autocomplete="new-password" :aria-invalid="errors.confirm ? 'true' : undefined" :aria-describedby="errors.confirm ? 'register-confirm-error' : undefined" @blur="onBlur('confirm')" @input="revalidateWhileTyping('confirm')" />
         <span v-if="errors.confirm" id="register-confirm-error" class="field__error">{{ errors.confirm }}</span>
       </label>
 
@@ -145,6 +153,13 @@ function revalidateWhileTyping(key: 'name' | 'password' | 'confirm') {
   if (key === 'password' && errors.confirm) touch('confirm');
 }
 
+/* 失焦只在「该字段已经显示错误」时重算（PUB-13 回归）：注册页用户名框 autofocus，用户直接点
+   「立即登录 / 创建账号」会先触发 blur；无条件校验会在未提交时就跳红字、撑高表单、把点击目标
+   顶走（真实浏览器首次点击落空）。提交（handleRegister 的 touch）与输入时仍按原口径校验。 */
+function onBlur(key: 'name' | 'password' | 'confirm') {
+  if (errors[key] || form[key]) touch(key);
+}
+
 const safeRedirect = computed(() => {
   const value = Array.isArray(route.query.redirect) ? route.query.redirect[0] : route.query.redirect;
   if (typeof value !== 'string' || !value.startsWith('/') || value.startsWith('//')) return null;
@@ -195,6 +210,15 @@ async function handleRegister() {
       : '注册失败，请稍后重试';
     // 网络与业务错误都只走可停留的 errorbar，不再叠同文案 toast
     formError.value = message;
+    /* PUB-15：服务端 409（用户名已存在）是字段级错误：把错误关联到用户名输入框
+       （aria-invalid + aria-describedby）并把焦点送回该字段，而不是丢失在 BODY。 */
+    const status = error && typeof error === 'object' && 'status' in error
+      ? Number((error as { status?: unknown }).status)
+      : 0;
+    if (status === 409 || /已被使用|已存在|已被占用|重复/.test(message)) {
+      errors.name = message;
+      nameEl.value?.focus();
+    }
   } finally {
     loading.value = false;
   }

@@ -16,13 +16,8 @@
         <!-- 全空态整卡（2026-11-06 走查）：趋势 / AI 建议 / 复习 / 掌握此前四张卡各说一遍
              「完成第一次学习后…」，PC 双栏还因 advisory order:-1 提前产生两处空洞；
              真新用户（无趋势数据且三 KPI 全 0）收成一张卡说完状态 + 唯一出口 -->
-        <section v-if="stateLoading || stateReloading" class="state__hero chart__loading" role="status">
-          <p>{{ stateReloading ? '正在重新读取你的学习记录…' : '正在读取你的学习记录…' }}</p>
-          <SkeletonLoader variant="lines" :count="2" />
-        </section>
-        <section v-else-if="stateAllFailed" class="state__hero">
-          <V2ResultState tone="error" title="学习状态加载失败" description="网络或服务暂时不可用，请稍后再试。" action-text="重新加载" :busy="stateReloading" @action="reloadAll" />
-        </section>
+        <section v-if="stateLoading || stateReloading" class="state__hero chart__loading" role="status"><p>{{ stateReloading ? '正在重新读取你的学习记录…' : '正在读取你的学习记录…' }}</p><SkeletonLoader variant="lines" :count="2" /></section>
+        <section v-else-if="stateAllFailed" class="state__hero"><V2ResultState tone="error" title="学习状态加载失败" description="网络或服务暂时不可用，请稍后再试。" action-text="重新加载" :busy="stateReloading" @action="reloadAll" /></section>
         <section v-else-if="stateEmpty" class="state__hero">
           <!-- R13：空态主 CTA 与 /knowledge-map 的空态入口保持同一落点——直达 /goal-conversation，
                不再中转同样为空的 /learning-paths（用户还得在那里再点一次「规划第一个目标」）。 -->
@@ -47,7 +42,7 @@
                 <details ref="helpDetailsEl" class="band__help">
                   <summary class="band__help-btn" aria-label="指标说明" title="指标说明">ⓘ</summary>
                   <ul class="legend">
-                    <li><b class="dot dot--blue"></b>学习负荷：长期学习压力的累积，越高说明负荷越重，变化平缓</li>
+                    <li><b class="dot dot--blue"></b>学习负荷：长期学习压力的累积，偏高只表示长期积累较多（是否减量看近期疲劳），变化平缓</li>
                     <li><b class="dot dot--purple"></b>学习疲劳：近期学习压力的累积，变化较快</li>
                     <!-- 积累期档位补进图例（state/iphone/1）：负荷基座未成熟（mature=false，冷启动
                          爬升期）时整体状态刻意显示「积累中」（见 toneOf 的 mature 分支，与
@@ -63,7 +58,7 @@
                     <li class="legend__plain">数据积累期显示「积累中」，暂不定档</li>
                     <!-- 两种尺度（2026-11-22 UI 走查，2026-11-23 补单位；2026-11-29 走查修正）：
                          2026-12-16 设计契约·人话化：不再向用户解释 −100~+100 / 0–100 量纲，只提示看各自趋势、不做横向比较。 -->
-                    <li class="legend__plain">各指标刻度不同，看各自的变化趋势即可，不必横向比较</li>
+                    <li class="legend__plain">各指标刻度不同，看各自的变化趋势即可，不必横向比较；学习压力仅展示当前读数，未画入趋势图</li>
                     <li v-if="rangeClamped" class="legend__plain legend__range-note">近 {{ effectiveRange }} 天窗口里只有 {{ observedDayCount }} 天有记录<template v-if="stateDayCount < observedDayCount">（其中 {{ stateDayCount }} 天有状态读数）</template>，横轴已按实际范围收紧。</li>
                     <li v-if="stateDayCount > 0 && !(ktlLineD.includes('L') || lfLineD.includes('L') || lsbLineD.includes('L'))" class="legend__plain legend__sparse-note">状态折线需要相邻 2 天都有读数；当前有 {{ stateDayCount }} 天有状态读数，图中只显示读数点。</li>
                   </ul>
@@ -97,10 +92,8 @@
             <!-- 双行小卡（2026-11-05 用户定稿）：上行=圆点+指标名，下行=数值+标签。
                  此前四项单行 flex-wrap，长标签掉第二行、短标签不换行，左右两列一高一低；
                  数值统一深色——圆点与标签承担颜色，数字不再跟折线颜色打架 -->
-            <div v-if="hasAnyLoad" class="vitals vitals--meta">
-              <div v-if="vitalsLoading" class="vitals__loading">
-                <SkeletonLoader variant="lines" :count="1" />
-              </div>
+            <div v-if="hasAnyLoad || current || currentLoadFailed" class="vitals vitals--meta">
+              <div v-if="vitalsLoading" class="vitals__loading"><SkeletonLoader variant="lines" :count="1" /></div>
               <template v-else>
                 <span v-for="m in metricCards" :key="m.key" class="vitals__item" :title="m.tip">
                   <span class="vitals__head">
@@ -115,8 +108,10 @@
               </template>
             </div>
 
+            <!-- HOME-12：当前状态失败时四张 KPI 仍保留（— 读取失败）并单独给出错误块与重试，不再整块消失 -->
+            <LearningStateErrorBlock v-if="currentLoadFailed" title="当前状态暂时无法读取" @retry="loadCurrentState" />
             <p
-              v-if="hasAnyLoad && statusVerdict"
+              v-if="(hasAnyLoad || current) && statusVerdict"
               class="vitals__verdict"
               :class="`vitals__verdict--${statusVerdict.tone}`"
               role="status"
@@ -178,9 +173,10 @@
                     <circle v-if="p.ly !== null" class="ff-pt ff-pt--fatigue" :cx="p.x" :cy="p.ly" r="3" />
                     <circle v-if="p.sy !== null" class="ff-pt ff-pt--lsb" :cx="p.x" :cy="p.sy" r="3" />
                   </template>
-                  <path v-if="lsbLineD" :d="lsbLineD" class="ff-line ff-line--lsb" />
                   <path v-if="ktlLineD" :d="ktlLineD" class="ff-line ff-line--fitness" />
                   <path v-if="lfLineD" :d="lfLineD" class="ff-line ff-line--fatigue" />
+                  <!-- HOME-05：整体状态最后画（虚线叠在最上层），与学习负荷完全重合时也能看见绿虚线 -->
+                  <path v-if="lsbLineD" :d="lsbLineD" class="ff-line ff-line--lsb" />
                   <template v-if="hoverDay">
                     <line class="ff-cursor" :x1="hoverDay.x" :x2="hoverDay.x" y1="0" :y2="chartH" />
                     <circle v-if="hoverDay.ky !== null" class="ff-pt ff-pt--fitness" :cx="hoverDay.x" :cy="hoverDay.ky" r="4" />
@@ -216,7 +212,7 @@
               <p v-if="sessionsTruncated" class="ff-trunc">时长柱只统计最近 {{ SESSIONS_LIMIT }} 次学习记录。</p>
               <!-- 2026-12-02 走查：背景柱只在 hover 浮层/读屏口径里说明，图上没有任何常驻
                    图例，第一次看会把那根亮蓝柱误读成第四条指标线。补一句常驻说明。 -->
-              <p v-if="hasDurationBars" class="ff-barhint">柱＝当日学习时长</p>
+              <p class="ff-barhint"><template v-if="hasDurationBars">柱＝当日学习时长 · </template>绿虚线＝整体状态（与蓝线重合时叠在上层）· 学习压力未入图，仅上方当前读数</p>
               <!-- 读屏出口：SVG 本体 aria-hidden，切日时 polite 播报（视觉读数走 .ff-tip） -->
               <p class="visually-hidden" aria-live="polite">{{ srDayText }}</p>
             </template>
@@ -282,7 +278,8 @@
 
             <!-- 静态规则兜底块 -->
             <!-- 2026-12-20 P1：KPI 加载中（sessions/mastery 未回填）先骨架，不把未回填当失败闪「部分学习数据暂时无法读取」 -->
-            <template v-else-if="kpiLoading"><div class="chart__loading" role="status"><SkeletonLoader variant="lines" :count="2" /></div></template>
+            <!-- HOME-11：guidance 请求在途时也走骨架（不再先闪静态兜底「节奏建议 / 学习状态极佳」再整卡替换） -->
+            <template v-else-if="kpiLoading || guidanceLoading"><div class="chart__loading" role="status"><SkeletonLoader variant="lines" :count="2" /></div></template>
             <template v-else>
               <div v-if="!guidanceLoadFailed && (!hasKpiData || !suggestionCards.length)" class="chart__empty">
                 {{ !sessionsOk || !masteryOk ? '部分学习数据暂时无法读取，建议稍后再看。' : (hasKpiData ? '当前没有特别建议，保持节奏就好。' : '完成第一次学习后，这里会出现 AI 建议。') }}
@@ -472,11 +469,13 @@
               <LearningStateErrorBlock v-else-if="reviewLoadFailed" title="复习清单暂时无法读取" @retry="loadReviews" />
               <ul v-else class="rlist__rows">
                 <li v-for="r in reviewRows" :key="r.key" class="rlist__row">
-                  <span class="rlist__name">{{ r.name }}</span>
+                  <span class="rlist__name" :title="r.name">{{ r.name }}</span>
                   <span class="wf-bar"><i :style="{ width: r.pct + '%' }"></i></span>
-                  <span class="rlist__pct">{{ r.pct }}%</span>
+                  <span class="rlist__pct" :title="`记忆保持率 ${r.pct}%`">{{ r.pct }}%</span>
                 </li>
               </ul>
+              <!-- HOME-13：百分比口径常驻说明；窄屏条目名由样式放开换行（样式在 v2.c-side-polish.css） -->
+              <p class="rlist__hint">右侧百分比为记忆保持率：复习后预计还能记住的比例。</p>
               <button
                 v-if="sortedReviewRows.length > REVIEW_VISIBLE"
                 type="button"
@@ -759,7 +758,7 @@ const hasStateRecords = computed(() =>
   hasAnyLoad.value || dailyLoad.value.length > 0 || masteryNodes.value.length > 0 || reviewDue.value.length > 0,
 );
 const stateReadFailed = computed(() =>
-  trendError.value || (sessionsLoaded.value && !sessionsOk.value)
+  trendError.value || currentLoadFailed.value || (sessionsLoaded.value && !sessionsOk.value)
   || (masteryLoaded.value && !masteryOk.value) || reviewLoadFailed.value,
 );
 const stateReading = computed(() => trendLoading.value || kpiLoading.value || reviewLoading.value);
@@ -779,7 +778,7 @@ const activeSeries = computed(() => {
 
 const trendAriaLabel = computed(
   () =>
-    `近 ${activeSeries.value.length} 天的学习负荷、学习疲劳与整体状态曲线，柱为当日学习时长。整体状态综合近期疲劳与长期负荷，分为精力充沛、最优训练区、需要减量三档。`,
+    `近 ${activeSeries.value.length} 天的学习负荷、学习疲劳与整体状态曲线，柱为当日学习时长。整体状态综合近期疲劳与长期负荷，分为精力充沛、最优训练区、需要减量三档。学习压力仅展示当前读数，未画入曲线。`,
 );
 
 const points = computed<TrendPoint[]>(() => {
@@ -1537,7 +1536,7 @@ onBeforeUnmount(() => {
 .ff-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
 .ff-line--fitness { stroke: var(--blue); }
 .ff-line--fatigue { stroke: var(--accent); }
-.ff-line--lsb { stroke: var(--wf-color-success); }
+.ff-line--lsb { stroke: var(--wf-color-success); stroke-dasharray: 6 5; }
 .ff-cursor { stroke: color-mix(in srgb, var(--ink) 20%, transparent); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
 .ff-pt { stroke: #fff; stroke-width: 1.5; /* 负荷图数据点白描边：钉在语义色点上，双主题恒白（无对应令牌，登记保留） */ }
 .ff-pt--fitness { fill: var(--blue); }

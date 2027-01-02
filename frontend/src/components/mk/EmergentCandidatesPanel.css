@@ -20,6 +20,8 @@
 .ecp *::after { box-sizing: border-box; }
 
 .ecp__head { display: flex; flex-direction: column; gap: var(--wf-space-1); min-width: 0; }
+/* bare：宿主摘要条已给标题/计数，面板本体直接接线索分组（少一层重复抬头） */
+.ecp--bare { padding-top: var(--wf-space-3); gap: var(--wf-space-2); }
 .ecp__heading { display: flex; flex-wrap: wrap; align-items: center; gap: var(--wf-space-2); min-width: 0; }
 .ecp__title { margin: 0; font-size: var(--mk-fs-emphasis); font-weight: 700; line-height: 1.4; color: var(--wf-text-primary); }
 .ecp__pending {

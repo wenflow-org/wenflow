@@ -73,10 +73,15 @@ export function stateBandOf(ktl?: number | null, lf?: number | null, mature?: bo
     };
   }
   if (acwr <= LOAD_ACWR.recovered) {
+    // HOME-04/10（2027-01-01）：统一用「精力充沛」；长期负荷偏高时补一句减量提醒，
+    // 避免「整体状态精力充沛」与「学习负荷长期偏高」同屏却各说各话。
+    const loadCaveat = typeof ktl === 'number' && ktl >= 70
+      ? '；长期学习负荷积累较多，可照常推进，但注意控制单日增量、保证休息'
+      : '';
     return {
       key: 'fresh', tone: 'green', color: 'var(--green-ink)', kpiNote: '精力充沛',
       zone: { cls: 'fresh', label: '精力充沛' },
-      verdict: '整体状态充沛，适合按计划推进新内容。'
+      verdict: `整体状态精力充沛，适合按计划推进新内容${loadCaveat}。`
     };
   }
   return {
@@ -118,7 +123,7 @@ export function toneOf(
   }
   if (key === 'ktl') {
     if (mature === false || !v) return { tone: 'blue', color: 'var(--blue-deep)', note: '积累中' };
-    if (v >= 70) return { tone: 'amber', color: 'var(--amber-ink)', note: '偏高' };
+    if (v >= 70) return { tone: 'amber', color: 'var(--amber-ink)', note: '长期偏高' };
     if (v <= 40) return { tone: 'green', color: 'var(--green-ink)', note: '较低' };
     return { tone: 'blue', color: 'var(--blue-deep)', note: '适中' };
   }
@@ -134,9 +139,9 @@ export function toneOf(
 }
 
 export const METRIC_TIPS: Record<MetricKey, string> = {
-  lsb: '整体状态 = 学习负荷 − 学习疲劳，0 分代表两者平衡、不是低分；按近期疲劳与长期负荷分为精力充沛、最优训练区、需要减量三档',
-  lss: '近期学习安排带来的压力；分数越高，说明近期安排越紧',
-  ktl: '长期学习压力的累积，越高说明负荷越重，变化平缓',
+  lsb: '整体状态看的是近期疲劳相对长期负荷的表现，分为精力充沛、最优训练区、需要减量三档；0 分代表两者平衡、不是低分。它和「学习负荷」不是加减关系，所以「100 分精力充沛」与「学习负荷长期偏高」可以同时成立：前者看近期恢复，后者看长期积累',
+  lss: '近期学习安排带来的压力；分数越高，说明近期安排越紧；只展示当前读数，趋势图未画入',
+  ktl: '长期学习负荷的累积，越高说明长期积累越多、变化平缓；「长期偏高」不等于今天必须减量，是否减量要结合近期疲劳判断',
   lf: '近期学习累积的疲劳；分数越高，说明越需要休息'
 };
 

@@ -176,4 +176,29 @@ describe('GET /api/learning/concept-graph · 涌现候选 overlay', () => {
     expect(mockBuildGraphView).not.toHaveBeenCalled();
     expect(mockListEmergentCandidateGraph).not.toHaveBeenCalled();
   });
+
+  it('2027-01-01 HOME-01/02：已归档（archived）路径不再提供图谱——按 NotFound 处理，不查主图/overlay', async () => {
+    mockFindLearningPathById.mockResolvedValue({ id: 'p_arch', userId: 'u1', status: 'archived' });
+    const result = await run(getConceptGraphHandler, { ...baseReq, query: { pathId: 'p_arch' } });
+    expect(result.nextError).toBeInstanceOf(NotFoundError);
+    expect(mockBuildGraphView).not.toHaveBeenCalled();
+    expect(mockListEmergentCandidateGraph).not.toHaveBeenCalled();
+  });
+
+  it('2027-01-01 HOME-02：聚合视图的涌现候选只保留当前可见（未归档）路径的线索', async () => {
+    mockBuildGraphView.mockResolvedValue({
+      ...VIEW,
+      meta: { ...VIEW.meta, paths: [{ id: 'p_active', title: '在学路径' }] },
+    });
+    mockListEmergentCandidateGraph.mockResolvedValue([
+      { ...OVERLAY_ITEM, candidateId: 'c_active', pathId: 'p_active' },
+      { ...OVERLAY_ITEM, candidateId: 'c_archived', pathId: 'p_archived' },
+      { ...OVERLAY_ITEM, candidateId: 'c_global', pathId: null },
+    ]);
+    const { res, nextError } = await run(getConceptGraphHandler, baseReq);
+    expect(nextError).toBeUndefined();
+    const ids = res.body!.data.emergentCandidates.map((item: Record<string, unknown>) => item.candidateId);
+    expect(ids).toEqual(['c_active', 'c_global']);
+    expect(res.body!.data.meta.emergentCandidateCount).toBe(2);
+  });
 });

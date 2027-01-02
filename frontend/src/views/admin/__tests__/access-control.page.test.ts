@@ -15,9 +15,12 @@ import AccessControl from '../AccessControl.vue';
 import { liveApiConfig, liveFailures, registrationEnabled, registerIpQuotaEnabled, registerIpDailyQuota } from '../live';
 import { dataSource } from '../store';
 
-const { updateNetworkPolicyMock } = vi.hoisted(() => ({
+const { updateNetworkPolicyMock, askConfirmMock } = vi.hoisted(() => ({
   updateNetworkPolicyMock: vi.fn(),
+  askConfirmMock: vi.fn(async (_opts: { title?: string; message?: string; confirmText?: string }) => true),
 }));
+
+vi.mock('../useConfirm', () => ({ askConfirm: askConfirmMock }));
 
 vi.mock('@/api/auth', () => ({
   authAPI: {
@@ -112,6 +115,8 @@ describe('访问与安全（注册 / 入站 / 出站）', () => {
   beforeEach(() => {
     updateNetworkPolicyMock.mockReset();
     updateNetworkPolicyMock.mockResolvedValue({ data: { data: {} } });
+    askConfirmMock.mockReset();
+    askConfirmMock.mockResolvedValue(true);
     liveFailures.value = {};
     registrationEnabled.value = true;
     registerIpQuotaEnabled.value = false;
@@ -209,6 +214,31 @@ describe('访问与安全（注册 / 入站 / 出站）', () => {
       // 入站字段不在本页编辑，但协议是整域提交：必须原样回传服务端现值
       adminAccessMode: 'private',
       adminAllowedIps: ['203.0.113.10'],
+    }));
+    w.unmount();
+  });
+
+  it('公网开放：隐藏额外放行 IP 输入并提示该档不校验；确认框不承诺 IP 白名单，注明生产会拒绝', async () => {
+    const w = await mountPage();
+    const anyOpt = w.findAll('.ac-opt').find((o) => o.text().includes('公网开放'))!
+    expect(anyOpt.find('.ac-opt__desc').text()).toContain('不校验额外放行 IP')
+    await anyOpt.trigger('click');
+    await nextTick();
+
+    expect(w.find('.ac-ip-toggle').exists()).toBe(false)
+    expect(w.find('.ac-subfield').exists()).toBe(false)
+    expect(w.text()).toContain('此档不校验「额外放行 IP」')
+    expect(w.text()).toContain('生产环境不可用')
+
+    await saveButton(w).trigger('click');
+    await flushPromises();
+    expect(askConfirmMock).toHaveBeenCalledTimes(1)
+    const msg = String((askConfirmMock.mock.calls[0]?.[0] as { message?: string })?.message ?? '')
+    expect(msg).toContain('任意来源开放')
+    expect(msg).toContain('不校验额外放行 IP')
+    expect(msg).toContain('生产环境会拒绝此档')
+    expect(updateNetworkPolicyMock).toHaveBeenCalledWith(expect.objectContaining({
+      adminAccessMode: 'any',
     }));
     w.unmount();
   });

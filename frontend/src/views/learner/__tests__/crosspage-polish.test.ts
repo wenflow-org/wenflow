@@ -192,6 +192,18 @@ describe('知识图谱容器与顶距（2026-11-07 走查/二次/三次）：同
     expect(narrow, '移动档不该再改画布高度变量（高度已由 prop 的 clamp 统一）').not.toMatch(/--km-h-floor:/);
   });
 
+  it('高分屏：涌现候选存在时页根仍至少一屏，图卡吃掉剩余高度（2027-01-01 修复）', () => {
+    /* 2560×1440 实测：候选存在时页根 height:auto + 图卡固定 560，页面只有 923px 高，
+       底部空 517px；3840×2160 空 1213px。现在页根保留 min-height=视口，图卡继续走
+       基线 flex 链吃掉剩余高度；只有候选面板展开、内容超过一屏时才自然滚动。 */
+    const css = strip(km);
+    expect(css).toMatch(/\.km--emergent \{[^}]*min-height:\s*calc\(\(100dvh/);
+    expect(css).toMatch(/\.km--emergent \.km__card \{[^}]*min-height:\s*560px/);
+    expect(css, '候选存在时图卡不再写死固定高度（会在 2560/4K 底部留下大片空白）').not.toMatch(
+      /\.km--emergent \.km__card :deep\(\.mk-graph\) \{[^}]*height:/
+    );
+  });
+
   it('单条路径也显示路径归属：静态标签（不是假下拉）', () => {
     expect(explorer).toContain('mk-ge__pathonly');
     expect(explorer).toContain('当前路径');
@@ -219,10 +231,16 @@ describe('知识图谱容器与顶距（2026-11-07 走查/二次/三次）：同
     expect(tpl.indexOf('mk-ge__side-toggle')).toBeGreaterThan(tpl.indexOf('mk-ge__side-title'));
   });
 
-  /* 2026-11-11 走查 P1：过密聚合图默认收窄到最近一条路径。
-     2026-11-30 再走查：页头不写「概念较多…」解释句，切回全部路径收进画布左上角路径下拉。 */
-  it('过密聚合图默认聚焦单条路径：页头不写解释句，全部路径回到下拉第一项', () => {
-    expect(km, '阈值没有收紧，1280 下仍是 40 节点挤一屏').toMatch(/AUTO_NARROW_CONNECTED_NODES = 24/);
+  /* 2027-01-01 HOME-01/06：桌面默认「全部路径」聚合全景，不再按节点数自动收窄到单条路径；
+     仅窄屏（≤720px）且聚合图过密时自动聚焦一条在学路径，并给说明 + 「查看全部路径（N 个概念）」出口。
+     页头仍不写「概念较多…」解释句，全部路径的概念数仍收进画布下拉第一项。 */
+  it('桌面默认全部路径聚合；仅窄屏（≤720）自动聚焦单条路径并提示，页头不写解释句', () => {
+    const autoFocus = strip(read('../knowledge-map/useKnowledgeMapAutoFocus.ts'));
+    expect(autoFocus, '窄屏收窄阈值丢了').toMatch(/AUTO_NARROW_CONNECTED_NODES = 24/);
+    expect(autoFocus, '窄屏判定断点不再是 720').toContain("matchMedia('(max-width: 720px)')");
+    expect(autoFocus, '桌面也会走进自动收窄').toContain('if (!narrowViewport.value) return');
+    expect(km, '自动聚焦逻辑又内联回宿主').toContain('useKnowledgeMapAutoFocus');
+    expect(km, '宿主又按节点数自动收窄了').not.toContain('AUTO_NARROW_CONNECTED_NODES = 24');
     expect(km, '页头又长出了「概念较多…」解释句').not.toContain('概念较多（');
     expect(km).not.toContain('km__note');
     expect(km).not.toContain('function showAllPaths');
@@ -380,6 +398,10 @@ describe('高分屏：连续容器上限 + 学习台纵向填充（2026-12-02）
   it('1280+ 容器改用连续 clamp(1120px, 82vw, 1600px)，常规档仍保持 92vw', () => {
     expect(v2css).toMatch(/@media \(min-width: 1280px\) \{[\s\S]*?--vp-container: clamp\(1120px, 82vw, 1600px\)/);
     expect(v2css, '常规档 92vw 被大屏档覆盖了').toContain('max-width: min(92vw, var(--vp-container))');
+  });
+
+  it('2560+ 容器按 62.5% 等比放大到 4K（2560=1600 / 3840=2400），不再缩成 42% 小岛', () => {
+    expect(v2css).toMatch(/@media \(min-width: 2560px\) \{[\s\S]*?--vp-container: clamp\(1600px, 62\.5vw, 2400px\)/);
   });
 
   it('大屏学习台最多露 15 条路径，常规档仍锁 6 条', () => {

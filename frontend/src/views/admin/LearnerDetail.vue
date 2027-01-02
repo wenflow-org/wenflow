@@ -10,8 +10,7 @@
     />
   </div>
   <div v-else-if="loading" class="mk-page ld">
-    <!-- 审核 #25（2026-10-06）：整页加载改用骨架屏（与同页「账号与许可」区块骨架同源），不再 spinner + 文字——同一详情页两种加载语言，且切人/刷新会先转圈再出骨架。
-         版式对齐 hero(identity) / statstrip(cards×4) / 页签内容(cards×2) 的实际高度。 -->
+    <!-- 审核 #25（2026-10-06）：整页加载走骨架屏（不再 spinner + 文字），版式对齐 hero / 页签内容高度。 -->
     <div class="ld-skel" aria-hidden="true">
       <MkSkeleton variant="identity" :avatar="48" />
       <MkSkeleton variant="cards" :count="4" :h="64" :cols="4" :radius="10" />
@@ -39,15 +38,14 @@
       :copy-btn-text="copyBtnText"
       :linked-virtual-profile="linkedVirtualProfile"
       :recomputing="recomputing"
+      :user-id="subPage?.id || ''"
       @copy-account-field="copyAccountField"
       @open-virtual-profile="openVirtualProfile"
       @recompute="recompute"
+      @user-saved="onUserSaved"
     />
 
-    <!-- 页级 statstrip 已撤（2026-10-11 用户走查「拿掉不要了」）：四格读数的实体都在归属页签
-         （路径进度→概览当前进度卡、知识信号→证据信号卡、复习到期→记忆与复习、最近会话→教学会话），
-         常驻条整条成为纯复读；跨页签定位由页签栏本身承担。历史：P2（2026-10-04）曾按账号轴隐藏、
-         2026-10-05 收敛共享 MkStatStrip、2026-10-11 上午重设计为四格可点条，同日整体撤除 -->
+    <!-- 页级 statstrip 已撤（2026-10-11）：四格读数的实体都在归属页签，常驻条成为纯复读。 -->
 
     <!-- Tab 栏（6 → 3 合并：总览 / 画像 / 证据；旧 tab 名由 normalizeLearnerTab 重定向）。
          形态换 MkSubTabs（newui/admin 下划线式，替换胶囊 mk-pill）。
@@ -760,6 +758,8 @@ import '@/views/admin/learner-detail/learner-detail.css'
 
 /* 核心取数 / 页签 / 路径作用域 / 会话窗口（单实例，详见 useLearnerDetail.ts） */
 const core = useLearnerDetail()
+/* 编辑用户保存后：列表已刷新，soft 重载详情把页头姓名 / 邮箱 / 角色同步到当前页 */
+function onUserSaved() { retrySoftReload() }
 const {
   isDark, liveEvidence, evidenceFailed, calibrationDetails, expandedCalibKeys, calibTypeFilter,
   timelineView, evidenceConcept, predictionCalib, insightReliability,

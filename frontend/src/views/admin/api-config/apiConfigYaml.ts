@@ -159,7 +159,7 @@ export function serializeConfigText(
     decision: yamlDecisionFromView(infra.decision),
   }
   const body = dumpYaml(doc, { lineWidth: 88, noRefs: true })
-  return `# 纯文本快速配置：修改后点击「应用配置」即时生效。\n# 回显默认不含密钥；如需更新密钥，可在对应段内补充 apiKey 字段（留空沿用原密钥）。\n${body}`
+  return `# 纯文本快速配置：修改后点击「应用配置」并确认，逐项生效；语法校验不代表上游可调用。\n# 回显默认不含密钥；如需更新密钥，可在对应段内补充 apiKey 字段（留空沿用原密钥）。\n${body}`
 }
 
 export function validateYamlText(text: string): { ok: true; doc: ParsedYamlDoc } | { ok: false; error: string } {

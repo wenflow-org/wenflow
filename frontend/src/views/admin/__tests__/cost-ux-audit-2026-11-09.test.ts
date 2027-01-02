@@ -46,7 +46,9 @@ vi.mock('@/api/adminApi', () => ({
         data: {
           days: 7,
           includeTest: false,
-          totals: { tokens: 12_000_000, promptTokens: 11_400_000, completionTokens: 600_000, calls: 140, failed: 0, usd: null, pricingKnown: false, pricedCalls: 0, callsMissingPricing: 140 },
+          /* OPS-03（2027-01-01）：窗口有已定价调用（pricedCalls>0）才保持默认「按成本」口径；
+             全未定价时页会自动回落按 Token（见 token-cost-pricing-fallback.test.ts）。 */
+          totals: { tokens: 12_000_000, promptTokens: 11_400_000, completionTokens: 600_000, calls: 140, failed: 0, usd: 1.5, pricingKnown: true, pricedCalls: 100, callsMissingPricing: 40 },
           trend: []
         }
       }

@@ -1,8 +1,6 @@
 <template>
   <div :class="embedded ? 'mk-page--fill nt-embedded' : 'mk-page'">
-    <!-- 2026-12-09 文案降噪：状态条原在标题右侧再报一遍「共 N / 未读 N」，与卡头读数行、
-         分页器「共 N 条」同屏三处。计数收进卡头一处（总量 → 未读 → 已读率是一句完整的分母句），
-         状态条只留域标题与状态点。 -->
+    <!-- 2026-12-09 文案降噪：计数收进卡头一处（总量 → 未读 → 已读率），状态条只留域标题与状态点。 -->
     <div v-if="!embedded" class="mk-status" :class="statusTone">
       <span class="mk-status__dot"></span>
       <strong class="mk-status__title">站内通知</strong>
@@ -11,8 +9,7 @@
     <div class="mk-card mk-card--fill">
       <div class="mk-card__head">
         <div class="mk-filter">
-          <!-- 类型筛选：形态统一走胶囊内嵌下拉（2026-10-26）。
-               「仅未读」是布尔开关不是维度，保持开关形态（下拉里放 true/false 会更难读）。 -->
+          <!-- 类型筛选走胶囊内嵌下拉；「仅未读」是布尔开关，保持开关形态。 -->
           <MkPillSelect
             v-model="kindFilter"
             label="类型"
@@ -25,28 +22,22 @@
             <input v-model="unreadOnly" type="checkbox" @change="reloadFromFirstPage" />
             <span class="mk-field__label">仅未读</span>
           </label>
-          <!-- 定向核对（2026-10-26）：学习状态页「发提醒」带 ?userId= 落到这里，
-               筛选行显式写出当前只看谁，否则「按用户筛过」与「全部通知」长得一样。 -->
+          <!-- 定向核对：?userId= 落到这里时显式写出当前只看谁，避免与「全部通知」同貌。 -->
           <span v-if="userIdFilter" class="nt-user-filter">
             <span>{{ userFilterLabel }}</span>
             <button type="button" class="mk-link" @click="clearUserFilter">清除</button>
           </span>
         </div>
-        <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组。
-             关键词：后端列表接口无关键词参数（adminApi list 无 search），按当前页客户端过滤；
-             口径在 title 里写明，不把「当前页内过滤」读成全量搜索 -->
+        <!-- 搜索槽位统一：搜索在右组；后端无 search 参数，按当前页客户端过滤（口径见 title）。 -->
         <div class="mk-card__head-right">
-          <!-- 读数合并（2026-12-05 走查）：原「已读率 N%」留在左组筛选行尾、「共 X 条 · 未读 Y」
-               留在右组，三个同源读数被拆在工具栏两头。现统一收在搜索框前的一处，
-               自左向右是「总量 → 未读 → 已读率」，读起来是一条完整的分母句。 -->
+          <!-- 读数合并（2026-12-05）：统一收在搜索框前，自左向右「总量 → 未读 → 已读率」。 -->
           <span v-if="loaded && !failed && total > 0" class="nt-stats">
             <span>共 {{ total }} 条</span>
             <span class="nt-stats__sep" aria-hidden="true">·</span>
             <span>未读 {{ unreadTotal }}</span>
             <template v-if="total > 0 && !unreadOnly">
               <span class="nt-stats__sep" aria-hidden="true">·</span>
-              <!-- 口径（只反映类型/未读筛选，关键词只过滤本页明细、不参与此比例）在 title；
-                   条与分数都去掉——同一批数说了三遍，0% 时占比条只剩一条空槽像坏了（2026-11-02） -->
+              <!-- 口径见 title（只反映类型/未读筛选；关键词只过滤本页明细，不参与比例）。 -->
               <span :title="`服务端在「类型 / 仅未读」筛选范围内的已读比例（关键词搜索只过滤本页明细，不参与此比例）`">已读率 {{ readRate }}%</span>
             </template>
           </span>
@@ -55,8 +46,7 @@
             placeholder="搜索标题 / 姓名 / 邮箱"
             title="在当前页内搜索"
           />
-          <!-- 主操作归位（2026-10-26 用户「重新设计一下」）：原先独占页签条下的一整行、
-               悬浮在卡片之外；现在与全站列表页同语法——卡头右组 = 搜索 → 主操作。 -->
+          <!-- 主操作归位：与全站列表页同语法——卡头右组 = 搜索 → 主操作。 -->
           <button type="button" class="mk-btn mk-btn--sm mk-btn--primary" @click="openSend">发送通知</button>
         </div>
       </div>
@@ -73,13 +63,12 @@
         @action="reload"
       />
       <div v-else-if="visibleItems.length" class="mk-table-scroll nt-list">
-        <!-- 原型 .tbl：width:100% 自动布局（无 colgroup/无 fixed），单元格 nowrap，
-             列按内容自然分宽；通知/用户双行单元格由 mk-cell-main 全局 max-width 截断兜底 -->
+        <!-- 原型 .tbl：自动布局，单元格 nowrap；双行单元格由 mk-cell-main 截断兜底。 -->
         <table class="mk-table mk-table--nowrap">
           <thead>
             <tr>
               <th scope="col" class="nt-c-msg">通知</th>
-              <th scope="col" class="nt-c-learner">学习者</th>
+              <th scope="col" class="nt-c-learner">收件人</th>
               <th scope="col">类型</th>
               <th
                 scope="col"
@@ -114,16 +103,14 @@
               </td>
               <td><span class="mk-badge" :class="kindBadge(n.kind)">{{ kindText(n.kind) }}</span></td>
               <td>
-                <!-- 批C：未读=蓝点+粗体（行底色冗余信号降为一枚点），已读=弱化点；徽章位让给语义。
-                     已读态即 .nt-read 基础样式，不再挂零定义的 nt-read--yes（审核 #165） -->
+                <!-- 批C：未读=蓝点+粗体，已读=弱化点；已读态即 .nt-read 基础样式。 -->
                 <span class="nt-read" :class="{ 'nt-read--no': !n.isRead }">
                   <i class="nt-read__dot" aria-hidden="true"></i>{{ n.isRead ? '已读' : '未读' }}
                 </span>
               </td>
               <td :title="fmtAppDateFull(n.createdAt)">{{ fmtDate(n.createdAt) }}</td>
               <td>
-                <!-- 2026-10-26 用户「重新设计一下」：原先每行一颗红色「删除」，20 行连成一片红。
-                     破坏性动作收进 ⋯（与公告/执行日志同判例：主操作平铺，删除进菜单）。 -->
+                <!-- 2026-10-26：破坏性动作收进 ⋯（主操作平铺，删除进菜单）。 -->
                 <div class="mk-actions">
                   <div class="mk-menu">
                     <button
@@ -142,8 +129,7 @@
                       :style="popStyle"
                       @click.stop
                     >
-                      <!-- 2026-11-11（困惑测试 #10）：未读通知原先行菜单只有「删除」一项，
-                           管理员没有任何置已读的操作杆（repo 能力早就存在，只是没接线）。 -->
+                      <!-- 2026-11-11：补齐管理端「标记已读」操作杆（repo 能力已存在）。 -->
                       <button
                         v-if="!n.isRead"
                         type="button"
@@ -152,8 +138,7 @@
                         :disabled="n.busy"
                         @click="menuMarkRead(n)"
                       >标记已读</button>
-                      <!-- 破坏性动作与常规动作之间加一道分隔（2026-12-05 走查）：
-                           两项紧挨时「删除」就在「标记已读」正下方，误点即不可逆。 -->
+                      <!-- 破坏性动作与常规动作之间加分隔，降低误点。 -->
                       <div v-if="!n.isRead" class="mk-menu__sep" role="separator" aria-hidden="true"></div>
                       <button
                         type="button"
@@ -181,11 +166,12 @@
         v-else
         min
         title="还没有通知"
-        :action-text="embedded ? '' : '发送第一条通知'"
+        description="发送后，学习者会在右上角通知中心收到提醒。"
+        action-text="发送第一条通知"
+        action-tone="quiet"
         @action="openSend"
       />
-      <!-- 分页器常驻（2026-11-02 评审）：单页时也给出「共 N 条 / 每页条数」，
-           与反馈、公告两表一致；此前个位数数据下整条编号器消失，表格直接贴住卡片底边 -->
+      <!-- 分页器常驻：单页时也给出「共 N 条 / 每页条数」，与反馈、公告两表一致。 -->
       <Pagination
         v-if="total > 0"
         v-model:page="page"
@@ -207,11 +193,7 @@
             <button type="button" class="mk-modal__close" aria-label="关闭" @click="closeSend"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="display:block"><path d="M18 6 6 18M6 6l12 12" /></svg></button>
           </div>
           <div class="mk-modal__body">
-            <!-- 2026-11-01 外部评审（五轮 P2）：公告弹窗有字数计数、通知弹窗没有，
-                 同一后台两套表单规范；端侧气泡/浮窗有长度限制，这里同口径给上限与计数。
-                 2026-12-12 走查：计数改回与新建公告弹窗同一行两端对齐（左标签右计数）——
-                 11-01 的「与必填星号挤同行」顾虑，公告弹窗已用 flex 两端对齐解决，本弹窗仍是
-                 独占输入框下一行，同一后台同一种表单出现两种排法。 -->
+            <!-- 2026-12-12：计数与公告弹窗同一行两端对齐（左标签右计数），与端侧长度上限同口径。 -->
             <label class="mk-field" :class="{ 'mk-field--error': errors.title }">
               <span class="mk-field__label nt-label-split">
                 <span>标题 <em class="mk-field__req">*</em></span>
@@ -221,9 +203,7 @@
               <span v-if="errors.title" class="mk-field__err">{{ errors.title }}</span>
             </label>
             <label class="mk-field">
-              <!-- 标题带 * 已是唯一必填标记，非必填不再追加「（可选）」。
-                   正文确实可以不填（发送时按空值处理）：把留空后果写出来，
-                   与公告弹窗「正文必填」的差异才讲得清（2026-11-02 评审） -->
+              <!-- 非必填不追加「（可选）」；留空后果写在输入框 title 里（与公告「正文必填」区分）。 -->
               <span class="mk-field__label nt-label-split">
                 <span>正文</span>
                 <span class="mk-field__hint">{{ form.body.length }} / {{ BODY_MAX }} 字</span>
@@ -248,19 +228,22 @@
                   :class="{ 'mk-pill--active': form.scope === 'all' }"
                   :aria-pressed="form.scope === 'all'"
                   @click="form.scope = 'all'"
-                >全体学习者</button>
+                >全体真实学习者</button>
                 <button
                   type="button"
                   class="mk-pill"
                   :class="{ 'mk-pill--active': form.scope === 'user' }"
                   :aria-pressed="form.scope === 'user'"
                   @click="form.scope = 'user'"
-                >定向学习者</button>
+                >定向账号</button>
               </div>
+              <span v-if="form.scope === 'all'" class="mk-field__hint">不含管理员、测试/虚拟账号；每人一条。</span>
+              <span v-else class="mk-field__hint">搜索范围为非虚拟账号（含管理员、测试账号），请核对类型。</span>
             </div>
             <div v-if="form.scope === 'user'" class="mk-field">
-              <span class="mk-field__label">选择学习者</span>
-              <input v-model="targetSearch" class="mk-field__input" placeholder="搜索姓名 / 邮箱" @input="searchTarget" />
+              <span class="mk-field__label">选择收件人</span>
+              <input v-model="targetSearch" class="mk-field__input" placeholder="搜索用户名 / 邮箱" @input="searchTarget" />
+              <span v-if="targetPicked" class="mk-field__hint nt-picked">已选收件人：{{ targetLine(targetPicked) }}</span>
               <div v-if="targetResults.length" class="nt-candidates">
                 <button
                   v-for="u in targetResults"
@@ -268,20 +251,19 @@
                   type="button"
                   class="nt-candidate"
                   :class="{ 'nt-candidate--on': targetId === u.id }"
-                  @click="targetId = u.id"
+                  @click="pickTarget(u)"
                 >
                   <strong>{{ u.name || u.email }}</strong>
-                  <span class="mk-cell-sub" :title="u.email">{{ u.email }}</span>
+                  <span class="nt-candidate__meta"><span class="mk-badge mk-badge--sm" :class="targetKindBadge(u.kind)">{{ u.kindLabel }}</span><span class="mk-cell-sub" :title="u.email">{{ u.email }}</span></span>
                 </button>
               </div>
               <p v-else-if="targetSearchFailed" class="nt-none nt-none--error">搜索失败，请稍后重试</p>
-              <p v-else-if="targetSearched" class="nt-none">没有匹配学习者</p>
+              <p v-else-if="targetSearched" class="nt-none">没有匹配账号</p>
             </div>
             <div v-if="sendError" class="mk-alert" role="alert">{{ sendError }}</div>
           </div>
           <div class="mk-modal__foot">
-            <!-- 主按钮因必填未齐置灰时，把缺项写在动作左侧（2026-12-12 走查）：
-                 定向发送最容易卡在「没选学习者」——下拉里搜过但没点选，按钮一直是灰的。 -->
+            <!-- 主按钮因必填未齐置灰时，把缺项写在动作左侧（定向发送常见卡点）。 -->
             <span v-if="!canSend" class="mk-modal__need" role="status">还缺：{{ missingSendText }}</span>
             <!-- 统一关闭路径：发送中禁关（与 Esc/遮罩/✕ 同守卫） -->
             <button type="button" class="mk-btn" @click="closeSend">取消</button>
@@ -343,10 +325,7 @@ const failed = ref(false)
 const loaded = ref(false)
 const kindFilter = ref('')
 const unreadOnly = ref(false)
-/** 类型维度选项（胶囊内嵌下拉）：空值 = 不筛该维。
-    「全部类型」→「全部」：触发器已把 label（类型）与选中项并排渲染（与状态同一判例）。
-    2026-12-12 点击走查：漏了 deadline——本页实测 14 条通知全是「截止提醒」，筛选里却选不到，
-    用户看到的一整页类型在筛选器中不存在。系统生成的截止提醒不提供手动发送，但必须可筛。 */
+/** 类型筛选项：空值 = 不筛；含系统生成的「截止提醒」（不提供手动发送，但必须可筛）。 */
 const kindOptions = [
   { value: '', label: '全部' },
   { value: 'system', label: '系统' },
@@ -354,8 +333,7 @@ const kindOptions = [
   { value: 'achievement', label: '成就' },
   { value: 'deadline', label: '截止提醒' },
 ]
-/** 定向核对（2026-10-26）：学习状态页「发提醒」→ ?userId= 落到本页，后端 list 支持 userId。
-    无 router 上下文（单测/独立挂载）时降级为不筛。 */
+/** 定向核对：?userId= 落到本页时只筛该账号；无 router 上下文（单测）时降级为不筛。 */
 const hasRouterCtx = !!getCurrentInstance()?.appContext.config.globalProperties.$router
 const notifRoute = hasRouterCtx ? useRoute() : null
 const notifRouter = hasRouterCtx ? useRouter() : null
@@ -424,8 +402,7 @@ function clearFilter() {
   if (userIdFilter.value) { clearUserFilter(); return }
   reloadFromFirstPage()
 }
-/* 每页条数变化：回第 1 页重查（此前只传 :page-size 不监听 @update:pageSize，
-   下拉可选但列表恒按 20 条渲染，是死控件） */
+/* 每页条数变化：回第 1 页重查。 */
 watch(pageSize, () => { reloadFromFirstPage() })
 const isFiltered = computed(() => !!kindFilter.value || unreadOnly.value || !!keyword.value.trim() || !!userIdFilter.value)
 
@@ -433,20 +410,15 @@ const isFiltered = computed(() => !!kindFilter.value || unreadOnly.value || !!ke
 const readCount = computed(() => Math.max(0, total.value - unreadTotal.value))
 const readRate = computed(() => (total.value > 0 ? Math.round((readCount.value / total.value) * 100) : 0))
 
-/* R2 状态语义表：未读是「用户侧状态」，运营无法替用户读 → 不是可行动告警，不得着 warn。
-   页头基调只在加载失败时降级为 bad（原实现按 unreadTotal>0 给 warn，属误报）。 */
+/* R2 状态语义：未读是用户侧状态、不是可行动告警；页头基调只在加载失败时降级为 bad。 */
 const statusTone = computed(() => (failed.value ? 'mk-status--bad' : 'mk-status--ok'))
 
-/* kind 词表：后端 deadline-notify.service 新增的 'deadline' 此前未映射，列表直出英文
-   （2026-10-23 走查截图为证）→ 补「截止提醒」；未知 kind 仍回落原文。 */
+/* kind 词表：含「截止提醒」；未知 kind 仍回落原文。 */
 const kindText = (k: string) => ({ system: '系统', announcement: '公告', achievement: '成就', deadline: '截止提醒' }[k] || k)
-/* 类型一律中性软标（2026-12-05 走查）：此前 announcement / deadline 挂 --warn（琥珀实心），
-   一屏 14 行连排橙色胶囊，整页视线全被这一列吸走，与「成就定义」的中性灰软标也是两套语言。
-   类型是分类不是严重度——严重度已经由「状态」列的未读蓝点表达。 */
+/* 类型一律中性软标：类型是分类不是严重度（严重度由状态列未读蓝点表达）。 */
 const kindBadge = (_k: string) => 'mk-badge--muted'
 
-/* 2026-12-21 R11：发送时间列改绝对时间 YYYY-MM-DD HH:mm（应用时区），title 给精确到秒的完整时刻。
-   此前 notifTimeAgo 同列混「刚刚 / 昨天 / N 个月前」，无法与审计/对账时刻直接核对。 */
+/* 2026-12-21 R11：发送时间列用绝对时间（应用时区），title 给精确到秒的完整时刻。 */
 
 async function reload() {
   loading.value = true
@@ -541,8 +513,7 @@ async function remove(n: NotifRow) {
 
 /* 发送 */
 const sendOpen = ref(false)
-/** 弹窗统一关闭路径：发送中禁止 Esc/遮罩/✕/取消 误关；有未保存内容先确认。
-    发送成功后由 confirmSend() 直接关窗，不经过这里，因此成功时不会反问。 */
+/** 统一关闭路径：发送中禁关；有未保存内容先确认（成功后由 confirmSend 直接关窗）。 */
 function closeSend() {
   if (sending.value) return
   if (!sendDirty.value) { sendOpen.value = false; return }
@@ -577,22 +548,48 @@ const errors = ref<{ title?: string }>({})
 const sending = ref(false)
 const sendError = ref('')
 const targetSearch = ref('')
-const targetResults = ref<Array<{ id: string; name: string; email: string }>>([])
+type AccountKind = 'admin' | 'test' | 'virtual' | 'learner'
+interface SendTarget { id: string; name: string; email: string; kind: AccountKind; kindLabel: string }
+const targetResults = ref<SendTarget[]>([])
+const targetPicked = ref<SendTarget | null>(null)
 const targetSearched = ref(false)
 const targetSearchFailed = ref(false)
 const targetId = ref('')
+/** 账号类型按 /admin/users 实际返回的 isAdmin / isTestAccount / isVirtualLearner 标注 */
+function accountKindOf(u: Record<string, unknown>): { kind: AccountKind; kindLabel: string } {
+  const admin = u.isAdmin === true
+  const test = u.isTestAccount === true
+  if (u.isVirtualLearner === true) return { kind: 'virtual', kindLabel: '虚拟学习者' }
+  if (test) return { kind: 'test', kindLabel: admin ? '管理员 · 测试账号' : '测试账号' }
+  if (admin) return { kind: 'admin', kindLabel: '管理员' }
+  return { kind: 'learner', kindLabel: '学习者' }
+}
+const targetKindBadge = (k: AccountKind) => (k === 'admin' ? 'mk-badge--info' : k === 'test' ? 'mk-badge--test' : 'mk-badge--muted')
+function targetLine(t: SendTarget): string {
+  const name = t.name || t.email || '未命名账号'
+  const detail = [t.email && t.email !== name ? t.email : '', t.kindLabel].filter(Boolean).join(' · ')
+  return `「${name}」${detail ? `（${detail}）` : ''}`
+}
+function pickTarget(u: SendTarget) { targetId.value = u.id; targetPicked.value = u }
+/** 发送前确认：范围/对象 + 立即生效 + 无法整批撤回（正文首行点名对象与动作） */
+function sendConfirmMessage(): string {
+  const title = form.value.title.trim()
+  const target = form.value.scope === 'all'
+    ? '全体真实学习者（不含管理员、测试/虚拟账号），每人一条'
+    : targetPicked.value ? targetLine(targetPicked.value) : '所选账号'
+  return `发送「${title}」给${target}。\n发送后立即生效，无法整批撤回，只能逐条删除。`
+}
 const sendDirty = computed(() =>
   JSON.stringify({ ...form.value, targetId: targetId.value }) !== JSON.stringify(initialSend.value)
 )
 
-/** 前置未满足即置灰（与成就发放弹窗同判例）：标题为空、或定向发送还没选用户时，
-    按钮就该是禁用的，不必等点下去才回一句「请输入标题」。提交时的校验保留作兜底。 */
+/** 前置未满足即置灰（标题为空、或定向发送未选收件人）；提交时的校验保留作兜底。 */
 const canSend = computed(() => !!form.value.title.trim() && (form.value.scope !== 'user' || !!targetId.value))
 /** 页脚「还缺：…」：把置灰原因指到具体字段（2026-12-12 走查） */
 const missingSendText = computed(() => {
   const missing: string[] = []
   if (!form.value.title.trim()) missing.push('标题')
-  if (form.value.scope === 'user' && !targetId.value) missing.push('选择学习者')
+  if (form.value.scope === 'user' && !targetId.value) missing.push('选择收件人')
   return missing.join('、')
 })
 
@@ -605,6 +602,7 @@ function openSend() {
   targetSearched.value = false
   targetSearchFailed.value = false
   targetId.value = ''
+  targetPicked.value = null
   initialSend.value = { ...form.value, targetId: '' }
   sendOpen.value = true
 }
@@ -625,14 +623,13 @@ function searchTarget() {
       const res = await adminUsersApi.getUsers({ page: 1, limit: 8, search: q })
       const body = res.data?.data ?? res.data ?? {}
       const users = body.users || body.items || []
-      targetResults.value = users.map((u: Record<string, unknown>) => ({
-        id: String(u.id),
-        name: String(u.name || ''),
-        email: String(u.email || ''),
-      }))
+      targetResults.value = users.map((u: Record<string, unknown>) => {
+        const kind = accountKindOf(u)
+        return { id: String(u.id), name: String(u.name || ''), email: String(u.email || ''), ...kind }
+      })
       targetSearched.value = true
     } catch {
-      // 搜索失败不能显示成「没有匹配学习者」：那是把失败读成空结果
+      // 搜索失败不能显示成「没有匹配账号」：那是把失败读成空结果
       targetResults.value = []
       targetSearched.value = false
       targetSearchFailed.value = true
@@ -649,7 +646,10 @@ async function confirmSend() {
     void nextTick(() => panelRef.value?.querySelector<HTMLElement>('.mk-field--error input')?.focus())
     return
   }
-  if (form.value.scope === 'user' && !targetId.value) { sendError.value = '定向发送请选择学习者'; return }
+  if (form.value.scope === 'user' && !targetId.value) { sendError.value = '定向发送请选择收件人'; return }
+  const target = form.value.scope === 'user' ? targetPicked.value : null
+  const ok = await askConfirm({ title: '发送通知', message: sendConfirmMessage(), confirmText: '发送', danger: false, busy: true })
+  if (!ok) return
   sending.value = true
   try {
     const res = await adminNotificationsApi.send({
@@ -661,10 +661,14 @@ async function confirmSend() {
     })
     const data = res.data?.data ?? {}
     sendOpen.value = false
-    toast.success(`已发送给 ${data.sent ?? 0} 名学习者`)
+    doneConfirm()
+    toast.success(form.value.scope === 'user'
+      ? `已发送给${target ? targetLine(target) : '所选账号'}`
+      : `已发送给 ${data.sent ?? 0} 名学习者`)
     void reload()
   } catch (e) {
     sendError.value = errMsg(e)
+    failConfirm()
   } finally {
     sending.value = false
   }
@@ -674,22 +678,19 @@ void reload()
 </script>
 
 <style scoped>
-/* 学习者列下限（2026-12-12 1440 走查）：自动布局在 1440 把该列压到 115px，
-   头像 28 + 间距后名字只剩 46px，`wfprobe1` 被截成 `wfpr…`（悬停 title 才能读全）。
-   给 150px 下限；通知正文仍有 690px，截断策略不变。 */
+/* 收件人列下限（2026-12-12 1440 走查）：给 150px，避免头像+名字被压到只剩 46px。 */
 .nt-c-learner { min-width: 150px; }
-/* 通知列在 2560 自动布局下吃到 65%，右侧学习者/类型/状态/时间挤成一排；
+/* 通知列在 2560 自动布局下吃到 65%，右侧收件人/类型/状态/时间挤成一排；
    1600+ 收到 55%，把余量还给元数据列（4K 同理）。 */
 @media (min-width: 1600px) {
   .nt-c-msg { width: 55%; }
 }
-/* 嵌入模式（宿主运营中心的 flex 列内）：**按内容增高，由宿主整页滚动**（2026-12-05 走查）。
-   此前是 flex:1 + overflow:hidden（表格内滚 + 分页器吸底），1280×720 实测：滚动区仅 409px，
-   14 条只露出 11 条，第 12 条被分页栏拦腰截断 19px；滚动条按站规压到 4px，看起来就是
-   「列表被切了且没有滚动提示」。一页数据量本来就不大（每页 15 条），没必要再套一层内滚盒。
-   宿主 .oh-host 自身是 overflow:auto，子页改为按内容增高后由它承接滚动，
-   列表回归「一条不落、滚一遍看完」的阅读形态。 */
-.nt-embedded { flex: 0 0 auto; height: auto; overflow: visible; }
+/* 嵌入模式（宿主 flex 列内）：与 Announcements .an-embedded 同口径——占满剩余高度，
+   空态由共享 .mk-card--fill > .mk-empty--min { flex:1; min-height:0 } 居中，列表区由
+   .mk-card--fill > .mk-table-scroll 接管纵向滚动（OPS-02，2027-01-01：此前本页按内容增高 +
+   min-height: min(520px, calc(100vh - 210px))，2560 下空态卡仅约 388px、下方留白约 530px，
+   与同宿主公告页铺满不一致，切页签卡底跳动）。窄屏（<=900px）由全局 fill 规则退回整页滚动。 */
+.nt-embedded { flex: 1 1 auto; min-height: 0; overflow: hidden; }
 /* 筛选行本体走共享 .mk-filter（2026-10-26：本页原私有的 .nt-filter 只差 gap 10 vs 8，
    两份 flex 声明没必要并存）；这里只保留本页特有的「定向用户」片段与已读率行。 */
 /* 「仅未读」开关：布尔开关不是维度筛选，与胶囊并列但不套下拉。
@@ -703,20 +704,8 @@ void reload()
   font-size: var(--mk-admin-fs-aux);
   color: var(--mk-muted);
 }
-/* 列表区不再内滚（见 .nt-embedded 注释）：随内容增高，滚动交给宿主的整页滚动。
-   底部仍留 16px —— 分页条紧随其后，最后一行不能贴住它。
-   选择器带上 .nt-embedded 前缀是必要的一步：全局 `.mk-card--fill > .mk-table-scroll`
-   （fill 布局契约，含 flex:1 + overflow-y:auto）特异性高于单个 .nt-list，只在后面写
-   .nt-list 压不住它。 */
-.nt-embedded .mk-card--fill { flex: 0 0 auto; min-height: min(520px, calc(100vh - 210px)); overflow: visible; }
-.nt-embedded .mk-card--fill > .mk-table-scroll { flex: 0 0 auto; min-height: 0; overflow: visible; }
-.nt-embedded .mk-card--fill > .mk-table-scroll {
-  padding-bottom: var(--mk-space-4);
-  /* 内滚取消后，全局给「还有内容」的底部渐隐没有意义（它原本提示盒内还有行）。
-     宿主的整页滚动本身就是可见的提示，留着会在卡片底缘糊一条灰边。 */
-  mask-image: none;
-  -webkit-mask-image: none;
-}
+/* 列表区滚动/渐隐/底部留白全部交回全局 fill 契约（.mk-card--fill > .mk-table-scroll），
+   与 Announcements 一致；不再用 .nt-embedded 私有覆盖压掉（OPS-02）。 */
 /* 工具栏读数（2026-12-05 走查合并）：总量 / 未读 / 已读率在同一处，中间用细分隔点。
    与页头状态条的 .mk-status__meta 同级字号，但不借用那个类（它按父级 .mk-status 排版）。 */
 .nt-stats {
@@ -741,6 +730,9 @@ void reload()
 .nt-scope { display: flex; gap: var(--wf-space-2); }
 /* 标签行两端对齐：左「标题 *」/「正文」，右字数计数。与新建公告弹窗同一排法。 */
 .nt-label-split { display: flex; align-items: baseline; justify-content: space-between; gap: var(--wf-space-3); }
+.nt-picked { color: var(--mk-ink); }
+.nt-candidate__meta { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nt-candidate__meta .mk-cell-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nt-candidates { display: grid; gap: var(--wf-space-2); max-height: 200px; overflow-y: auto; margin-top: 8px; }
 .nt-candidate {
   display: grid;

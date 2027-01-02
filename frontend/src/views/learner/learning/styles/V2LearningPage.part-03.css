@@ -491,7 +491,7 @@
   box-shadow: var(--mk-focus-ring);
 }
 .learn .checkpoint__actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.learn .checkpoint__peer { display: none; }
+.learn .checkpoint__peer { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border: 1px solid color-mix(in srgb, var(--blue) 30%, var(--line)); border-radius: var(--wf-radius-md); background: transparent; color: var(--blue-deep); font-size: calc(13px * var(--mk-fs-scale)); font-weight: 700; cursor: pointer; }
 /* ---------- 完课入口 ----------
    整宽 .lesson-cta（原型 #wfFinishLesson：快捷回复之后、输入条之前）2026-10-06 退役：
    压在输入流上方。完课入口最终收敛到顶栏「完成本节」一处（.learn__finishbtn）。 */

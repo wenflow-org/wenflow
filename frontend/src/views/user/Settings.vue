@@ -3,6 +3,9 @@
        页内容含密码/注销/MCP）；「API 接入」降为第一个分区的 H3 名 -->
   <CapabilityShell title="设置">
     <div class="user-settings-page">
+      <!-- ACC-13：偏好设置（外观主题 / 通知入口）——设置页不再只有账号安全两卡 -->
+      <SettingsPreferences />
+
       <!-- 2026-11-08 产品裁决：模型接入是平台级配置（管理台「模型与接入」统一管），
            学员侧暂不开放——状态开关 / API 接入 / MCP 工具三块整体隐藏。
            代码与流程保留（本批刚对齐过管理台口径），翻开下面两个开关即整块回来；
@@ -93,7 +96,7 @@
               <span v-if="pwdErrors.confirm" id="pwd-confirm-error" class="uc-field__error" role="alert">{{ pwdErrors.confirm }}</span>
             </label>
           </div>
-          <p id="pwd-rule" class="pwd-rule">新密码至少 8 位，并同时包含字母和数字。</p>
+          <p id="pwd-rule" class="pwd-rule">新密码至少 8 位，并同时包含字母和数字；修改后所有设备（含当前设备）会退出登录，需用新密码重新登录。</p>
           <p v-if="pwdErrors.general" class="uc-field__error" role="alert">{{ pwdErrors.general }}</p>
           <div class="uc-card__foot">
             <button
@@ -112,7 +115,7 @@
           <div class="uc-card__head">
             <div>
               <h3 id="danger-title">停用账号 <span class="danger-tag">可联系管理员恢复</span></h3>
-              <p id="danger-desc">停用后无法登录，数据保留；恢复请联系平台管理员。</p>
+              <p id="danger-desc">停用后当前账号会立即退出登录，数据保留；恢复请联系平台管理员。</p>
             </div>
           </div>
           <div class="danger-form">
@@ -120,11 +123,15 @@
               <label class="visually-hidden" for="deactivate-password">当前密码（确认停用）</label>
               <input
                 id="deactivate-password" name="deactivatePassword" v-model="deactivatePassword"
+                ref="deactivateInputEl"
                 :type="showDeactivatePwd ? 'text' : 'password'"
                 class="uc-field__input"
                 placeholder="输入当前密码确认停用"
                 aria-label="当前密码（确认停用）"
+                :aria-invalid="!!deactivateError"
+                :aria-describedby="deactivateError ? 'deactivate-error' : undefined"
                 :disabled="deactivating" autocomplete="current-password"
+                @input="clearDeactivateError"
                 @keydown.enter.prevent="handleDeactivate"
               />
               <button type="button" class="uc-field__eye" :aria-label="showDeactivatePwd ? '隐藏停用确认密码' : '显示停用确认密码'" :title="showDeactivatePwd ? '隐藏停用确认密码' : '显示停用确认密码'" @click="showDeactivatePwd = !showDeactivatePwd">{{ showDeactivatePwd ? '隐藏' : '显示' }}</button>
@@ -137,6 +144,10 @@
             >
               {{ deactivating ? '停用中…' : '停用账号' }}
             </button>
+            <!-- ACC-07：停用失败的内联错误（role=alert，输入框 aria-describedby 指向它）；
+                 弹窗关闭后仍留在危险卡内，密码值与焦点都保留，用户改完可直接重试。
+                 2027-01-01 复核：错误放进表单内，移动端排在密码框与按钮之间，桌面端换行到表单下方。 -->
+            <p v-if="deactivateError" id="deactivate-error" class="uc-field__error danger-error" role="alert">{{ deactivateError }}</p>
           </div>
         </form>
       </div>
@@ -148,140 +159,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue';
-import { useRouter } from 'vue-router';
 import CapabilityShell from '@/components/user/CapabilityShell.vue';
-import { askConfirm, doneConfirm, failConfirm } from '@/views/admin/useConfirm';
-import { toast } from '../../utils/toast';
-import request from '@/utils/api';
-import { useUserStore } from '@/stores/user';
 import { SHOW_CUSTOM_MODEL_API, SHOW_MCP_TOOLS } from './settings-features';
 import UserApiConfigSection from './UserApiConfigSection.vue';
 import UserMcpToolsSection from './UserMcpToolsSection.vue';
+import SettingsPreferences from './SettingsPreferences.vue';
+import { useSettingsSecurity } from './useSettingsSecurity';
 import '@/components/user/uc.css';
 
 /* 2026-12-21 R11：进入页面不再自动聚焦「当前密码」；只有用户主动提交校验失败时，
-   才把焦点送到对应出错字段（见 handleChangePassword）。 */
-/* ==================== 账号安全（2026-09-30 自 Profile.vue 账户段迁入） ====================
-   「修改密码」「注销账号」原是个人中心账户段的两张双栏卡；原型账户段只有
-   资料卡 + 3 KPI + 快捷入口（index.html 2038-2069），故整体迁到本页作分区，
-   表单校验、确认弹窗与文案保持原样（功能不删只移位）。 */
-const router = useRouter();
-
-/** 与原 Profile.vue 的 getErrorMessage 同口径（保留各自的兜底文案） */
-const secErrorText = (e: any, fallback: string) =>
-  e?.response?.data?.error?.message || e?.response?.data?.error || e?.message || fallback;
-
-const pwdForm = reactive({ oldPassword: '', newPassword: '', confirmPassword: '' });
-const pwdSubmitting = ref(false);
-const pwdOldEl = ref<HTMLInputElement | null>(null);
-const pwdNewEl = ref<HTMLInputElement | null>(null);
-const pwdConfirmEl = ref<HTMLInputElement | null>(null);
-const showPwd = reactive({ old: false, new: false, confirm: false });
-/* 校验错误贴在对应字段下（toast 会把「第几个框错了」这件事说丢，错误一多也留不住）。
-   general 只接服务端/网络失败——它无法归因到某个输入框。 */
-const pwdErrors = reactive({ old: '', new: '', confirm: '', general: '' });
-const pwdCanSubmit = computed(
-  () => pwdForm.oldPassword.length > 0 && pwdForm.newPassword.length >= 8 && pwdForm.confirmPassword.length > 0
-);
-
-function clearPwdError(field: 'old' | 'new' | 'confirm') {
-  pwdErrors[field] = '';
-  pwdErrors.general = '';
-  if (field === 'new') pwdErrors.confirm = '';
-}
-
-function onPwdInput(field: 'new' | 'confirm') {
-  clearPwdError(field);
-}
-
-const handleChangePassword = async () => {
-  if (pwdSubmitting.value) return;
-  pwdErrors.old = '';
-  pwdErrors.new = '';
-  pwdErrors.confirm = '';
-  pwdErrors.general = '';
-
-  if (!pwdForm.oldPassword) {
-    pwdErrors.old = '请输入当前密码';
-    pwdOldEl.value?.focus({ preventScroll: true });
-    return;
-  }
-  if (pwdForm.newPassword.length < 8) {
-    pwdErrors.new = '新密码至少 8 位';
-    pwdNewEl.value?.focus({ preventScroll: true });
-    return;
-  }
-  if (!/[a-zA-Z]/.test(pwdForm.newPassword) || !/[0-9]/.test(pwdForm.newPassword)) {
-    pwdErrors.new = '新密码需同时包含字母和数字';
-    pwdNewEl.value?.focus({ preventScroll: true });
-    return;
-  }
-  if (!pwdForm.confirmPassword) {
-    pwdErrors.confirm = '请再次输入新密码';
-    pwdConfirmEl.value?.focus({ preventScroll: true });
-    return;
-  }
-  if (pwdForm.newPassword !== pwdForm.confirmPassword) {
-    pwdErrors.confirm = '两次输入的新密码不一致';
-    pwdConfirmEl.value?.focus({ preventScroll: true });
-    return;
-  }
-
-  pwdSubmitting.value = true;
-  try {
-    await request.post('/auth/change-password', {
-      oldPassword: pwdForm.oldPassword,
-      newPassword: pwdForm.newPassword,
-    });
-    toast.success('密码已更新，下次登录请使用新密码');
-    pwdForm.oldPassword = '';
-    pwdForm.newPassword = '';
-    pwdForm.confirmPassword = '';
-    showPwd.old = showPwd.new = showPwd.confirm = false;
-  } catch (error: any) {
-    // 服务端原因（当前密码错误 / 网络）无法定位到具体字符，但保留在卡内可见，并给读屏播报
-    pwdErrors.general = secErrorText(error, '修改失败，请稍后再试');
-  } finally {
-    pwdSubmitting.value = false;
-  }
-};
-
-const deactivatePassword = ref(''); const showDeactivatePwd = ref(false);
-const deactivating = ref(false);
-
-const handleDeactivate = async () => {
-  if (!deactivatePassword.value) {
-    toast.error('请输入当前密码以确认停用');
-    return;
-  }
-  const ok = await askConfirm({
-    title: '停用账号',
-    // 与后端一致：/users/me/deactivate 是软删除（deletedAt + deletedBy），管理员可 restore。
-    // 此前写「不可撤销」同时又提示「联系管理员恢复」，两句话互相打脸。
-    // 页面卡里已经讲过恢复路径，弹窗只确认这一步，不复读同一句。
-    message: '确认停用当前账号？停用后需要管理员操作才能恢复。',
-    confirmText: '停用',
-    danger: true,
-    busy: true,
-  });
-  if (!ok) return;
-  deactivating.value = true;
-  try {
-    await request.post('/users/me/deactivate', { password: deactivatePassword.value });
-    // store 在 handler 里取（不在 setup 取）：本页有挂载回归测试且未装 pinia
-    await useUserStore().logout();
-    toast.success('账号已停用');
-    await router.replace('/login');
-    doneConfirm();
-  } catch (error: any) {
-    toast.error(secErrorText(error, '停用失败，请稍后重试'));
-    failConfirm();
-  } finally {
-    deactivating.value = false;
-    deactivatePassword.value = ''; showDeactivatePwd.value = false;
-  }
-};
+   才把焦点送到对应出错字段（见 useSettingsSecurity.handleChangePassword）。
+   账号安全（改密/停用）逻辑在 useSettingsSecurity（ACC-07/08 的错误反馈在此收敛）。 */
+const {
+  pwdForm, pwdSubmitting, pwdOldEl, pwdNewEl, pwdConfirmEl, showPwd,
+  pwdErrors, pwdCanSubmit, clearPwdError, onPwdInput, handleChangePassword,
+  deactivatePassword, showDeactivatePwd, deactivating, deactivateError,
+  deactivateInputEl, clearDeactivateError, handleDeactivate,
+} = useSettingsSecurity();
 </script>
 
 <style scoped>
@@ -449,6 +343,13 @@ const handleDeactivate = async () => {
 .uc-card--pwd > .uc-field__error {
   margin: 8px 0 0;
 }
+/* ACC-07 二次优化：停用失败的错误跟着密码框走——移动端在输入框与按钮之间，
+   桌面端换行到表单下方（视觉顺序用 order；读屏仍经 aria-describedby 关联输入框）。 */
+.danger-error {
+  order: 3;
+  flex: 1 0 100%;
+  margin: -4px 0 0;
+}
 
 .danger-form {
   display: flex;
@@ -457,7 +358,8 @@ const handleDeactivate = async () => {
   flex-wrap: wrap;
 }
 
-.danger-form__pwd { flex: 1 1 200px; max-width: 320px; min-width: 0; }
+.danger-form__pwd { order: 1; flex: 1 1 200px; max-width: 320px; min-width: 0; }
+.danger-form > .uc-btn--danger { order: 2; }
 @media (max-width: 640px) {
   .danger-form {
     flex-direction: column;
@@ -468,6 +370,8 @@ const handleDeactivate = async () => {
     max-width: none;
     width: 100%;
   }
+  .danger-error { order: 2; margin: -6px 0 0; }
+  .danger-form > .uc-btn--danger { order: 3; }
 }
 
 .uc-field__pwd {
@@ -504,5 +408,5 @@ const handleDeactivate = async () => {
   color: var(--muted, #5b6577);
 }
 
-@media (min-width: 2560px) { .user-settings-page { margin-inline: auto; width: 100%; max-width: 720px; } } /* HIGHRES-C-05：4K 保 720 窄列、在版心内居中，不再贴左成小岛 */
+@media (min-width: 2560px) { .user-settings-page { margin-inline: auto; width: 100%; max-width: 760px; } } /* HIGHRES-C-05 + ACC-06：4K 与账户页统一 760 窄列，分段器同轨居中 */
 </style>

@@ -19,7 +19,7 @@
           </div>
 
           <form class="form" :aria-busy="loading" @submit.prevent="handleLogin">
-            <div v-if="loginError" class="errorbar" role="alert">{{ loginError }}</div>
+            <div v-if="loginError" class="errorbar" :class="{ 'errorbar--info': loginErrorKind === 'info' }" :role="loginErrorKind === 'info' ? 'status' : 'alert'">{{ loginError }}</div>
             <label class="field" :class="{ 'field--error': errors.name }">
               <span class="field__label">管理员账号</span>
               <input
@@ -32,7 +32,7 @@
                 :aria-invalid="!!errors.name"
                 :aria-describedby="errors.name ? 'login-err-name' : undefined"
                 @blur="touch('name')"
-                @input="loginError = ''"
+                @input="clearLoginError"
               />
               <span v-if="errors.name" id="login-err-name" class="field__error" role="alert">{{ errors.name }}</span>
             </label>
@@ -50,7 +50,7 @@
                   :aria-invalid="!!errors.password"
                   :aria-describedby="errors.password ? 'login-err-password' : undefined"
                   @blur="touch('password')"
-                  @input="loginError = ''"
+                  @input="clearLoginError"
                 />
                 <button
                   type="button"
@@ -141,8 +141,8 @@ const DOMAINS: { label: string; sub: string; icon: Component }[] = [
 import { useRoute, useRouter } from 'vue-router'
 import { adminAuthApi, markAdminSession } from '@/api/adminApi'
 import { toast } from '../../utils/toast'
-import { consumeAuthFlashMessage } from '../../utils/authFlash'
 import { localStorageSafe, sessionStorageSafe, STORAGE_KEYS } from '../../utils/storage'
+import { useAdminLoginGate } from './admin-shell/useAdminLoginGate'
 
 const router = useRouter()
 const route = useRoute()
@@ -162,7 +162,8 @@ const errors = reactive({
   name: '',
   password: ''
 })
-const loginError = ref('')
+/* 登录页失效提示 / Cookie 自举门控（SH-01/SH-02）：loginError 由 gate 持有，kind 决定红/中性提示 */
+const { loginError, loginErrorKind, clearLoginError, markAdminPresence } = useAdminLoginGate()
 /** 是否已提交过一次（审核 #23）：首次提交前 blur 不出字段级红字 */
 const submitted = ref(false)
 const nameInput = ref<HTMLInputElement | null>(null)
@@ -206,7 +207,7 @@ const safeRedirect = () => {
 
 const handleLogin = async () => {
   // 审核 #24②：重试必须先清掉上一次的横幅，否则旧失败文案跨请求留着
-  loginError.value = ''
+  clearLoginError()
   // 审核 #23：提交过一次后，blur 才允许出字段级红字
   submitted.value = true
   touch('name')
@@ -227,6 +228,7 @@ const handleLogin = async () => {
       const { user } = response.data.data
 
       markAdminSession(loginForm.remember)
+      markAdminPresence()
       const storage = loginForm.remember ? localStorageSafe : sessionStorageSafe
       storage.setItem(STORAGE_KEYS.ADMIN_USER, JSON.stringify(user))
 
@@ -261,13 +263,6 @@ onMounted(() => {
   // 延后到路由 afterEach（router/index.ts:492 把焦点交给 #app-main）之后执行，
   // 否则会被它覆盖回 div；rAF 在浏览器下一帧跑，晚于 nextTick 的 afterEach 回调。
   requestAnimationFrame(() => nameInput.value?.focus())
-  const message = consumeAuthFlashMessage()
-  if (message) {
-    // 审核 #24③：会话失效原因原先只落在 4s 后自动消失的 toast 里，用户看不出为何回到登录页——
-    // 同时写进常驻横幅（可读、role=alert 播报），toast 保留作即时提醒
-    loginError.value = message
-    toast.error(message)
-  }
 })
 </script>
 
@@ -432,6 +427,9 @@ onMounted(() => {
   color: var(--mk-red-strong);
   font-weight: 600;
 }
+
+/* 中性提示（SH-01 首次未登录直达）：沿用 errorbar 的条状版式，但不标红——「请先登录」不是错误 */
+.v2-page .errorbar.errorbar--info { background: var(--mk-blue-bg); border-color: color-mix(in srgb, var(--mk-blue) 26%, transparent); color: var(--mk-blue-text); }
 
 .field__pwd {
   position: relative;

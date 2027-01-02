@@ -43,6 +43,8 @@
       v-model:attached-materials="attachedMaterials"
       v-model:material-count="materialCount"
       :live="live"
+      :resume-failure="resumeFailureText"
+      :retry-resume="retryResumeFailure"
       :stopped-wait-text="stoppedWaitText"
       :stopped-retry-label="stoppedRetryLabel"
       :entry-placeholder="entryPlaceholder"
@@ -113,7 +115,14 @@
              收窄到下方等待条的 aria-live（P3） -->
         <div ref="scrollEl" class="chat__scroll" :class="{ 'chat__scroll--dim': showProposal }" @scroll.passive="onScrollPin">
           <template v-for="km in keyedMessages" :key="km.key">
-            <div v-if="km.msg.role === 'user'" class="msg msg--user" :class="{ 'msg--editing': editingMsgId === km.key }">
+            <!-- GL-02：确认动作是界面按钮触发的历史注记，不再伪装成用户手打的蓝气泡。 -->
+            <div v-if="km.action" class="msg msg--action" role="note">
+              <span class="msg__action-text">
+                <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg>
+                {{ km.actionText }}
+              </span>
+            </div>
+            <div v-else-if="km.msg.role === 'user'" class="msg msg--user" :class="{ 'msg--editing': editingMsgId === km.key }">
               <!-- 编辑态：textarea 替换气泡 -->
               <div v-if="editingMsgId === km.key" class="msg__edit">
                 <textarea
@@ -407,7 +416,8 @@ const {
   doneGenNote, autoEnterCountdown, cancelAutoEnter, isGeneratingRecent, displayScenes, shuffleScenes,
   visibleRecentGoals, resumeTitle, openRecentGoal, removeRecentGoal, recentTime,
   availableReplies, pickedReplySet, pickReply, keyboardReply,
-  doSend, applySeed, hydrating, routeHasConversationId, doRetry, doResume, doReset, entryCopy
+  doSend, applySeed, hydrating, routeHasConversationId, doRetry, doResume, doReset, entryCopy,
+  resumeFailureText, retryResumeFailure
 } = useGoalConversation();
 </script>
 

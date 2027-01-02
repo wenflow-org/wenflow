@@ -108,7 +108,7 @@
         </div>
         <div v-else class="mk-card__head-right">
           <!-- 搜索槽位统一（2026-10-15 用户拍板全站列表页）：搜索移到右组首位 -->
-          <MkFilterSearch v-model="keyword" placeholder="搜索昵称 / 邮箱 / ID" />
+          <MkFilterSearch v-model="keyword" placeholder="搜索用户名 / 邮箱 / ID" />
           <!-- 2026-11-08 用户走查（图1「已选 0 人 空弹条 / 操作列空白」）：
                ① 删掉卡头「批量操作 / 退出批量」按钮——勾选列 ☐ 现在常驻，无需切换模式；
                ② 选中 ≥1 行时底部命令栏才挂出（已选 0 时彻底隐藏），见下方 .mk-batchbar 的 v-if；
@@ -149,9 +149,8 @@
         @action="retryLoad"
       />
       <div v-else-if="filtered.length" class="mk-table-scroll ul-tablewrap" :class="{ 'ul-scroll--batch': selected.length > 0 }">
-        <!-- 固定列宽（2026-10-22 与教学组三表同判例）：自动布局下用户/邮箱两列按当页最长内容
-             分宽，翻页整表跳动；改 fixed + 逐列表头宽度，余量按权重摊开。
-             单元格 nowrap 不变，长邮箱/长昵称仍由 max-width 截断兜底 -->
+        <p class="ul-swipe-hint" aria-hidden="true">左右滑动查看全部列（操作已固定在右侧）</p>
+        <!-- 固定列宽（2026-10-22）：fixed + 逐列表头宽度，翻页不跳动；窄屏列宽/操作列吸右见 users-mobile.css -->
         <table class="mk-table mk-table--click mk-table--nowrap mk-table--fixed ul-table">
           <thead>
             <tr>
@@ -328,6 +327,7 @@ import MkEmptyState from '@/components/mk/MkEmptyState.vue'
 import UserFormDialog, { type EditableUser } from './UserFormDialog.vue'
 import { adminAuthApi, adminUsersApi, getDeletedUsers, restoreUser } from '@/api/adminApi'
 import { useIsNarrow } from './useIsNarrow'
+import './users-mobile.css'
 import { toast } from '@/utils/toast'
 import { isRealAccountUser, isVirtualLearnerAccount, levelFromXp, levelBadgeZh, useListQueryState } from './learner-profile'
 
@@ -538,12 +538,11 @@ const ulColDefs = [
 ] as const
 const hiddenCols = ref<Set<string>>(new Set())
 
-/* 移动端仅保留「名称 / 状态 / 操作」：隐藏勾选列与时间/邮箱等次要列，避免多列挤进横向滚动。
-   中屏（≤1320，覆盖最常见的 1280 笔记本减侧栏后的内容区）再收起「邮箱 / 注册时间」——
-   列全开时操作列会被截出可视区（1280 实测），优先保行内操作可达 */
+/* 移动端隐藏勾选 / 时间 / 角色：角色并入用户行（管理员行副行已写「管理账号」），避免 390 下角色列被吸右操作列切成半截表头；
+   邮箱 / 路径留横滚区（见 users-mobile.css）；中屏（≤1320）再收起「邮箱 / 注册时间」——优先保行内操作可达 */
 const isNarrow = useIsNarrow()
 const isMedium = useIsNarrow(1320)
-const MOBILE_HIDDEN_COLS = new Set(['check', 'role', 'email', 'created', 'lastlogin'])
+const MOBILE_HIDDEN_COLS = new Set(['check', 'created', 'lastlogin', 'role'])
 const MEDIUM_HIDDEN_COLS = new Set(['created', 'email'])
 const showCol = (key: string) =>
   !hiddenCols.value.has(key) &&

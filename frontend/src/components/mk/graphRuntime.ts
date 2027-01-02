@@ -16,13 +16,23 @@ export function layeredLabelWrap(
   fontSize: number,
   basePerLine: number
 ): { perLine: number; lines: number } {
-  if (!(pitch > 0) || pitch >= 150) return { perLine: basePerLine, lines: 2 }
-  const fit = Math.floor((pitch - 8) / (fontSize + 1))
+  if (!(pitch > 0)) return { perLine: basePerLine, lines: 2 }
+  /* 2027-01-01 HOME-06：列距 ≥150 时旧实现直接放 basePerLine（小图 14 字≈176px），
+     实测 182px 列距下相邻层的两条长标签只剩 ~12px、读作首尾粘连。统一按列距预算折行。
+     2027-01-01 UX 复核：原预留 32px 偏保守（字号 14 的汉字实际约 14px 宽，不是 15px），
+     162px 列距只放得下 8 字，18 字概念名被截成「…」；改预留 24px（实测行间距仍 ≥30px），
+     162px 列距可放 9 字，两条 18 字长标签都能两行读完。 */
+  const fit = Math.max(5, Math.floor((pitch - 24) / (fontSize + 1)))
   /* 极窄列距（23 节点/49 边、8~10 层图打开侧栏后）：三行标签高 48px，已贴近/超过
      缩放后的行距（约 40~55px），会和下一行节点/标签顶在一起。降到两行（约 32px）
      并放宽到最少 5 字，让标签落回行距内。 */
-  if (pitch < 100) return { perLine: Math.max(5, Math.min(basePerLine, fit)), lines: 2 }
-  return { perLine: Math.max(6, Math.min(basePerLine, fit)), lines: 3 }
+  if (pitch < 100) return { perLine: Math.min(basePerLine, fit), lines: 2 }
+  if (pitch < 150) return { perLine: Math.min(basePerLine, fit), lines: 3 }
+  /* 2027-01-01 UX 复核 HOME-06：≤8 节点小图（basePerLine 14）在 1440/2560 列距约 160px 时
+     perLine 只有 8 字，18 字概念名 2 行（16 字）放不下被截成「…」；小图行距充足（约 95px），
+     放宽到 3 行（24 字）让「前提与结论的支撑关系及隐含前提补齐」等完整显示。 */
+  if (pitch < 200) return { perLine: Math.min(basePerLine, fit), lines: basePerLine >= 14 ? 3 : 2 }
+  return { perLine: basePerLine, lines: 2 }
 }
 
 export function resolveGraphLabelWrap(args: {

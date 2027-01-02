@@ -67,4 +67,22 @@ describe('GOAL-01：已完成会话的路径 CTA 与历史回复注', () => {
     const live = { sending: false, isCompleted: false, stage: '', stopped: false, messages: [] } as never;
     expect(useGoalMessageEditing(live).lastAiMessageKey.value).toBe('');
   });
+
+  it('GL-02：确认动作历史行不再当作用户气泡，而是系统动作注记，且不可编辑', () => {
+    const live = {
+      sending: false, isCompleted: false, stage: 'proposing', stopped: false,
+      messages: [
+        { role: 'user', content: '我想学概率论', time: 't1', id: 'u1' },
+        { role: 'ai', content: '方向对的话点查看并确认', time: 't2', id: 'a1' },
+        { role: 'user', content: '确认并生成路径', time: 't3', id: 'u2' }
+      ]
+    } as never;
+    const editing = useGoalMessageEditing(live);
+    const confirmRow = editing.keyedMessages.value.find((k) => k.key === 'u2');
+    expect(confirmRow?.action).toBe(true);
+    expect(confirmRow?.actionText).toBe('已确认方案 · 生成学习路径');
+    const realUser = editing.keyedMessages.value.find((k) => k.key === 'u1');
+    expect(realUser?.action).toBe(false);
+    expect(editing.canEditMessage(confirmRow!.msg)).toBe(false);
+  });
 });

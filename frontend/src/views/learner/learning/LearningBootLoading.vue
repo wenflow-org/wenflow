@@ -26,11 +26,15 @@
         <div class="stage-status" role="status" aria-live="polite">
           <span class="spinner"></span>
           <h2>正在准备本节内容…</h2>
+          <!-- CL-07（2027-01-01 走查）：开场由真实 LLM 生成，前端拿不到后端细粒度进度；
+               除已等待秒数外再报一句「当前在做什么」，并在第 5 秒先给出「通常需要几十秒」的
+               预期，避免前 20 秒只有秒表、像卡住。文案只按真实耗时阶段切换，不编造百分比。 -->
+          <p class="stage-card__phase">{{ waitPhase }}</p>
           <!-- 2026-12-22 r15：开场 LLM 实测 4–46s（甚至更久），慢不等于失败。
                只报真实已等待秒数；20s 起温和说明仍在生成、会自动继续；90s 才亮「重新尝试」出口，
                且它只重新探测/接回在途生成，不再重置等待或制造「彻底挂了」的错觉。 -->
           <p v-if="initWaitSeconds > 0" class="stage-card__hint stage-card__hint--wait" role="timer">
-            已等待 {{ initWaitSeconds }} 秒
+            已等待 {{ initWaitSeconds }} 秒<template v-if="waitExpectation"> · {{ waitExpectation }}</template>
           </p>
           <p v-if="initRetrying" class="stage-card__hint" role="status">
             正在接回本次生成，请稍等…
@@ -41,6 +45,7 @@
           <p v-else-if="initSlow" class="stage-card__hint">
             首次准备可能需要 40–60 秒，还在生成，会自动继续…
           </p>
+          <div class="stage-status__progress" aria-hidden="true"><i></i></div>
           <!-- 返回常驻（移动端头部返回键被隐藏）；长时间无响应再亮出重试，页面不无出口 -->
           <div class="stage-card__actions">
             <button v-if="initStuck" type="button" class="btn-primary" @click="emit('retry')">重新尝试</button>
@@ -66,12 +71,29 @@
 </template>
 
 <script setup lang="ts">
-defineProps<{
+import { computed } from 'vue';
+
+const props = defineProps<{
   initStuck: boolean;
   initSlow: boolean;
   initRetrying: boolean;
   initWaitSeconds: number;
 }>();
+
+/** 当前等待阶段（只读真实计时，不假造步骤完成度） */
+const waitPhase = computed(() => {
+  if (props.initRetrying) return '正在接回本次生成…';
+  if (props.initStuck) return '开场仍在生成，你可以继续等待，或重新尝试接回本次生成。';
+  if (props.initWaitSeconds >= 12) return '开场白、材料与板书仍在生成，完成后会自动进入课堂。';
+  if (props.initWaitSeconds >= 4) return '正在生成开场提问、本节材料与板书…';
+  return '正在读取本节材料与你的学习记录…';
+});
+
+/** 第 5 秒起先给出耗时预期（20s 的 initSlow 说明接管后不再重复） */
+const waitExpectation = computed(() => {
+  if (props.initRetrying || props.initStuck || props.initSlow) return '';
+  return props.initWaitSeconds >= 5 ? '首次准备通常需要几十秒' : '';
+});
 
 const emit = defineEmits<{
   (e: 'retry'): void;

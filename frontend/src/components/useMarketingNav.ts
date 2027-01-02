@@ -1,7 +1,8 @@
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useIsDark } from '@/composables/useIsDark'
-import { applyDocumentTheme, writeTheme } from '@/utils/theme'
+import { usePublicCta } from '@/composables/usePublicCta'
+import { applyDocumentThemeInstant, writeTheme } from '@/utils/theme'
 
 /** MarketingNav 的交互/主题/路由状态（从 SFC 拆出，模板绑定保持同名）。 */
 export function useMarketingNav(props: { loggedIn: boolean }) {
@@ -18,14 +19,12 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
      公开页此前没有任何切换入口（原型 wf-pnav 带降噪图标钮） */
   function toggleTheme() {
     const next = !isDark.value
-    applyDocumentTheme(next ? 'dark' : 'light')
+    applyDocumentThemeInstant(next ? 'dark' : 'light')
     writeTheme(next ? 'dark' : 'light')
   }
 
-  const primaryPath = computed(() => (props.loggedIn ? '/goal-conversation' : '/register'))
-  const secondaryPath = computed(() => (props.loggedIn ? '/dashboard' : '/login'))
-  const primaryLabel = computed(() => (props.loggedIn ? '规划新目标' : '从一个问题开始'))
-  const secondaryLabel = computed(() => (props.loggedIn ? '回到学习台' : '登录'))
+  /* CTA 跟随登录态 + 注册开关（PUB-06）：注册关闭时未登录主 CTA 改送 /login 并隐藏重复的「登录」 */
+  const { primaryPath, secondaryPath, primaryLabel, secondaryLabel, showSecondary, onPrimaryClick } = usePublicCta(() => props.loggedIn)
 
   function closeMenu() {
     menuOpen.value = false
@@ -42,6 +41,11 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape' && menuOpen.value) closeMenu()
   }
+
+  /* PUB-13：公开页是首次加载（afterEach 不抢焦），从 BODY 按 Tab 会先经过全局 .skip-link，
+     再 Tab 到页头品牌 Logo，之后按浏览器原生顺序进入顶栏链接与正文。
+     复核（2027-01-01）：上一版在 Logo 上劫持 Tab 直接进正文，会让顶栏「登录/注册/首页/愿景」
+     无法用正向 Tab 到达；已移除劫持，保留 skip-link 首次可达即可。 */
 
   watch(menuOpen, (open) => {
     document.body.style.overflow = open ? 'hidden' : ''
@@ -69,7 +73,9 @@ export function useMarketingNav(props: { loggedIn: boolean }) {
     secondaryPath,
     primaryLabel,
     secondaryLabel,
+    showSecondary,
     closeMenu,
     onNavHome,
+    onPrimaryClick,
   }
 }

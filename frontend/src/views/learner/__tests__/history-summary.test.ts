@@ -78,4 +78,14 @@ describe('sessionSummaryOf：topicSummary 与消息 fallback 统一清洗 + 60 �
     expect(sessionSummaryOf({ teachingState: '{bad', messages: 'null' })).toBe('');
     expect(sessionSummaryOf({ teachingState: JSON.stringify({ topicSummary: '- ' }), messages: '[]' })).toBe('');
   });
+
+  it('GL-09：超时/降级的固定占位摘要不再上屏，有消息则退回消息摘要，否则留空', () => {
+    const placeholder = '本次会话未正常结束，为你保留了基础学习记录。';
+    expect(sessionSummaryOf({ teachingState: JSON.stringify({ topicSummary: placeholder }) })).toBe('');
+    expect(sessionSummaryOf({ wrapup: JSON.stringify({ summary: { topicSummary: '本次学习记录生成遇到问题，为你保留了基础总结。' } }) })).toBe('');
+    expect(sessionSummaryOf({
+      teachingState: JSON.stringify({ topicSummary: placeholder }),
+      messages: JSON.stringify([{ role: 'assistant', content: '先看这份销售数据表，逐列判断要清洗的动作。' }])
+    })).toBe('先看这份销售数据表，逐列判断要清洗的动作。');
+  });
 });

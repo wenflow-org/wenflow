@@ -21,6 +21,9 @@
       <span v-if="unread > 0" class="nc__dot" aria-hidden="true"></span>
     </button>
 
+    <!-- 移动端面板遮罩：拦截点穿并配合 useNarrowOverlay 锁定背景滚动（ACC-02）；桌面档 CSS 隐藏 -->
+    <div v-if="open" class="nc__backdrop" aria-hidden="true" @click="closePanel"></div>
+
     <!-- 合并下拉面板 -->
     <Transition name="nc-pop">
       <div v-if="open" ref="panelRef" class="nc__panel" role="dialog" aria-label="通知与 AI 任务" tabindex="-1">
@@ -62,6 +65,7 @@
                 :aria-label="n.link ? n.title : undefined"
                 @click="onNotifClick(n)"
                 @keydown.enter.prevent="n.link && onNotifClick(n)"
+                @keydown.space.prevent="n.link && onNotifClick(n)"
               >
                 <!-- 未读点在左（原型 wf-notif__dot 同位） -->
                 <span class="nc__item-dot" :class="{ 'nc__item-dot--off': n.isRead }" aria-hidden="true"></span>
@@ -76,7 +80,7 @@
               </div>
               <div class="nc__foot">
                 <button v-if="notifTotal > notifItems.length" type="button" class="nc__more" @click="notifLoadMore">加载更多</button>
-                <button v-if="unread > 0" type="button" class="nc__readall" @click="notifReadAll">全部已读</button>
+                <button v-if="unread > 0" type="button" class="nc__readall" :disabled="readAllBusy" @click="notifReadAll">{{ readAllBusy ? '标记已读中…' : '全部已读' }}</button>
               </div>
             </template>
             <!-- 加载失败：显示错误行（区别于空态） -->
@@ -118,21 +122,8 @@
               <span>已完成记录加载失败</span>
               <button type="button" class="nc__retry" @click="refresh">重试</button>
             </div>
-            <!-- 可继续的课堂（2026-12-21 R11）：不再按 activity 拆成两档容易误读的「进行中/空闲中」——
-                 activity 只是最近活跃度，不是会话状态（paused 会被说成进行中、timeout 被说成空闲中）。
-                 段标题只说「可继续」，每行状态徽章与学习历史/后台教学会话同源（teachingSessionStatusLabel）。 -->
-            <div v-if="openSessions.length" class="nc__section">
-              <div class="nc__section-label">可继续的课堂</div>
-              <div v-for="s in openSessions" :key="s.sessionId" class="nc__task">
-                <div class="nc__task-content">
-                  <div class="nc__task-row">
-                    <strong>{{ s.topic || s.subject || '未命名课堂' }}</strong>
-                    <span class="nc__session-status" :class="`nc__session-status--${sessionStatusTone(s.status)}`">{{ openSessionStatus(s) }}</span>
-                  </div>
-                  <span class="nc__task-detail">{{ sessionDetail(s) }}</span>
-                </div>
-              </div>
-            </div>
+            <!-- 可继续的课堂（ACC-01/03）：行可点进课堂；已超时另档折叠；逻辑在子组件里 -->
+            <V2NotifOpenSessions :sessions="openSessions" @close="closePanel" />
 
             <!-- 进行中任务（2026-11-06 走查 图5）：段标题「▶ 运行中」已删——tab 已写
                  「AI 任务 · N 进行中」，卡片标题再说「正在生成学习路径」就是第三、四遍同一句。
@@ -242,6 +233,7 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useNotifReadState } from './v2NotifCenter.read';
 import api from '@/utils/api';
 import { timeAgo } from '@/views/admin/live';
 import { learningAPI } from '@/api/learning';
@@ -251,8 +243,9 @@ import { getAgentLogs } from '@/api/userCustom';
 import { toFeed, unwrapLogs, type FeedEvent } from './v2NotifCenter.feed';
 import { onTabRowKeydown } from '@/utils/rovingTablist';
 import { SHOW_USER_AGENT_LOGS } from '@/views/user/settings-features';
-import { absoluteTime, sessionDetail } from './v2NotifCenter.helpers';
-import { teachingSessionStatusLabel } from '@/utils/teachingSessionStatus';
+import { absoluteTime } from './v2NotifCenter.helpers';
+import V2NotifOpenSessions from './V2NotifOpenSessions.vue';
+import { useNarrowOverlay } from '@/composables/useNarrowOverlay';
 
 const router = useRouter();
 const route = useRoute();
@@ -268,6 +261,9 @@ interface FeedGroup { key: 'failed' | 'done'; label: string; items: FeedEvent[] 
 
 /* ---------- 面板状态 ---------- */
 const open = ref(false);
+let returnFocusEl: HTMLElement | null = null; // ACC-13 复核：记住设置页唤起按钮，关闭后焦点回到它
+/** 移动端浮层：打开时锁页面滚动（遮罩同时拦截点穿，ACC-02） */
+useNarrowOverlay(open);
 /** 通知 / AI 任务两枚页签：方向键在行内切换并移动焦点 */
 function onTabKeydown(e: KeyboardEvent): void {
   onTabRowKeydown(e, (i) => { selectTab(i === 0 ? 'notif' : 'tasks') })
@@ -335,19 +331,10 @@ async function refreshUnread() {
   } catch { /* 静默：角标失败不干扰 AI 任务轮询 */ }
 }
 function notifLoadMore() { notifPage.value += 1; void notifLoad(false); }
-async function notifReadAll() {
-  try {
-    await api.post('/notifications/read-all');
-    notifItems.value = notifItems.value.map((n) => ({ ...n, isRead: true }));
-    unreadCount.value = 0;
-  } catch { /* 静默 */ }
-}
-function onNotifClick(n: NotifItem) {
-  if (!n.isRead) {
-    void api.post(`/notifications/${encodeURIComponent(n.id)}/read`);
-    n.isRead = true;
-    unreadCount.value = Math.max(0, unreadCount.value - 1);
-  }
+const { readAllBusy, notifReadAll, markNotifRead } = useNotifReadState(notifItems, unreadCount);
+async function onNotifClick(n: NotifItem) {
+  // 已读回写不阻塞跳转（慢网/接口挂起时旧实现最长等 60s 才跳）；失败由 markNotifRead 自己 toast
+  void markNotifRead(n);
   const link = n.link;
   if (!link) return;
   // 仅放行 http(s) 与站内相对路径；javascript:/data: 等危险 scheme 一律丢弃。
@@ -453,18 +440,6 @@ async function collectOpenSessions(): Promise<void> {
   }
 }
 
-/** 课堂状态徽章文案：只认服务端 status（与历史/后台同一字典）；缺 status 的旧接口不猜状态 */
-function openSessionStatus(s: ActiveSessionInfo): string {
-  return teachingSessionStatusLabel(s.status) || '状态未知';
-}
-/** 状态徽章色调（仅视觉分组，不改词）：进行中蓝 / 已暂停琥珀 / 已超时红 / 其它中性 */
-function sessionStatusTone(status?: string): 'active' | 'paused' | 'timeout' | 'muted' {
-  const key = String(status || '').toLowerCase();
-  if (key === 'active' || key === 'in_progress') return 'active';
-  if (key === 'paused') return 'paused';
-  if (key === 'timeout') return 'timeout';
-  return 'muted';
-}
 async function refresh() {
   if (refreshing.value) return;
   refreshing.value = true;
@@ -540,7 +515,8 @@ async function pollOnce() {
 function closePanel() {
   if (!open.value) return;
   open.value = false;
-  void nextTick(() => bellRef.value?.focus({ preventScroll: true }));
+  const target = returnFocusEl && returnFocusEl.isConnected ? returnFocusEl : bellRef.value; returnFocusEl = null;
+  void nextTick(() => target?.focus({ preventScroll: true }));
 }
 function selectTab(next: 'notif' | 'tasks') {
   tabTouched = true;
@@ -554,8 +530,7 @@ function applyDeepLinkTab() {
     if (q === 'tasks' || q === 'notif') tab.value = q;
   } catch { /* 非浏览器环境/非法 URL：保持默认通知 */ }
 }
-function toggle() {
-  if (open.value) { closePanel(); return; }
+function openPanel() {
   syncPanelTop();
   open.value = true;
   applyDeepLinkTab();
@@ -566,6 +541,10 @@ function toggle() {
     schedulePoll();
   });
   void nextTick(() => panelRef.value?.focus({ preventScroll: true }));
+}
+function toggle() {
+  returnFocusEl = null;
+  if (open.value) closePanel(); else openPanel();
 }
 function onDocClick(e: MouseEvent) {
   /* 通知「加载更多」点击后 notifLoading 会立刻清空旧列表，被点的 .nc__more 已从 DOM
@@ -578,11 +557,18 @@ function onDocClick(e: MouseEvent) {
 function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') closePanel();
 }
+/** 设置页「打开通知中心」按钮经 window 事件唤起本面板（ACC-13 偏好入口）。
+ *  延后到本轮点击冒泡结束再开：否则 onDocClick 会把刚打开的浮层当成「点外」立刻关掉。 */
+function onOpenRequest() {
+  const active = document.activeElement; returnFocusEl = active instanceof HTMLElement && active !== document.body ? active : null;
+  window.setTimeout(() => { if (!open.value) openPanel(); }, 0);
+}
 onMounted(() => {
   void refresh();
   schedulePoll();
   document.addEventListener('click', onDocClick);
   document.addEventListener('keydown', onKey);
+  window.addEventListener('wf:open-notif-center', onOpenRequest);
   // 视口宽度变化（桌面↔移动档）会改变横幅换行高度与面板定位基准，重算 top
   window.addEventListener('resize', syncPanelTop);
 });
@@ -590,12 +576,15 @@ onBeforeUnmount(() => {
   window.clearTimeout(pollTimer);
   document.removeEventListener('click', onDocClick);
   document.removeEventListener('keydown', onKey);
+  window.removeEventListener('wf:open-notif-center', onOpenRequest);
   window.removeEventListener('resize', syncPanelTop);
 });
 </script>
 
 <style scoped>
 .nc { position: relative; flex-shrink: 0; }
+/* 移动端遮罩：桌面档隐藏（下拉面板不需要），≤1023.98px 铺满视口拦截点穿 */
+.nc__backdrop { display: none; }
 
 /* ================= 铃铛按钮（无边框圆形，原型 wf-iconbtn 44px） ================= */
 .nc__bell {
@@ -716,6 +705,13 @@ onBeforeUnmount(() => {
 
 /* 平板与移动端：≤1023.98px 时面板改为 fixed；仅 ≤640px 铺满全宽，641~1023px 保持紧凑右对齐浮层 */
 @media (max-width: 1023.98px) {
+  .nc__backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 59;
+    background: rgba(9, 14, 26, 0.4);
+  }
   .nc__panel {
     position: fixed;
     /* 2026-11-04 修复：吸顶公告横幅（.anb，z-index:200 > 面板 60）会盖住面板顶部「通知 / AI 任务」
@@ -801,6 +797,8 @@ onBeforeUnmount(() => {
   transition: background var(--wf-duration-fast, 120ms) ease, color var(--wf-duration-fast, 120ms) ease;
 }
 .nc__more:hover, .nc__readall:hover { background: color-mix(in srgb, var(--blue) 8%, transparent); }
+.nc__readall:disabled { opacity: .6; cursor: default; }
+.nc__readall:disabled:hover { background: transparent; }
 
 /* AI 任务 */
 .nc__section { padding: 10px 8px; }

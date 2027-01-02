@@ -301,9 +301,9 @@ async function runCheck(): Promise<void> {
   gap: 6px;
 }
 .mch-chip {
-  font-size: 11px;
+  font-size: var(--mk-fs-micro);
   padding: 2px 7px;
-  border-radius: 4px;
+  border-radius: var(--wf-radius-xs);
   border: 1px solid var(--mk-line);
   color: var(--mk-muted);
   text-decoration: none;

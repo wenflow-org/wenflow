@@ -6,12 +6,19 @@
   与父级共享（双视图互斥渲染，共用同一份草稿与挂载列表）。
 -->
 <template>
-  <main class="entry">
+  <main ref="entryEl" class="entry">
     <div class="entry__hero">
       <div class="entry__hero-text">
         <h1>从一件真实的小事开始</h1>
         <p>说说你想解决什么，越具体越好。</p>
       </div>
+    </div>
+
+    <!-- GL-03（2027-01-01）：恢复失败不再只弹顶部 toast 并停留在坏 URL；入口内联错误条 + 重试，
+         重试走原 cid 重新拉取，不会因地址栏已清理而丢失目标。 -->
+    <div v-if="resumeFailure" class="errorbar errorbar--resume" role="alert">
+      <span class="errorbar__text">{{ resumeFailure }}</span>
+      <button type="button" class="errorbar__retry" @click="retryResume">重试</button>
     </div>
 
     <!-- stopped 与 failed 并行：主动停止不是「连接失败」，用独立文案（useGoalLive.stopped） -->
@@ -132,7 +139,19 @@
          2026-11-07 用户走查：位置由输入框上方降为灵感胶囊下方的弱化单行条目——
          回访是次级动作，不该插在「标题 → 输入框」这条主动线中间。 -->
     <div v-if="visibleRecentGoals().length" class="recent">
-      <span class="recent__title">最近会话</span>
+      <div class="recent__head">
+        <span class="recent__title">最近会话</span>
+        <!-- GL-01 二次优化（2027-01-01 UX 复核）：原来那颗固定在 dock 上方的浮层胶囊
+             在 390 会压住第 3 条最近会话中部、360 直接盖住第 1 条；改成标题行右侧的内联
+             「还有 N 条 · 上滑查看 ↓」，不遮挡任何一行，数量按当前 dock 顶边实时数。 -->
+        <button
+          v-if="hiddenRecentCount > 0"
+          type="button"
+          class="recent__more"
+          :aria-label="`还有 ${hiddenRecentCount} 条最近会话，点击下滑查看`"
+          @click="scrollEntryDown"
+        >还有 {{ hiddenRecentCount }} 条 · 上滑查看 <span aria-hidden="true">↓</span></button>
+      </div>
       <ul class="recent__list">
         <li v-for="r in visibleRecentGoals()" :key="r.id" class="recent__row">
           <a
@@ -163,11 +182,17 @@
         </li>
       </ul>
     </div>
+    <!-- GL-01：窄屏入口由 .goal 自身滚动（壳层已为底部 dock 预留高度）。有最近会话被 dock
+         挡住时提示已上移到标题行（.recent__more），不遮挡内容；仅在没有任何最近会话、
+         页面仍溢出的边缘场景保留这颗兜底提示。 -->
+    <button v-if="scrollHint && !visibleRecentGoals().length" type="button" class="entry__scroll-hint" @click="scrollEntryDown">
+      还有内容，上滑查看 <span aria-hidden="true">↓</span>
+    </button>
   </main>
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import AiContentNote from '@/components/AiContentNote.vue';
 import MaterialUploadArea from '@/components/learning/MaterialUploadArea.vue';
 import type { UploadedMaterial } from '@/api/materials';
@@ -183,6 +208,8 @@ const materialCount = defineModel<number>('materialCount', { required: true });
 
 defineProps<{
   live: ReturnType<typeof useGoalLive>;
+  resumeFailure: string;
+  retryResume: () => void;
   stoppedWaitText: string;
   stoppedRetryLabel: string;
   entryPlaceholder: string;
@@ -202,6 +229,56 @@ defineProps<{
 }>();
 
 const entryInputEl = ref<HTMLTextAreaElement | null>(null);
+const entryEl = ref<HTMLElement | null>(null);
+/** GL-01：入口内容是否还有屏外部分（.goal 是窄屏滚动容器；桌面端 .goal 不滚动时为 false）。 */
+const scrollHost = ref<HTMLElement | null>(null);
+const scrollHint = ref(false);
+/** GL-01 二次优化：当前被底部 dock 挡住、还没露出来的最近会话条数（0 = 全可见）。 */
+const hiddenRecentCount = ref(0);
+let resizeObserver: ResizeObserver | null = null;
+let settleTimer: number | null = null;
+function updateScrollHint() {
+  const host = scrollHost.value;
+  if (!host) return;
+  scrollHint.value = host.scrollHeight - host.scrollTop - host.clientHeight > 8;
+  const dock = host.querySelector<HTMLElement>('.v2nav__dock');
+  const dockRect = dock?.getBoundingClientRect();
+  // 桌面端 dock 仍在 DOM 里但 display:none（rect 全 0），不能用它的 top 当边界
+  const limit = dockRect && dockRect.height > 0 ? dockRect.top : host.getBoundingClientRect().bottom;
+  let hidden = 0;
+  entryEl.value?.querySelectorAll<HTMLElement>('.recent__row').forEach((row) => {
+    const rect = row.getBoundingClientRect();
+    // 以行中心是否落在可见区外为准：只被 dock 压住 1px 的行不算「没露出来」
+    if ((rect.top + rect.bottom) / 2 > limit) hidden += 1;
+  });
+  hiddenRecentCount.value = hidden;
+}
+function scrollEntryDown() {
+  const host = scrollHost.value;
+  if (host) host.scrollBy({ top: Math.max(180, Math.round(host.clientHeight * 0.65)), behavior: 'smooth' });
+}
+onMounted(() => {
+  const host = entryEl.value?.closest('.goal') as HTMLElement | null;
+  scrollHost.value = host;
+  host?.addEventListener('scroll', updateScrollHint, { passive: true });
+  window.addEventListener('resize', updateScrollHint);
+  if (typeof ResizeObserver !== 'undefined' && entryEl.value) {
+    resizeObserver = new ResizeObserver(updateScrollHint);
+    resizeObserver.observe(entryEl.value);
+  }
+  void nextTick(updateScrollHint);
+  // 首屏字体/压缩样式落定后行高会再变一次（ResizeObserver 未必触发），补两拍重算。
+  requestAnimationFrame(() => updateScrollHint());
+  document.fonts?.ready.then(() => updateScrollHint()).catch(() => {});
+  settleTimer = window.setTimeout(updateScrollHint, 400);
+});
+onBeforeUnmount(() => {
+  scrollHost.value?.removeEventListener('scroll', updateScrollHint);
+  window.removeEventListener('resize', updateScrollHint);
+  if (settleTimer !== null) window.clearTimeout(settleTimer);
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+});
 function autogrow() {
   const el = entryInputEl.value;
   if (!el) return;

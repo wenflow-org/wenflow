@@ -1,7 +1,8 @@
 /**
  * R11 中低优回归（2026-12-21）：
  *  B. /admin/ops-hub 各表时间列统一为可核对的绝对时间 YYYY-MM-DD HH:mm（应用时区），title 给完整时刻；
- *  C. 目标对话「操作」表头与动作组左对齐（原先右对齐只压在 ⋯ 上，「详情」上方像空白表头）；
+ *  C. 目标对话「操作」表头与动作组对齐（2027-01-02 起统一回平台规范右对齐，
+ *     th.mk-th--right.mk-c-act + .mk-actions 右对齐；学习业务五页同口径）；
  *     公告表 8 个 th 与 8 个 td 对齐、无空白表头（R10 已修，锁回归）；
  *  D. 设置页 onMounted 不再自动 focus「当前密码」。
  */
@@ -56,10 +57,11 @@ describe('R11-B · OpsHub 时间列统一绝对时间（应用时区）', () => 
 });
 
 describe('R11-C · 表格「操作」列与表头对齐', () => {
-  it('目标对话：操作表头与动作组左对齐（不再右对齐只压住 ⋯）', () => {
+  it('目标对话：操作表头与动作组回到平台规范右对齐（不再保留只在本页生效的左对齐特例）', () => {
     const src = read('../GoalConversations.vue');
-    expect(src).toContain('.gc-table th.mk-c-act { text-align: left; }');
-    expect(src).toContain('.gc-table .mk-actions { justify-content: flex-start; }');
+    expect(src).toContain('<th scope="col" class="mk-th--right mk-c-act">操作</th>');
+    expect(src).not.toContain('.gc-table th.mk-c-act { text-align: left; }');
+    expect(src).not.toContain('.gc-table .mk-actions { justify-content: flex-start; }');
   });
 
   it('公告 / 目标对话：thead 的 th 与首行 td 数量一致，且没有空白表头单元格', () => {
@@ -82,12 +84,16 @@ describe('R11-C · 表格「操作」列与表头对齐', () => {
 describe('R11-D · 设置页进入不抢焦点', () => {
   it('onMounted 不再 focus 当前密码；校验失败时的聚焦仍在', () => {
     const src = read('../../user/Settings.vue');
+    // ACC-07/08：改密/停用逻辑抽到 useSettingsSecurity.ts（Settings.vue 冻结只许减行）；
+    // 行为锁随源码位置一起看两份文件：页面挂载不 focus，用户提交校验失败才 focus。
+    const security = read('../../user/useSettingsSecurity.ts');
     const onMounted = src.slice(src.indexOf('onMounted(async () => {'), src.indexOf('const loadApiConfig'));
     expect(onMounted).not.toContain('pwdOldEl.value?.focus');
     expect(onMounted).not.toContain('.focus(');
-    // 用户点「更新密码」校验失败时仍把焦点送到出错字段（用户主动触发，不抢初始焦点）
-    expect(src).toContain('pwdOldEl.value?.focus({ preventScroll: true })');
-    expect(src).toContain('pwdNewEl.value?.focus({ preventScroll: true })');
-    expect(src).toContain('pwdConfirmEl.value?.focus({ preventScroll: true })');
+    expect(security).not.toContain('onMounted');
+    // 用户点「修改密码」校验失败时仍把焦点送到出错字段（用户主动触发，不抢初始焦点）
+    expect(security).toContain('pwdOldEl.value?.focus({ preventScroll: true })');
+    expect(security).toContain('pwdNewEl.value?.focus({ preventScroll: true })');
+    expect(security).toContain('pwdConfirmEl.value?.focus({ preventScroll: true })');
   });
 });

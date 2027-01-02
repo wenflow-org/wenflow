@@ -19,6 +19,13 @@
       </template>
     </template>
     <template #actions>
+      <LearnerUserEditButton
+        :user-id="userId"
+        :name="d.name"
+        :email="accountEmail"
+        :admin="isAdmin"
+        @saved="emit('user-saved', $event)"
+      />
       <button v-if="linkedVirtualProfile" type="button" class="mk-btn" title="同一账号的仿真档案视图（故事池 / 运行 / 默认预算）" @click="emit('open-virtual-profile')">
         虚拟档案 →
       </button>
@@ -61,11 +68,15 @@
  * 学习者详情页头（来源：views/admin/LearnerDetail.vue 的 hero 区块，2026-12 拆分）。
  * 只渲染身份 / 趋势疲劳徽章 / 账号事实行与两个页头动作；数据与动作由主 SFC 提供。
  */
+import { computed } from 'vue'
 import MkDetailHero from '@/components/mk/MkDetailHero.vue'
 import type { Detail } from '@/composables/admin/learnerDetailShared'
+import LearnerUserEditButton from './LearnerUserEditButton.vue'
 
-defineProps<{
+const props = defineProps<{
   d: Detail
+  /** 当前详情对应的账号 ID（由 LearnerDetail 的 subPage.id 传入；空串时不渲染编辑入口） */
+  userId: string
   sparseAccount: boolean
   trendText: string
   trendBadge: string
@@ -83,7 +94,15 @@ const emit = defineEmits<{
   (e: 'open-virtual-profile'): void
   (e: 'recompute'): void
   (e: 'copy-account-field', key: string, text?: string): void
+  (e: 'user-saved', payload: { mode: 'create' } | { mode: 'edit'; id: string; name: string; email: string; admin: boolean }): void
 }>()
+
+/** 账号事实行里的邮箱（空值时退回详情 email）；角色按账号事实行读，与页面展示同源 */
+const accountEmail = computed(() => {
+  const fromFacts = props.accountFields.find((f) => f.label === '邮箱')?.value || ''
+  return props.d.email || (fromFacts === '—' ? '' : fromFacts)
+})
+const isAdmin = computed(() => props.accountFields.some((f) => f.label === '角色' && f.value === '管理员'))
 </script>
 
 <style scoped>

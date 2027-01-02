@@ -227,6 +227,8 @@ const SCENE_DETAIL_VIEWS: Record<string, readonly SubPageView[]> = {
 
 export interface AdminSceneRouteDef {
   id: string
+  /** 场景中文名（manifest.label；隐藏场景单列）——路由 meta.title 的数据源（SH-08） */
+  label: string
   component: Component
   /** 不进侧栏（帮助页 / 深链入口） */
   hidden: boolean
@@ -255,12 +257,14 @@ function routeComponentOf(id: string): Component {
 export const ADMIN_SCENES: readonly AdminSceneRouteDef[] = [
   ...NAV_SCENES.map((scene) => ({
     id: scene.id,
+    label: scene.label,
     component: routeComponentOf(scene.id),
     hidden: !!scene.hidden,
     detailViews: SCENE_DETAIL_VIEWS[scene.id] || []
   })),
   {
     id: 'skill-workbench',
+    label: 'Prompt 工作台',
     component: routeComponentOf('skill-workbench'),
     hidden: true,
     detailViews: SCENE_DETAIL_VIEWS['skill-workbench']

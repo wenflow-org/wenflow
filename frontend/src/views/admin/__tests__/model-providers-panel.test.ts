@@ -10,23 +10,27 @@ import { nextTick } from 'vue'
 import ModelProvidersPanel from '../ModelProvidersPanel.vue'
 
 const {
-  getMock, addModelMock, addModelsMock, updateModelMock, testMock, getModelRegistryMock, getCoverageMock, getSkillsMock,
-  toastSuccessMock
+  getMock, addModelMock, addModelsMock, updateModelMock, testMock, removeModelMock, getModelRegistryMock, getCoverageMock, getSkillsMock,
+  toastSuccessMock, askConfirmMock
 } = vi.hoisted(() => ({
   getMock: vi.fn(),
   addModelMock: vi.fn(),
   addModelsMock: vi.fn(),
   updateModelMock: vi.fn(),
   testMock: vi.fn(),
+  removeModelMock: vi.fn(),
   getModelRegistryMock: vi.fn(),
   getCoverageMock: vi.fn(),
   getSkillsMock: vi.fn(),
-  toastSuccessMock: vi.fn()
+  toastSuccessMock: vi.fn(),
+  askConfirmMock: vi.fn(async (_opts: { title?: string; message?: string; confirmText?: string }) => true)
 }))
 
 vi.mock('@/utils/toast', () => ({
   toast: { success: toastSuccessMock, error: vi.fn(), info: vi.fn(), warning: vi.fn() }
 }))
+
+vi.mock('../useConfirm', () => ({ askConfirm: askConfirmMock }))
 
 vi.mock('@/api/adminApi', () => ({
   adminModelProvidersApi: {
@@ -34,7 +38,8 @@ vi.mock('@/api/adminApi', () => ({
     addModel: addModelMock,
     addModels: addModelsMock,
     updateModel: updateModelMock,
-    test: testMock
+    test: testMock,
+    removeModel: removeModelMock
   },
   adminApiConfigApi: { getModelRegistry: getModelRegistryMock },
   adminSkillsApi: { getSkillModelCoverage: getCoverageMock, getSkills: getSkillsMock }
@@ -139,6 +144,9 @@ describe('ModelProvidersPanel', () => {
     addModelsMock.mockReset()
     updateModelMock.mockReset()
     testMock.mockReset()
+    removeModelMock.mockReset()
+    askConfirmMock.mockReset()
+    askConfirmMock.mockResolvedValue(true)
     toastSuccessMock.mockReset()
     getModelRegistryMock.mockReset()
     getModelRegistryMock.mockResolvedValue({ data: { data: { models: [], warnings: [] } } })
@@ -591,6 +599,28 @@ describe('ModelProvidersPanel', () => {
       expect(del2.attributes('title')).toContain('平台当前默认模型')
     })
 
+    it('删除非默认模型：确认说明别名只告警、指定它的 Skill 会失败；确认后才调用删除', async () => {
+      removeModelMock.mockResolvedValue({ data: { data: { ...view, warnings: [] }, warnings: [] } })
+      const w = await mountPanel({ defaultModel: 'deepseek-v4-flash' })
+      const row = modelRows(w).find((r) => r.text().includes('agnes-3.0-flash'))!
+      await row.find('.mk-menu__btn').trigger('click')
+      await nextTick()
+      const del = row.find('.mk-menu__item--danger')
+      expect(del.attributes('disabled')).toBeUndefined()
+      await del.trigger('click')
+      await flushPromises()
+
+      expect(askConfirmMock).toHaveBeenCalledTimes(1)
+      const opts = askConfirmMock.mock.calls[0][0] as { title: string; message: string; confirmText: string }
+      expect(opts.title).toBe('删除模型「agnes-3.0-flash」')
+      expect(opts.confirmText).toBe('删除模型')
+      expect(opts.message).toContain('不会阻止删除')
+      expect(opts.message).toContain('只会告警')
+      expect(opts.message).toContain('单独指定它的 Skill 会调用失败')
+      expect(removeModelMock).toHaveBeenCalledWith('platform', 'agnes-3.0-flash')
+      expect(w.emitted('removeModel')).toEqual([['agnes-3.0-flash']])
+    })
+
     it('非默认行点「设为默认」只发意图（不带档位参数）', async () => {
       const w = await mountPanel({ defaultModel: 'deepseek-v4-flash' })
       const secondRow = modelRows(w)[1]
@@ -615,6 +645,62 @@ describe('ModelProvidersPanel', () => {
       })
       const w = await mountPanel()
       expect(w.emitted('defaultCandidates')?.at(-1)).toEqual([['deepseek-v4-flash']])
+    })
+
+    /* SYS-01（2027-01-01；文案去噪后）：DB 默认可能是列表外的字面量（实测 deepseek-v4.1-flash），
+       默认仍在生效；页面只留「默认仍在生效 + 继承数量 + 下钻」，口径与操作步骤收进标题悬停。 */
+    it('默认模型不在列表：列表上方给出独立警示、继承数量与下钻，行数与表头语义不变', async () => {
+      getCoverageMock.mockResolvedValue({
+        data: {
+          data: {
+            skills: [
+              { skillId: 'skill-a', effectiveModel: 'deepseek-v4.1-flash', inherited: true },
+              { skillId: 'skill-b', effectiveModel: 'platform/deepseek-v4.1-flash', inherited: true },
+              { skillId: 'skill-c', effectiveModel: 'deepseek-v4-flash', inherited: false }
+            ]
+          }
+        }
+      })
+      getSkillsMock.mockResolvedValue({ data: { data: [{ name: 'skill-a' }, { name: 'skill-b' }, { name: 'skill-c' }] } })
+      const w = await mountPanel({ defaultModel: 'deepseek-v4.1-flash' })
+      const notice = w.find('.mpp-orphan')
+      expect(notice.exists()).toBe(true)
+      expect(notice.text()).toContain('平台默认模型 deepseek-v4.1-flash 不在下方模型列表中')
+      expect(notice.text()).toContain('未单独指定模型的 Skill 仍继承它，共 2 个')
+      const title = notice.find('.mpp-orphan__title').attributes('title') ?? ''
+      expect(title).toContain('无 Skill 指定')
+      expect(title).toContain('不等于不生效')
+      expect(title).toContain('设为默认')
+      expect(title).toContain('手动填写 ID')
+      // 既有契约：两行模型 + 四列表头不变；警示用独立 class，不污染 .mpp-models__head > span
+      expect(w.findAll('.mpp-model-row')).toHaveLength(2)
+      expect(w.findAll('.mpp-models__head > span').map((s) => s.text())).toEqual(['模型', '能力', '使用范围', '操作'])
+      expect(w.find('.mpp-models').text()).not.toContain('默认：')
+      // 默认不在列表时，两行都不是默认行：deepseek-v4-flash 有 1 个 Skill 显式指定 →「指定 1」，
+      // 另一行无人指定 →「无 Skill 指定」（不再写「未使用」，避免与「默认继承 N 个 Skill」并读打架）；都不会被误标成「默认继承」。
+      expect(modelRows(w).map((r) => r.find('.mpp-model-row__usage').text())).toEqual(['指定 1', '无 Skill 指定'])
+      expect(w.findAll('.mpp-cell-default')).toHaveLength(0)
+      const link = notice.find('.mpp-orphan__link')
+      expect(link.text()).toContain('默认继承 2 个 Skill')
+      await link.trigger('click')
+      expect(w.emitted('openSkills')).toEqual([['deepseek-v4.1-flash']])
+    })
+
+    it('默认模型在列表且 usage 为 0：默认行写「默认继承」，普通行写「无 Skill 指定」（都不写「未使用」）', async () => {
+      getCoverageMock.mockResolvedValue({ data: { data: { skills: [] } } })
+      getSkillsMock.mockResolvedValue({ data: { data: [] } })
+      const w = await mountPanel({ defaultModel: 'deepseek-v4-flash' })
+      expect(w.find('.mpp-orphan').exists()).toBe(false)
+      const rows = modelRows(w)
+      expect(rows[0].find('.mpp-model-row__usage').text()).toBe('默认继承')
+      expect(rows[0].find('.mpp-cell-default').exists()).toBe(true)
+      expect(rows[1].find('.mpp-model-row__usage').text()).toBe('无 Skill 指定')
+      expect(rows[1].find('.mpp-cell-default').exists()).toBe(false)
+    })
+
+    it('默认缺省时不出现列表外警示', async () => {
+      const w = await mountPanel()
+      expect(w.find('.mpp-orphan').exists()).toBe(false)
     })
   })
 })

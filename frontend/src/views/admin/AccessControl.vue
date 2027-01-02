@@ -67,11 +67,15 @@
                 ></textarea>
               </label>
               <button
-                v-else
+                v-else-if="adminModeDraft !== 'any'"
                 type="button"
                 class="mk-link ac-ip-toggle"
                 @click="adminIpsExpanded = true"
               >+ 添加额外放行 IP</button>
+              <p v-if="adminModeDraft === 'any'" class="mk-alert ac-risk" role="status">
+                <TriangleAlert :size="15" :stroke-width="2" aria-hidden="true" />
+                此档不校验「额外放行 IP」；任意来源可访问，生产环境不可用。
+              </p>
               <p v-if="adminLockoutRisk" class="mk-alert ac-risk" role="alert">
                 <TriangleAlert :size="15" :stroke-width="2" aria-hidden="true" />
                 当前来源 {{ adminClientIp }} 不在所选范围内，保存会立即失去管理端访问。请先把该 IP 加进白名单，或从服务器本机修改。
@@ -174,7 +178,9 @@ withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false })
 const adminModeDraft = ref<AdminMode>('private')
 const adminIpsDraft = ref('')
 const adminIpsExpanded = ref(false)
-const showAdminIpsField = computed(() => adminIpsExpanded.value || adminIpsDraft.value.trim().length > 0)
+const showAdminIpsField = computed(
+  () => adminModeDraft.value !== 'any' && (adminIpsExpanded.value || adminIpsDraft.value.trim().length > 0)
+)
 const adminEls = ref<(HTMLElement | null)[]>([])
 function setAdminRef(el: unknown, i: number): void {
   adminEls.value[i] = (el as HTMLElement) || null
@@ -313,9 +319,12 @@ async function savePolicy(): Promise<void> {
   const saved = cfg.value?.networkPolicy
   if (saved && adminModeDraft.value !== saved.adminAccessMode) {
     const label = ADMIN_OPTIONS.find((o) => o.id === adminModeDraft.value)?.label || adminModeDraft.value
+    const message = adminModeDraft.value === 'any'
+      ? '保存后立即生效：管理后台对任意来源开放，不校验额外放行 IP；生产环境会拒绝此档。'
+      : `保存后立即生效：管理后台将只允许「${label}」来源访问。当前来源 ${adminClientIp.value || '未知'} 仍在范围内。`
     const ok = await askConfirm({
       title: '修改管理后台访问范围',
-      message: `保存后立即生效：管理后台将只允许「${label}」来源访问。当前来源 ${adminClientIp.value || '未知'} 仍在范围内。`,
+      message,
       confirmText: '保存',
       danger: false
     })

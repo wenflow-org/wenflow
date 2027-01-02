@@ -490,3 +490,9 @@ html[data-theme='dark'] .nc__panel { box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45)
   :is(.v2-page, .v2-portal) .btn-ghost:not(.btn-ghost--block):not(.btn-ghost--sm) { height: var(--mk-ctrl-h); }
   .v2-page .mk-select:where(:not(.mk-select--sm)) .mk-select__trigger { height: var(--mk-ctrl-h); }
 }
+
+/* 通知面板移动端浮层（ACC-02）：锁 .v2-page 滚动；顶栏抬到 dock(z40) 之上让遮罩盖住底栏 */
+@media (max-width: 1023.98px) {
+  html .v2-page.v2-page--overlay-lock { overflow-y: hidden; overscroll-behavior: none; }
+  body:has(.nc__backdrop) .v2nav-bar { z-index: 45; }
+}

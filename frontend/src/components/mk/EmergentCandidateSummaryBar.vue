@@ -1,18 +1,18 @@
 <template>
   <div v-if="count > 0" class="km__emergent-bar">
     <p class="km__emergent-summary">
-      <strong>补充发现</strong>
+      <strong>课堂延伸发现</strong>
       <span class="km__emergent-pending">待验证</span>
-      <span class="km__emergent-count">{{ count }} 条候选</span>
+      <span class="km__emergent-count">{{ count }} 条线索</span>
     </p>
-    <p class="km__emergent-note">只读候选层，不计入图谱节点与掌握度</p>
+    <p class="km__emergent-note">只读线索，不计入图谱节点与掌握度</p>
     <button
       type="button"
       class="km__emergent-toggle"
       :aria-expanded="expanded"
       :aria-controls="controlsId"
       @click="emit('toggle')"
-    >{{ expanded ? '收起候选' : '展开候选' }}</button>
+    >{{ expanded ? '收起线索' : '展开线索' }}</button>
   </div>
 </template>
 

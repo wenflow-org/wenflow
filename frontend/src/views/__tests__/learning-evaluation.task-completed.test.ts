@@ -84,7 +84,8 @@ describe('LearningEvaluationPage 已结算任务的入口口径', () => {
     expect(w.find('.evaluation-head__complete').exists()).toBe(false);
     const barBtns = w.findAll('.evaluation-ctabar button').map((b) => b.text());
     expect(barBtns).not.toContain('核验完成');
-    expect(barBtns).toEqual(['继续练习', '返回']);
+    // CL-06（2027-01-01 走查）：吸底条返回动作与 ⋮ 菜单 / 桌面页头统一为「返回学习路径」
+    expect(barBtns).toEqual(['继续练习', '返回学习路径']);
   });
 
   it('课次未完成 → 顶栏与吸底条都递「核验完成」', async () => {
@@ -94,7 +95,43 @@ describe('LearningEvaluationPage 已结算任务的入口口径', () => {
 
     expect(w.find('.evaluation-head__complete').exists()).toBe(true);
     const barBtns = w.findAll('.evaluation-ctabar button').map((b) => b.text());
-    expect(barBtns).toEqual(['继续练习', '返回', '核验完成']);
+    // CL-05/06：未结算仍由「核验完成」当唯一主按钮；返回动作文案与桌面统一
+    expect(barBtns).toEqual(['继续练习', '核验完成', '返回学习路径']);
+  });
+
+  it('已完成且有下一节 → 吸底条主操作对齐桌面：下一节 › 为主按钮，继续练习退为次按钮', async () => {
+    // CL-05（2027-01-01 走查）：此前 390 吸底条主按钮是「继续练习」，「下一节」只藏在 ⋮ 菜单，
+    // 与桌面页头（下一节=蓝色主按钮）主次相反。
+    apiGetMock.mockImplementation((url: string) => {
+      if (url === '/learning/tasks/t1') {
+        return Promise.resolve({ data: { status: 'completed', learningPathId: 'p1' } });
+      }
+      if (url === '/learning/paths/p1') {
+        return Promise.resolve({
+          data: {
+            milestones: [
+              { subtasks: [{ id: 't1', title: '本节', status: 'completed' }, { id: 't2', title: '下一节', status: 'todo' }] },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ data: null });
+    });
+    const w = mount(LearningEvaluationPage);
+    await flushPromises();
+
+    const next = w.find('.evaluation-ctabar .evaluation-ctabar__next');
+    expect(next.exists()).toBe(true);
+    expect(next.text()).toBe('下一节 ›');
+    expect(next.classes()).toContain('evaluation-ctabar__btn--primary');
+    const barBtns = w.findAll('.evaluation-ctabar button').map((b) => b.text());
+    expect(barBtns).toEqual(['下一节 ›', '继续练习', '返回学习路径']);
+    // 一屏只有一个主按钮：继续练习不再实心
+    const cont = w.findAll('.evaluation-ctabar button').find((b) => b.text() === '继续练习');
+    expect(cont?.classes()).not.toContain('evaluation-ctabar__btn--primary');
+    // 点击直达下一节并保留路径上下文
+    await next.trigger('click');
+    expect(pushMock).toHaveBeenCalledWith({ path: '/learn/t2', query: { pathId: 'p1' } });
   });
 
   it('探测失败按未结算处理，不改变既有入口', async () => {
