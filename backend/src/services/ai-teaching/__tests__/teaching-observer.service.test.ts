@@ -32,6 +32,7 @@ import {
   getTurnObservation,
   listTurnObservations,
   persistTurnObservation,
+  reconcileT1WithT2Judge,
   resolveObservationSkip,
   resolveTeachingObserverMode,
   TEACHING_OBSERVER_MAX_FAILURES,
@@ -98,10 +99,10 @@ beforeEach(() => {
 });
 
 describe('模式开关', () => {
-  it('TEACHING_OBSERVER_MODE 只有字面量 shadow 才启用；未设置 / 其它取值一律 off', () => {
+  it('TEACHING_OBSERVER_MODE 识别 shadow 与 on；未设置 / 其它取值一律 off', () => {
     expect(resolveTeachingObserverMode({ TEACHING_OBSERVER_MODE: 'shadow' })).toBe('shadow');
+    expect(resolveTeachingObserverMode({ TEACHING_OBSERVER_MODE: 'on' })).toBe('on');
     expect(resolveTeachingObserverMode({})).toBe('off');
-    expect(resolveTeachingObserverMode({ TEACHING_OBSERVER_MODE: 'on' })).toBe('off');
     expect(resolveTeachingObserverMode({ TEACHING_OBSERVER_MODE: 'Shadow' })).toBe('off');
     expect(resolveTeachingObserverMode({ TEACHING_OBSERVER_MODE: '1' })).toBe('off');
   });
@@ -110,8 +111,10 @@ describe('模式开关', () => {
 describe('跳过判据（退化回合不观测）', () => {
   const clean = { failureCount: 0, inFlight: false };
 
-  it('模式 off → 一律跳过（旁路能力默认不启用）', () => {
+  it('模式 off → 一律跳过（旁路能力默认不启用）；shadow / on 均放行', () => {
     expect(resolveObservationSkip(params(), 'off', clean)).toBe('mode-off');
+    expect(resolveObservationSkip(params(), 'shadow', clean)).toBeNull();
+    expect(resolveObservationSkip(params(), 'on', clean)).toBeNull();
   });
 
   it('恢复续讲 / 检查点作答 / 空文本 / 与上一条学习者消息相同 → 各自的跳过原因', () => {
@@ -412,5 +415,36 @@ describe('落库与读侧', () => {
     mockFindUnique.mockResolvedValueOnce({ revision: 6, payload: '{"selfAssessmentSignal":"low"}', createdAt: new Date() });
     const row = await getTurnObservation('sess-1', 6);
     expect(row?.observation).toEqual({ selfAssessmentSignal: 'low' });
+  });
+
+  it('reconcileT1WithT2Judge：检测 T1 虚高与 T2 过载分歧，缺失时安全回退 T1', () => {
+    expect(reconcileT1WithT2Judge({ t1Understanding: 0.85, t1LoadBand: 'flow', t2Judge: null })).toEqual({
+      effectivePreviousLoadBand: 'flow',
+      t2RoteParaphrase: false,
+      diverged: false,
+      divergenceReason: null,
+    });
+
+    expect(reconcileT1WithT2Judge({
+      t1Understanding: 0.85,
+      t1LoadBand: 'flow',
+      t2Judge: { understanding: 0.35, loadBand: 'flow', roteParaphrase: true, causalReasoning: false },
+    })).toEqual({
+      effectivePreviousLoadBand: 'flow',
+      t2RoteParaphrase: true,
+      diverged: true,
+      divergenceReason: 't1-inflated-vs-t2',
+    });
+
+    expect(reconcileT1WithT2Judge({
+      t1Understanding: 0.6,
+      t1LoadBand: 'flow',
+      t2Judge: { understanding: 0.4, loadBand: 'overload', roteParaphrase: false, causalReasoning: false },
+    })).toEqual({
+      effectivePreviousLoadBand: 'overload',
+      t2RoteParaphrase: false,
+      diverged: true,
+      divergenceReason: 't2-overload',
+    });
   });
 });

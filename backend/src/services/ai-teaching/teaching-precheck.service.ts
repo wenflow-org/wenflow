@@ -98,6 +98,8 @@ const BOOL_FIELDS = [
   ['help_request', 'helpRequest', 'helpConfidence'],
   ['reclaim_explanation_request', 'reclaimExplanationRequest', 'reclaimExplanationConfidence'],
   ['content_confusion', 'contentConfusion', 'contentConfusionConfidence'],
+  ['example_request', 'exampleRequest', 'exampleConfidence'],
+  ['rote_paraphrase', 'roteParaphrase', 'roteParaphraseConfidence'],
 ] as const;
 
 const CONFIDENCE_MIN = 0.75;
@@ -222,6 +224,10 @@ export function normalizeTeachingPrecheck(
     reclaimExplanationConfidence: 0,
     contentConfusion: false,
     contentConfusionConfidence: 0,
+    exampleRequest: false,
+    exampleConfidence: 0,
+    roteParaphrase: false,
+    roteParaphraseConfidence: 0,
   };
 
   for (const [key, boolField, confidenceField] of BOOL_FIELDS) {
@@ -344,6 +350,18 @@ function buildRequest(input: TeachingPrecheckInput): DecisionRequest {
           '学生是否在表示**没听懂老师刚讲的这段内容或材料本身**（如「我都不知道这是什么事」「什么意思，没看懂」）？'
           + '这是对讲解/材料的困惑，不是对某道题的困惑，也不是情绪挫败。'
           + '只是没答对题、或要求再练一次，给低概率。',
+      },
+      example_request: {
+        type: 'noul',
+        instructions:
+          '学生是否在**明确要求一个完整例子、完整示范或一步步演示**（如「给我举个完整例子」「演示一遍怎么做」）？'
+          + '抽象的「再讲讲」或直接要求出题做练习给低概率。',
+      },
+      rote_paraphrase: {
+        type: 'noul',
+        instructions:
+          '学生是否在**流畅复述定义、口号或老师刚说过的原话**，却没有结合具体情境给出自己的因果判断或依据？'
+          + '如果学生已经结合具体例子/情境给出了自己的推理、反例或判断，给低概率；短促敷衍应答（嗯/好）也给低概率。',
       },
     },
   };

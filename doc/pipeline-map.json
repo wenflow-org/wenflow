@@ -680,7 +680,7 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 15,
-          "ruleCount": 60,
+          "ruleCount": 62,
           "constraintCount": 14,
           "conditionalRuleCount": 50,
           "phases": [
@@ -721,7 +721,7 @@
           "artifactKind": "copy",
           "interactionMode": "turn",
           "contractFields": 0,
-          "ruleCount": 13,
+          "ruleCount": 16,
           "constraintCount": 5,
           "conditionalRuleCount": 0,
           "phases": [
@@ -2015,7 +2015,7 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 15,
-      "ruleCount": 60,
+      "ruleCount": 62,
       "constraintCount": 14,
       "conditionalRuleCount": 50,
       "phases": [
@@ -2058,7 +2058,7 @@
       "artifactKind": "copy",
       "interactionMode": "turn",
       "contractFields": 0,
-      "ruleCount": 13,
+      "ruleCount": 16,
       "constraintCount": 5,
       "conditionalRuleCount": 0,
       "phases": [
@@ -2855,7 +2855,7 @@
       ],
       "identity": "课堂回合的旁路观测器。你只读一轮课堂对话（学生本轮原话、老师本轮回复、此前几轮），",
       "inputs": 4,
-      "outputs": 2,
+      "outputs": 3,
       "params": {
         "temperature": 0,
         "maxTokens": 64000,
@@ -2865,7 +2865,7 @@
       "artifactKind": "extraction",
       "interactionMode": "snapshot",
       "contractFields": 0,
-      "ruleCount": 6,
+      "ruleCount": 7,
       "constraintCount": 2,
       "conditionalRuleCount": 0,
       "phases": [

@@ -23,6 +23,15 @@ export const TEACHING_OBSERVER_PROMPT = loadPromptFile('skill:teaching-observer'
 
 export type ObservedSelfAssessment = 'high' | 'medium' | 'low';
 export type ObservedAttemptOutcome = 'stuck' | 'partial' | 'wrong' | 'success';
+export type ObservedLoadBand = 'under' | 'flow' | 'hint' | 'overload' | 'unknown';
+
+export interface ObservedIndependentJudge {
+  understanding: number | null;
+  loadBand: ObservedLoadBand;
+  roteParaphrase: boolean;
+  causalReasoning: boolean;
+  note?: string;
+}
 
 export interface TurnObservationTranscriptTurn {
   role: 'teacher' | 'learner';
@@ -45,9 +54,11 @@ export interface TurnObservationInput {
 export interface TurnObservation {
   selfAssessmentSignal?: ObservedSelfAssessment;
   rsmAttempts?: Array<{ method: string; outcome: ObservedAttemptOutcome; evidence: string }>;
+  independentJudge?: ObservedIndependentJudge;
 }
 
 const SELF_ASSESSMENT_VALUES: ReadonlyArray<ObservedSelfAssessment> = ['high', 'medium', 'low'];
+const LOAD_BAND_VALUES: ReadonlyArray<ObservedLoadBand> = ['under', 'flow', 'hint', 'overload', 'unknown'];
 /** 与 teaching-turn normalizeRsmAttempts 同一套四值与兜底（shadow 对账要口径一致） */
 const ATTEMPT_OUTCOMES: ReadonlyArray<ObservedAttemptOutcome> = ['stuck', 'partial', 'wrong', 'success'];
 const MAX_ATTEMPTS = 6;
@@ -96,6 +107,25 @@ export function normalizeTurnObservation(parsed: unknown): TurnObservation {
         };
       });
     if (attempts.length > 0) result.rsmAttempts = attempts;
+  }
+  const rawJudge = record.independentJudge;
+  if (rawJudge && typeof rawJudge === 'object' && !Array.isArray(rawJudge)) {
+    const j = rawJudge as Record<string, unknown>;
+    const rawU = j.understanding;
+    const understanding = rawU === null || rawU === undefined
+      ? null
+      : (typeof rawU === 'number' && Number.isFinite(rawU) ? Math.max(0, Math.min(1, rawU)) : null);
+    const loadBand: ObservedLoadBand = LOAD_BAND_VALUES.includes(j.loadBand as ObservedLoadBand)
+      ? j.loadBand as ObservedLoadBand
+      : 'unknown';
+    const note = text(j.note, 200);
+    result.independentJudge = {
+      understanding,
+      loadBand,
+      roteParaphrase: j.roteParaphrase === true,
+      causalReasoning: j.causalReasoning === true,
+      ...(note ? { note } : {}),
+    };
   }
   return result;
 }

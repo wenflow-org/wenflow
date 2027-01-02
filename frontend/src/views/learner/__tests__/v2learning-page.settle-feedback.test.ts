@@ -521,4 +521,35 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     expect(askConfirm, '结束学习沿用既有确认').toHaveBeenCalled();
     w.unmount();
   });
+
+  it('close + met=false 即使旧会话带有陈旧 closureProposal，也不与缺口卡同时渲染', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_stale_closure', revision: 5, mode: 'resumed', opening: { message: '我们收个尾。' },
+    });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 5,
+      messages: [{ role: 'assistant', content: '我们收个尾。', timestamp: new Date().toISOString() }],
+      knowledgePoints: [{ id: 'kp1', name: '单一元素本原无法解释多样与变化', status: 'learning' }],
+      state: {
+        completionCandidate: true,
+        closureProposal: {
+          kind: 'lesson-complete',
+          title: '这一节可以结了',
+          lines: ['本课覆盖：单一元素本原无法解释多样与变化', '其中 0/1 个核心点由你自己独立答对'],
+          acceptLabel: '完成并结算',
+          declineLabel: '再练一会儿',
+          revision: 5,
+        },
+        lessonPhase: { phase: 'close', profile: 'dialogue', segments: [], passedPhases: [], gapKcs: ['单一元素本原无法解释多样与变化'] },
+        sessionArtifacts: {
+          lessonContract: { coreKcs: [{ name: '单一元素本原无法解释多样与变化' }], minIndependentEvidence: 1, minTurns: 0 },
+          lessonReport: { met: false, coveredKcs: [], missingKcs: ['单一元素本原无法解释多样与变化'], independentCount: 0, requiredIndependent: 1, teachingTurns: 5, exitTicket: { asked: false }, reasons: [] },
+        },
+      },
+    });
+    const w = await mountPage();
+    expect(w.find('.closure').exists(), '未达标时不应显示「这一节可以结了」收束确认卡').toBe(false);
+    expect(w.find('.ready--blocked').exists(), '未达标时应仅显示缺口卡').toBe(true);
+    w.unmount();
+  });
 });

@@ -201,6 +201,22 @@ update();
 </style><div class="wfa-roles">${rolesHtml}</div>${blocksHtml}</div>`;
   }
 
+  if (board.kind === 'viewpoint-clash') {
+    const qHtml = board.question ? `<div class="wfv-q">${escHtml(board.question)}</div>` : '';
+    const sidesHtml = board.sides.map((s) => {
+      const reasons = s.reasons.map((r) => `<li>${escHtml(r)}</li>`).join('');
+      return `<div class="wfv-side"><div class="wfv-label">${escHtml(s.label)}</div><div class="wfv-stance">${escHtml(s.stance)}</div><ul class="wfv-reasons">${reasons}</ul></div>`;
+    }).join('');
+    return `<div class="wfv-board"><style>
+.wfv-board{display:flex;flex-direction:column;gap:8px;color:var(--wf-ink);font-size:13px}
+.wfv-q{font-size:12.5px;font-weight:600;color:var(--wf-accent)}
+.wfv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
+.wfv-side{background:var(--wf-surface);border:1px solid var(--wf-border);border-radius:9px;padding:9px 11px}
+.wfv-label{font-weight:650;font-size:12.5px;margin-bottom:4px}.wfv-stance{font-size:12.5px;line-height:1.5}
+.wfv-reasons{margin:6px 0 0;padding-left:16px;font-size:12px;color:var(--wf-muted);line-height:1.5}
+</style>${qHtml}<div class="wfv-grid">${sidesHtml}</div></div>`;
+  }
+
   // hypothesis-toggle
   const togglesHtml = board.toggles.map((t) => (
     `<label class="wfh-toggle"><input type="checkbox" data-wf-toggle="${escHtml(t.id)}"${t.defaultOn ? ' checked' : ''} /><span>${escHtml(t.label)}</span></label>`

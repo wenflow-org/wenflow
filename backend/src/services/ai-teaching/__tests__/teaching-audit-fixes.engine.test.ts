@@ -482,7 +482,7 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
     expect(evaluateLessonContractGate(committed)).toMatchObject({ enforced: true, met: true })
   })
 
-  it('P1-7 复核（2026-12-18）：过载 + 0 独立证据 → met 仍 false，但只报告，不再拦收束；completionCandidate=true（终检仍不强发）', async () => {
+  it('P1-7 复核（2026-12-22 同源硬门）：过载 + 0 独立证据 → met 仍 false，与 finalize 409 硬门同源拦截 completionCandidate 与收束卡（终检仍不强发）', async () => {
     const contract: LessonContract = {
       version: 1,
       coreKcs: [
@@ -517,21 +517,22 @@ describe('审计修复 engine 接线（真实 processStudentMessage 链路）', 
 
     const committed = committedAt(0).teachingState as Record<string, unknown> & {
       completionCandidate?: boolean;
+      closureProposal?: unknown;
       sessionArtifacts?: {
         lessonReport?: { met?: boolean; overloadDowngraded?: boolean; relaxedByOverload?: boolean; effectiveRequiredIndependent?: number; independentCount?: number; requiredIndependent?: number };
         exitTicket?: unknown;
       };
     }
-    // 2026-12-18：met=false 只做诚实报告，不再作为完成/收束硬门；由教师提议 + 学员确认。
-    expect(committed.completionCandidate).toBe(true)
+    // 2026-12-22 恢复 finalize 409 LESSON_CONTRACT_NOT_MET 硬门后，引擎与收束卡同源拦截，避免蓝卡「这一节可以结了」与黄条缺口卡打架。
+    expect(committed.completionCandidate).toBe(false)
+    expect(committed.closureProposal ?? null).toBeNull()
     expect(committed.sessionArtifacts?.lessonReport).toMatchObject({
       met: false, overloadDowngraded: true, effectiveRequiredIndependent: 1,
       independentCount: 0, requiredIndependent: 2,
     })
     expect(committed.sessionArtifacts?.lessonReport?.relaxedByOverload).not.toBe(true)
-    // 过载下不强制发终检；没有证据也不影响收束卡出现。
+    // 过载下仍不强制发终检。
     expect(committed.sessionArtifacts?.exitTicket ?? null).toBeNull()
-    // evaluateLessonContractGate 仍可用于 VL/审计的只读事实；human finalize 不再拿它当 409 门。
     expect(evaluateLessonContractGate(committed)).toMatchObject({ enforced: true, met: false })
   })
 
@@ -912,5 +913,134 @@ describe('三课型结课 & 终检矩阵（full / compact / dialogue，真实 pr
       .sessionArtifacts?.lessonReport;
     expect(spineReport?.met).toBe(true);
     expect(spineReport?.independentKcs).toEqual([kcLabel]);
+  });
+
+  it('dialogue + close cap+1 但持久化契约 met=false：不下发收束卡、completionCandidate=false 且保留末尾练习追问', async () => {
+    const kcLabel = '单一元素本原无法解释多样与变化';
+    const unmetContract: LessonContract = {
+      version: 1,
+      coreKcs: [{ kcId: 'kc-1', name: kcLabel }],
+      minIndependentEvidence: 1,
+      minTurns: 3,
+      timeBudgetMin: null,
+      branchBudgets: { examplePerKc: 1, deeperTurns: 3, prerequisitePatches: 1, offTopicInClassTurns: 1 },
+    };
+    const trailingPrompt = '再换一种东西试一次：有人主张本原是土，这个说法卡在哪一头？先给判断，再指出卡在哪一步。';
+    const session = sessionRecord({
+      messages: MESSAGES_WITH_ANALYSIS,
+      knowledgeState: [{ name: kcLabel, status: 'learning', progress: 60 }],
+      teachingState: {
+        pendingCheckpoint: null,
+        checkpointHistory: [],
+        classroomContext: { stage: { current: 'teaching' } },
+        // dialogue close phaseTurns=4 (cap+1): 旧逻辑会绕过未达标契约强制放行收束卡并剪掉末尾追问。
+        lessonPhase: phaseState('close', { profile: 'dialogue', phaseTurns: 4, totalTurns: 10, segment: 1, segments: [SEGMENTS[0]] }),
+        awaitingLearnerResponse: true,
+        sessionArtifacts: { lessonContract: unmetContract },
+      },
+    });
+    mockClaimOperation.mockResolvedValue(claim(session));
+    mockTurnSkill.mockResolvedValue(turnSkillResult(
+      `这一步你已经抓住卡点。\n\n${trailingPrompt}`,
+      { isCompletionCandidate: true, awaitingLearnerResponse: true },
+    ));
+
+    const result = await processStudentMessage('sess-1', '不能，会被耗尽。', { operationClaim: claim(session) as never });
+
+    const committed = committedAt(0);
+    const state = committed.teachingState as Record<string, unknown>;
+    const lastAssistant = [...committed.messages].reverse().find((message) => message.role === 'assistant');
+    expect(result.isCompletion).toBe(false);
+    expect(result.closureProposal ?? null).toBeNull();
+    expect(state.completionCandidate).toBe(false);
+    expect(state.closureProposal ?? null).toBeNull();
+    expect(String(lastAssistant?.content || '')).toContain('再换一种东西试一次');
+  });
+
+  it('dialogue 课此前仅有一条 hinted 记录，后续新情境 unaided 通过（即使无 depthCheck）也记为 attempts=1 / independent=true', async () => {
+    const kcLabel = '哲学回答的对错须放在它面对的难题上判';
+    const dialogueContract: LessonContract = {
+      version: 1,
+      coreKcs: [{ kcId: 'kc-1', name: kcLabel }],
+      minIndependentEvidence: 1,
+      minTurns: 2,
+      timeBudgetMin: null,
+      branchBudgets: { examplePerKc: 1, deeperTurns: 3, prerequisitePatches: 1, offTopicInClassTurns: 1 },
+    };
+    mockTurnSkill.mockResolvedValue({
+      output: {
+        reply: '这一条你抓得很准，确实要先回到他们面对的那道题。',
+        analysis: {
+          understanding: 0.88,
+          engagement: 0.9,
+          confusionPoints: [],
+          studentNeed: 'answer',
+          ktEstimate: {
+            conceptMastery: [{
+              kcId: 'kc-1',
+              conceptKey: kcLabel,
+              mastery: 0.88,
+              independence: 'unaided',
+              evidence: '在当时时代背景下，无定开辟了另一个思考方向，去找更深的问题',
+            }],
+          },
+        },
+        knowledge: { currentPoint: kcLabel, points: [{ name: kcLabel, status: 'learning', progress: 80 }] },
+        control: { isCompletionCandidate: false },
+        pedagogy: { strategies: ['feedback'] },
+      },
+      success: true,
+      internal: { ext: { teachingTurnOutcome: { artifact: {
+        reply: '这一条你抓得很准，确实要先回到他们面对的那道题。',
+        analysis: {
+          understanding: 0.88,
+          engagement: 0.9,
+          confusionPoints: [],
+          studentNeed: 'answer',
+          ktEstimate: {
+            conceptMastery: [{
+              kcId: 'kc-1',
+              conceptKey: kcLabel,
+              mastery: 0.88,
+              independence: 'unaided',
+              evidence: '在当时时代背景下，无定开辟了另一个思考方向，去找更深的问题',
+            }],
+          },
+        },
+        knowledge: { currentPoint: kcLabel, points: [{ name: kcLabel, status: 'learning', progress: 80 }] },
+        control: { isCompletionCandidate: false },
+        pedagogy: { strategies: ['feedback'] },
+      } } } },
+    });
+    const session = sessionRecord({
+      messages: MESSAGES_WITH_ANALYSIS,
+      knowledgeState: [{ name: kcLabel, status: 'learning', progress: 50 }],
+      teachingState: {
+        classroomContext: { stage: { current: 'teaching' } },
+        lessonPhase: phaseState('transfer', { profile: 'dialogue', segments: [SEGMENTS[0]], phaseTurns: 2, totalTurns: 5 }),
+        sessionArtifacts: {
+          lessonContract: dialogueContract,
+          dialogueEvidence: [{
+            kcId: 'kc-1',
+            kcName: kcLabel,
+            evidence: '老师刚才说先看时代背景',
+            turn: 1,
+            at: '2026-12-20T00:00:00.000Z',
+            hinted: true,
+          }],
+        },
+      },
+    });
+    mockClaimOperation.mockResolvedValue(claim(session));
+
+    await processStudentMessage('sess-1', '在当时时代背景下，无定开辟了另一个思考方向，去找更深的问题而不是横向探索。', {
+      operationClaim: claim(session) as never,
+    });
+
+    const committed = committedAt(0).teachingState as {
+      sessionArtifacts?: { lessonReport?: { met?: boolean; independentKcs?: string[] } };
+    };
+    expect(committed.sessionArtifacts?.lessonReport?.independentKcs).toEqual([kcLabel]);
+    expect(committed.sessionArtifacts?.lessonReport?.met).toBe(true);
   });
 });

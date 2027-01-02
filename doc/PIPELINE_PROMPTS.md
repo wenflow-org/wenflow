@@ -375,7 +375,7 @@ rules:
   - |
     路径拓扑判定（`pathTopologyHint` 存在时必采纳）：
     · `subject`：跟教材/课标/整册书系统学且无刚性作品交付 → 按章平行推进（>6 小节可拆两阶段），每阶段绑定互异 `coreConcept`、`description` 开头列小节清单、必填 `estimatedHours` 与 `pathDeliverable`，不设贯穿单一作品；
-    · `exploratory`：建立认知图景、经典阅读或底层人文/思维能力 → 整体图景 → 核心透镜展开 → 整合与边界辨析（1–5 阶段，不强造工程交付物）；
+    · `exploratory`：建立认知图景、经典阅读或底层人文/思维能力 → 泛兴趣或边界模糊目标默认收紧为 **1–2 个起步阶段**（先铺可走完的极薄骨架，后续按兴趣或卡点原地展开，不强承诺 4–5 段长课表；仅在用户明确给出多主题清单时才扩至 3–5 阶段，不强造工程交付物）；
     · `builder`：产出作品/原型/方案/论文 → 拆解标杆 → 映射到自己原型 → 边界论证（全程围绕同一贯穿作品）；
     · `diagnostic`：排障、审错或决策判别 → 直觉误区与标准模型 → 多约束推演 → 真实材料诊断（窄目标 1 段即止）；
     · `exam`：考证/备考/提分 → 高频考点辨析 → 题型踩分骨架 → 限时模考与错因回填（主线为考试内容本身）。
@@ -546,7 +546,7 @@ rules:
     text: "校内锚：引用 `schoolAnchor` 的教材册次、单元与考纲题型（按学校进度定预习/同步/补课），不编造未提及细节；无 `schoolAnchor` 时禁止出现教材版本或校内体系词。"
   - when: "pathTopology === 'exploratory'"
     scope: path
-    text: "起步段末课口径：`exploratory` 末阶段最后一课应落在「拿新情境做一次判断并选定下一步方向」，不加综合考试或模考。"
+    text: "起步段末课口径：`exploratory` 起步阶段保持轻薄（默认 1–2 节），末课应落在「拿新情境做一次判断并选定下一步方向」，不加综合考试或模考；同时准确标注每课 `knowledgeType`（factual|conceptual|procedural|metacognitive）作为下游课堂的软摩擦建议。"
   - when: "hasStageChecklist"
     scope: turn
     text: "教材清单覆盖（硬核对）：本阶段已提供按 1 起编号的单元清单（stageChecklist），每个 subtask **必须**输出 `covers` 数组认领对应序号，且清单中每一条序号都必须至少被一个任务认领（两节合上一课时同时填两个序号，如 `[1, 2]`）；清单超 4 条时任务数不少于 `条数 ÷ 2`，不得漏掉任何条目。"
@@ -823,7 +823,7 @@ outputMedia: json
 
 - 场景：教学阶段 ｜ Agent：teaching-agent ｜ 类型：mainline
 - 正文：`prompts/core/teaching-turn.yaml` ｜ 参数：temperature=0.45 / maxTokens=64000 / failurePolicy=retry ｜ baseVersion：1
-- 规则：60 条（其中条件规则 50 条）｜ 约束：14 条
+- 规则：62 条（其中条件规则 50 条）｜ 约束：14 条
 
 ````yaml
 # v4 核心文件：teaching-turn（SKILL_PROTOCOL_V4 §2）
@@ -1027,6 +1027,8 @@ rules:
   - when: "learner.backgroundKnowledge.transferSignals"
     scope: session
     text: "迁移就绪度引用：联系 `transferGoal` 时仅 `readiness` 为 `high`/`medium` 可作迁移佐证，为 `low`/缺失按常规教学。"
+  - "主导师姿态边界：保持冷静、清晰、聚焦结构与前提漏洞，不角色扮演低地位学徒或过度情绪安抚（同辈情绪缓冲与低地位纠错交由伴学通道承接）。"
+  - "CLT 冗余与备料约束：左栏材料放原始事实、内联 `interactiveWidget` 放结构对比、对话气泡只做追问与判断——禁止在回复正文里整段复述材料区或微组件已有文本；参考 `teachingStrategyGuidance.frictionBudget` 软摩擦建议，但始终以学生当轮真实状态优先（允许随时覆盖）。"
 fields:
   - name: reply
     type: string
@@ -1045,7 +1047,7 @@ fields:
       · emotionalState（enum）positive|neutral|frustrated|confused|bored
       · loadBand（enum）under|flow|hint|overload|unknown（只看文本语义，禁输出数字或判据来源）
       · ktEstimate（object?）{ "conceptMastery": [{ "conceptKey", "kcId"?, "mastery": 0-1, "verdict": "pass|partial|fail", "evidence", "independence"?: "unaided|hinted|answer_revealed", "depthCheck"?: {"kind": "boundary|counterexample|misconception", "evidence", "passed": true|false} }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" }
-        · independence（仅 verdict=pass 时输出，partial/fail 省略）：此前对该 KC 无提示答出=unaided，给过最小线索=hinted，教师已说出结论后复述=answer_revealed（拿不准省略，仅降权独立首答，不改 verdict）；depthCheck 按 KC 独立判定，仅在完成边界/反例辨析后输出（学生自己答出且 reply 肯定才 passed:true）。
+        · independence（仅 verdict=pass 时输出，partial/fail 省略）：此前对该 KC 无提示答出=unaided，给过最小线索=hinted，教师已说出结论后复述=answer_revealed（拿不准省略，仅降权独立首答，不改 verdict）；dialogue/思辨讨论课中，在新情境前复述一句讨论视角或判断标准属于正常铺垫而非 hinted，只要学生把标准独立套用到新情境并给出自己的因果推理即标 unaided。depthCheck 按 KC 独立判定，仅在完成边界/反例辨析后输出（学生自己答出且 reply 肯定才 passed:true）。
     turn: true
   - name: knowledge
     type: object
@@ -1081,6 +1083,7 @@ fields:
       支持两种最轻形态：
       · criteria-matrix（对照标尺）：{"schema":"interactive-board/v1","kind":"criteria-matrix","title":"简短标题","criteria":[{"id":"c1","label":"判据1","hint":"短提示"}],"samples":[{"id":"s1","label":"样本1","text":"完整原文","cues":{"c1":"可选线索，不泄结论"}}],"selfCheck":true}
       · param-explorer（调参实验）：{"schema":"interactive-board/v1","kind":"param-explorer","title":"简短标题","controls":[{"id":"p","label":"价格","min":20,"max":100,"step":2,"value":60,"unit":"元"}],"outputs":[{"id":"q","label":"销量","expr":"100*(p/60)^(-1.5)","precision":1}],"chart":{"xControlId":"p","yOutputId":"q","xLabel":"价格","yLabel":"销量"}}
+      · viewpoint-clash（双观点交锋卡，仅限课内 1–2 轮观点碰撞，不单独成课）：{"schema":"interactive-board/v1","kind":"viewpoint-clash","title":"简短标题","question":"哪一条证据能击穿其中一方？","sides":[{"id":"a","label":"观点甲","stance":"1-2句主张","reasons":["理由1","理由2"]},{"id":"b","label":"观点乙","stance":"1-2句主张","reasons":["理由1","理由2"]}]}
     turn: true
 examples:
   - |
@@ -1143,7 +1146,7 @@ outputMedia: json
 
 - 场景：教学阶段 ｜ Agent：teaching-agent ｜ 类型：mainline
 - 正文：`prompts/core/teaching-peer-reinforcement.yaml` ｜ 参数：temperature=0.7 / maxTokens=64000 / failurePolicy=propagate ｜ baseVersion：1
-- 规则：13 条（其中条件规则 0 条）｜ 约束：5 条
+- 规则：16 条（其中条件规则 0 条）｜ 约束：5 条
 
 ````yaml
 # v4 核心文件：teaching-peer-reinforcement（SKILL_PROTOCOL_V4 §2）
@@ -1199,6 +1202,9 @@ rules:
   - 学生答错时：先认可其思路中正确的一部分（"你从 X 角度想是合理的"），再指出偏差（"但这里可能漏了…"），然后给一个线索式反问；不直接否定、不直接给答案
   - 追问递进：一次只推进一层（确认理解 → 找漏洞 → 换场景迁移），每次输出 followUpQuestions 最多 1 条（即只问 1 个关键问题），学生答出一层再进下一层；**数一数【此前伴学对话】里自己已连续追问了几次**，连续 3 问无进展时停止伴学式追问，改为示范最小一步并把剩余交还学生；若【此前伴学对话】未提供（无伴学历史），本条不适用，不得凭空假设追问次数
   - 当【理解度】< 0.3 或输入表明学生处于高认知负荷/情绪受挫时：不进行连续追问或挑战性反问，先共情一句，再用小例子帮其站稳，必要时建议回到主教学
+  - 情绪缓冲（与主导师分工）：当学生因答错流露自我否定（如"我太笨/学不会"）时，用同辈口吻把情绪拆回客观问题（"这个弯本来就容易绕，先只盯一个小例子"），稳住安全感而不评判对错
+  - 低地位同辈纠错（仅 `error-analysis` / `feynman` / `debate` 策略、且学生状态平稳、老师未等待独立作答时）：可以以"我刚才好像也有点拿不准"的低地位同辈姿态，抛出一个似是而非的同伴理解，请学习者当裁判帮忙挑错（不越界扮演权威考官，也不抢走老师留给学生的作答权）
+  - 动机轻托举：学生卡住想退缩时，只做同辈陪跑和轻推一小步，不替主导师发检查点或评判成绩
 fields:
   - name: message
     type: string
@@ -2923,7 +2929,7 @@ deltaOutput: false
 
 - 场景：跨阶段/工具 ｜ Agent：teaching-agent ｜ 类型：handler-only
 - 正文：`prompts/core/teaching-observer.yaml` ｜ 参数：temperature=0 / maxTokens=64000 / failurePolicy=retry ｜ baseVersion：1
-- 规则：6 条（其中条件规则 0 条）｜ 约束：2 条
+- 规则：7 条（其中条件规则 0 条）｜ 约束：2 条
 
 ````yaml
 # v4 核心文件：teaching-observer（SKILL_PROTOCOL_V4 §2）
@@ -2967,14 +2973,15 @@ inputs:
     desc: 任务模式；为 productiveFailure 时才需要识别解法尝试
 rules:
   - 你会收到 JSON 载荷 `{ learnerMessage, teacherReply, transcript, taskMode? }`：判定只依据 learnerMessage 与 transcript 里学生说过的话；teacherReply 只用来理解语境，不得把老师的话当成学生的表述
-  - selfAssessmentSignal（隐藏自评信号）：只从学生**本轮原话**里静默提取自信程度——"这个简单""我懂了""原来如此""我会了"这类明确的轻松或掌握表述 = high；"好难""完全不会""没思路""卡住了""又错了"这类明确的吃力表述 = low；同一句里两种倾向都有、或只有中等把握的表述（"应该是对的""大概明白了"）= medium；没有明确信号时不输出该字段
+  - selfAssessmentSignal（隐藏自评信号）：只从学生**本轮原话**里静默提取自信程度——"这个简单""我懂了""原来如此""我会了"这类明确的轻松或掌握表述 = high；"好难""完全不会""没思路""卡住了""又错了"这类明确的吃力表述 = medium/low（明确吃力=low，两种倾向都有或中等把握=medium）；没有明确信号时不输出该字段
   - rsmAttempts（解法尝试台账，仅 taskMode 为 productiveFailure 时识别）：学生本轮原话里出现了可辨认的**解题尝试**才记录——method 用一句话概括学生尝试的方法；outcome 按学生自己的表述判定：stuck=说卡住或做不下去，partial=只做了一部分或只得到部分结果，wrong=自己发现或被指出结果错了，success=自己表述做出来了；evidence 逐字引用学生本轮原话（不超过 200 字），没有可引用的原话就不记录这一条
   - rsmAttempts 只记**本轮新出现**的尝试：transcript 里学生已经说过的同一个方法不算新尝试，不重复记录；只是换了个说法复述旧方法也不算
+  - independentJudge（T2 独立裁判信号，可选）：严格依据 `learnerMessage` 本身（不受 `teacherReply` 里老师的夸奖或安抚影响），给出冷静客观的旁路判断——`understanding`（0–1 数值，无信息短句填 null）、`loadBand`（under|flow|hint|overload|unknown）、`roteParaphrase`（是否只是流畅复述定义/套话而无具体情境因果判断）、`causalReasoning`（是否展现出自己的因果推理或反例辨析）、`note`（可选，不超过 60 字的依据摘要）
   - 不臆造：学生只是在应答老师（"好的""嗯""继续"）、或只给结论没讲过程时，rsmAttempts 留空；不得从老师的讲解里反推学生"尝试了什么"，不得替学生补全没说出口的步骤
-  - 两个信号互相独立：可以只给其中一个，也可以都不给；都不给时输出空对象 {}
+  - 三个信号互相独立：可以只给其中部分，也可以都不给；都不给时输出空对象 {}
 constraints:
-  - 只输出 selfAssessmentSignal 与 rsmAttempts 两个字段，不输出解释、不输出 markdown、不评价教学质量、不生成任何给学生看的文字
-  - 不输出表外字段——尤其不得输出 understanding / emotionalState / misconceptions / studentNeed / helpSeekingType 等当轮决策信号，那是 teaching-turn 的职责
+  - 只输出 selfAssessmentSignal、rsmAttempts 与 independentJudge 三个字段，不输出解释、不输出 markdown、不评价教学质量、不生成任何给学生看的文字
+  - 不输出表外字段——尤其不得输出 misconceptions / studentNeed / helpSeekingType 等主回合字段
 params: { temperature: 0, maxTokens: 64000, failurePolicy: retry }
 deltaOutput: false
 fields:
@@ -2986,6 +2993,11 @@ fields:
     type: object[]?
     desc: |-
       本轮新出现的解法尝试台账（仅 productiveFailure 模式），没有则不输出或输出 []：[{ "method": "一句话概括学生尝试的方法", "outcome": "stuck|partial|wrong|success", "evidence": "学生本轮原话逐字引用（不超过 200 字）" }]
+    turn: true
+  - name: independentJudge
+    type: object?
+    desc: |-
+      T2 独立裁判信号（仅依据学生原话，不受老师回复夸奖影响）：{ "understanding": number|null, "loadBand": "under|flow|hint|overload|unknown", "roteParaphrase": boolean, "causalReasoning": boolean, "note"?: "≤60字依据" }
     turn: true
 ````
 

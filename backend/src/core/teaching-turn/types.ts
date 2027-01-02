@@ -92,6 +92,16 @@ export interface TeachingPrecheck {
    */
   contentConfusion?: boolean;
   contentConfusionConfidence?: number;
+  /**
+   * 学生明确要求一个完整例子 / 完整示范 / 一步步演示（当轮直达 `demonstrate` 姿态，零一轮滞后）。
+   */
+  exampleRequest?: boolean;
+  exampleConfidence?: number;
+  /**
+   * 学生在流畅复述定义、口号或老师刚说过的原话，但没有结合具体情境给出自己的因果判断或依据。
+   */
+  roteParaphrase?: boolean;
+  roteParaphraseConfidence?: number;
 }
 
 /**
@@ -425,7 +435,7 @@ export interface TeachingTurnInput {
     lockMasteryPromotion?: boolean;
     /** 代码仲裁后的唯一本轮对话姿态主指令（优先级高于普通平级规则） */
     turnDirective?: {
-      source: 'verdict' | 'schemaChange' | 'emotionalDistress' | 'answerSeeking' | 'perfunctory' | 'lessonPhase';
+      source: 'verdict' | 'schemaChange' | 'emotionalDistress' | 'answerSeeking' | 'perfunctory' | 'challenge' | 'lessonPhase';
       directive: string;
     } | null;
     /**

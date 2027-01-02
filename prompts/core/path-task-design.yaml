@@ -95,7 +95,7 @@ rules:
     text: "校内锚：引用 `schoolAnchor` 的教材册次、单元与考纲题型（按学校进度定预习/同步/补课），不编造未提及细节；无 `schoolAnchor` 时禁止出现教材版本或校内体系词。"
   - when: "pathTopology === 'exploratory'"
     scope: path
-    text: "起步段末课口径：`exploratory` 末阶段最后一课应落在「拿新情境做一次判断并选定下一步方向」，不加综合考试或模考。"
+    text: "起步段末课口径：`exploratory` 起步阶段保持轻薄（默认 1–2 节），末课应落在「拿新情境做一次判断并选定下一步方向」，不加综合考试或模考；同时准确标注每课 `knowledgeType`（factual|conceptual|procedural|metacognitive）作为下游课堂的软摩擦建议。"
   - when: "hasStageChecklist"
     scope: turn
     text: "教材清单覆盖（硬核对）：本阶段已提供按 1 起编号的单元清单（stageChecklist），每个 subtask **必须**输出 `covers` 数组认领对应序号，且清单中每一条序号都必须至少被一个任务认领（两节合上一课时同时填两个序号，如 `[1, 2]`）；清单超 4 条时任务数不少于 `条数 ÷ 2`，不得漏掉任何条目。"

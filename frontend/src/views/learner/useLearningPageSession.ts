@@ -584,7 +584,7 @@ export function useLearningPageSession(rt: LearningPageRuntime, stage: LearningP
             if (
               restoredClosure
               && detail.state?.completionCandidate === true
-              && !completed.value
+              && !completed.value && stage.canCompleteLesson.value
               && restoredClosure.revision !== closureDeclinedRevision.value
             ) {
               closureProposal.value = restoredClosure;

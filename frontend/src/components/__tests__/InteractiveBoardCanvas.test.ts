@@ -144,4 +144,27 @@ describe('InteractiveBoardCanvas', () => {
     expect(wrapper.text()).toContain('求患病率');
     expect(consumeBoardInteraction()).toContain('聚焦角色「已知」');
   });
+
+  it('renders both sides and records pick-side interaction in viewpoint-clash', async () => {
+    const wrapper = mount(InteractiveBoardCanvas, {
+      props: {
+        board: {
+          schema: 'interactive-board/v1',
+          kind: 'viewpoint-clash',
+          title: '本原争鸣',
+          question: '哪一条证据能击穿其中一方？',
+          sides: [
+            { id: 'water', label: '泰勒斯：水为本原', stance: '万物源自水。', reasons: ['生命离不开水', '水能变气与冰'] },
+            { id: 'apeiron', label: '阿那克西曼德：无定', stance: '本原无固定形态。', reasons: ['单一元素不能生对立物'] },
+          ],
+        },
+      },
+    });
+    expect(wrapper.text()).toContain('哪一条证据能击穿其中一方？');
+    expect(wrapper.text()).toContain('泰勒斯：水为本原');
+    expect(wrapper.text()).toContain('阿那克西曼德：无定');
+    const critiqueBtn = wrapper.find('[data-wf-side="water"] .wfi-clash__btn--critique');
+    await critiqueBtn.trigger('click');
+    expect(consumeBoardInteraction()).toContain('挑漏洞「泰勒斯：水为本原」');
+  });
 });

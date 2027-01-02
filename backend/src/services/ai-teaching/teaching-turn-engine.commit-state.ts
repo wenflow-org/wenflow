@@ -291,6 +291,9 @@ export async function prepareCommitState(ctx: TeachingTurnCommitInput): Promise<
     // 收尾循环打断：streak 跨回合继承；强制放行过的课，收束入口（evaluateSessionClosable）
     // 依 closureLoopBreakReleased / completionGateRelease 同步放行，避免「引擎放完成、confirm_task 409」的僵局。
     teachingState.closureRepeatStreak = closureRepeatStreak;
+    teachingState.roteParaphraseStreak = ctx.precheck?.roteParaphrase === true
+      ? (Number(previousTeachingState.roteParaphraseStreak) || 0) + 1
+      : 0;
     if (forcedCompletionLoopBreak) teachingState.closureLoopBreakReleased = true;
     const completionGateRelease = forcedCompletionLoopBreak ? 'forced-loop-break' : null;
     if (completionGateRelease) teachingState.completionGateRelease = completionGateRelease;

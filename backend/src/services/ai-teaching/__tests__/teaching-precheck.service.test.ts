@@ -126,6 +126,29 @@ describe('normalizeTeachingPrecheck', () => {
       helpRequest: false,
     });
   });
+
+  it('example_request / rote_paraphrase 按 0.75 阈值截断', () => {
+    expect(normalizeTeachingPrecheck({
+      need: choice('explain'),
+      example_request: answer(0.75),
+      rote_paraphrase: answer(0.74),
+    })).toMatchObject({
+      exampleRequest: true,
+      exampleConfidence: 0.75,
+      roteParaphrase: false,
+      roteParaphraseConfidence: 0.74,
+    });
+
+    expect(normalizeTeachingPrecheck({
+      need: choice('continue'),
+      example_request: answer(0.2),
+      rote_paraphrase: answer(0.88),
+    })).toMatchObject({
+      exampleRequest: false,
+      roteParaphrase: true,
+      roteParaphraseConfidence: 0.88,
+    });
+  });
 });
 
 describe('applyBoardPresenceGate', () => {

@@ -146,6 +146,13 @@
       @interact="onChildInteract"
     />
 
+    <!-- 7. viewpoint-clash -->
+    <ViewpointClashBoard
+      v-else-if="board.kind === 'viewpoint-clash'"
+      :board="board"
+      @interact="onChildInteract"
+    />
+
     <!-- 操作后仅显示轻量动作按钮，不常驻解释文字 -->
     <div v-if="syncedHint" class="wfi-sync">
       <button
@@ -166,6 +173,7 @@ import {
 } from '@/utils/interactiveBoardMath';
 import CriteriaMatrixBoard from '@/components/interactive-board/CriteriaMatrixBoard.vue';
 import TextAnatomyBoard from '@/components/interactive-board/TextAnatomyBoard.vue';
+import ViewpointClashBoard from '@/components/interactive-board/ViewpointClashBoard.vue';
 import { lastBoardTelemetry, recordBoardInteraction, requestBoardSubmit } from '@/utils/boardTelemetry';
 
 const props = withDefaults(defineProps<{ board: InteractiveBoardV1; dark?: boolean }>(), { dark: false });

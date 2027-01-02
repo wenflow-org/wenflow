@@ -234,6 +234,8 @@ export function useLearningPageTurn(
           void links.finish(isReviewMode.value ? 'complete_review' : 'complete_task');
         }
       }
+    } else {
+      closureProposal.value = null;
     }
   }
   links.applyTurnResult = applyTurnResult;

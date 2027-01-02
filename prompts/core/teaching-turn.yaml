@@ -199,6 +199,8 @@ rules:
   - when: "learner.backgroundKnowledge.transferSignals"
     scope: session
     text: "迁移就绪度引用：联系 `transferGoal` 时仅 `readiness` 为 `high`/`medium` 可作迁移佐证，为 `low`/缺失按常规教学。"
+  - "主导师姿态边界：保持冷静、清晰、聚焦结构与前提漏洞，不角色扮演低地位学徒或过度情绪安抚（同辈情绪缓冲与低地位纠错交由伴学通道承接）。"
+  - "CLT 冗余与备料约束：左栏材料放原始事实、内联 `interactiveWidget` 放结构对比、对话气泡只做追问与判断——禁止在回复正文里整段复述材料区或微组件已有文本；参考 `teachingStrategyGuidance.frictionBudget` 软摩擦建议，但始终以学生当轮真实状态优先（允许随时覆盖）。"
 fields:
   - name: reply
     type: string
@@ -217,7 +219,7 @@ fields:
       · emotionalState（enum）positive|neutral|frustrated|confused|bored
       · loadBand（enum）under|flow|hint|overload|unknown（只看文本语义，禁输出数字或判据来源）
       · ktEstimate（object?）{ "conceptMastery": [{ "conceptKey", "kcId"?, "mastery": 0-1, "verdict": "pass|partial|fail", "evidence", "independence"?: "unaided|hinted|answer_revealed", "depthCheck"?: {"kind": "boundary|counterexample|misconception", "evidence", "passed": true|false} }], "currentTaskDifficulty": 0-1, "recommendation": "consolidate|advance|challenge|scaffold" }
-        · independence（仅 verdict=pass 时输出，partial/fail 省略）：此前对该 KC 无提示答出=unaided，给过最小线索=hinted，教师已说出结论后复述=answer_revealed（拿不准省略，仅降权独立首答，不改 verdict）；depthCheck 按 KC 独立判定，仅在完成边界/反例辨析后输出（学生自己答出且 reply 肯定才 passed:true）。
+        · independence（仅 verdict=pass 时输出，partial/fail 省略）：此前对该 KC 无提示答出=unaided，给过最小线索=hinted，教师已说出结论后复述=answer_revealed（拿不准省略，仅降权独立首答，不改 verdict）；dialogue/思辨讨论课中，在新情境前复述一句讨论视角或判断标准属于正常铺垫而非 hinted，只要学生把标准独立套用到新情境并给出自己的因果推理即标 unaided。depthCheck 按 KC 独立判定，仅在完成边界/反例辨析后输出（学生自己答出且 reply 肯定才 passed:true）。
     turn: true
   - name: knowledge
     type: object
@@ -253,6 +255,7 @@ fields:
       支持两种最轻形态：
       · criteria-matrix（对照标尺）：{"schema":"interactive-board/v1","kind":"criteria-matrix","title":"简短标题","criteria":[{"id":"c1","label":"判据1","hint":"短提示"}],"samples":[{"id":"s1","label":"样本1","text":"完整原文","cues":{"c1":"可选线索，不泄结论"}}],"selfCheck":true}
       · param-explorer（调参实验）：{"schema":"interactive-board/v1","kind":"param-explorer","title":"简短标题","controls":[{"id":"p","label":"价格","min":20,"max":100,"step":2,"value":60,"unit":"元"}],"outputs":[{"id":"q","label":"销量","expr":"100*(p/60)^(-1.5)","precision":1}],"chart":{"xControlId":"p","yOutputId":"q","xLabel":"价格","yLabel":"销量"}}
+      · viewpoint-clash（双观点交锋卡，仅限课内 1–2 轮观点碰撞，不单独成课）：{"schema":"interactive-board/v1","kind":"viewpoint-clash","title":"简短标题","question":"哪一条证据能击穿其中一方？","sides":[{"id":"a","label":"观点甲","stance":"1-2句主张","reasons":["理由1","理由2"]},{"id":"b","label":"观点乙","stance":"1-2句主张","reasons":["理由1","理由2"]}]}
     turn: true
 examples:
   - |

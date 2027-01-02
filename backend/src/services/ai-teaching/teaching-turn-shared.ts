@@ -26,6 +26,8 @@ import type { TeachingTurnInput } from '../../skills/teaching-turn';
 import type { AnchorProbePlan } from '../learner/anchor-probe';
 import { buildAnchorPromptTarget, type AnchorPromptTarget } from './anchor-probe-emit';
 import { deriveTurnMoveSignals, resolveTurnMove } from './turn-move';
+import { getLatestIndependentJudge, reconcileT1WithT2Judge } from './teaching-observer.service';
+import { logger } from '../../utils/logger';
 import { buildMaterialCoverage, buildRecentTeachingContext } from './teaching-recent-context';
 import type { TeachingPrecheck, TeachingTurnOutput } from '../../skills/teaching-turn';
 
@@ -198,6 +200,30 @@ export async function buildTeachingTurnInput(
   // 与姿态（move，仍只进日志）。此前的两套 if/else 已收敛到 turn-move.ts，
   // 等价性由 __tests__/arbiter-equivalence.test.ts 穷举对照钉住。
   const derived = deriveTurnMoveSignals(session.messages);
+  const latestAssistantAnalysis = [...session.messages]
+    .reverse()
+    .find((item) => item.role === 'assistant')?.analysis as { understanding?: unknown } | undefined;
+  const t1Understanding = typeof latestAssistantAnalysis?.understanding === 'number'
+    ? latestAssistantAnalysis.understanding
+    : null;
+  const latestT2Judge = process.env.TEACHING_ROUTING_V2 !== '0'
+    ? await getLatestIndependentJudge(session.id)
+    : null;
+  const t2Reconciled = reconcileT1WithT2Judge({
+    t1Understanding,
+    t1LoadBand: derived.previousLoadBand,
+    t2Judge: latestT2Judge,
+  });
+  if (t2Reconciled.diverged) {
+    logger.info('[t1-vs-t2-judge-diff]', {
+      sessionId: session.id,
+      reason: t2Reconciled.divergenceReason,
+      t1Understanding,
+      t1LoadBand: derived.previousLoadBand,
+      t2Judge: latestT2Judge,
+    });
+  }
+  const persistedRoteStreak = Number((teachingState as Record<string, unknown>).roteParaphraseStreak ?? 0);
   const turnDecision = resolveTurnMove({
     precheck: options.behaviorPrecheck ?? options.precheck,
     // 基准值：硬闸在 turn-move 内部压平（skipAssessmentRequest → false）
@@ -209,7 +235,8 @@ export async function buildTeachingTurnInput(
     activeHypothetical: options.activeHypothetical === true,
     frustratedStreak: Number(teachingState.learnerStateContext?.frustratedStreak ?? 0),
     confusedStreak: derived.confusedStreak,
-    previousLoadBand: derived.previousLoadBand,
+    roteParaphraseStreak: Math.max(persistedRoteStreak, t2Reconciled.t2RoteParaphrase ? 1 : 0),
+    previousLoadBand: t2Reconciled.effectivePreviousLoadBand,
     previousStudentNeed: derived.previousStudentNeed,
     learnerMessage: [...session.messages].reverse().find((item) => item.role === 'user')?.content,
     isFirstTeachingTurn: derived.isFirstTeachingTurn,

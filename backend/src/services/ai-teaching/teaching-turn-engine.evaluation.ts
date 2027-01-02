@@ -115,7 +115,12 @@ export async function evaluateTurnPostSkill(ctx: TeachingTurnInvokedState): Prom
     | null
     | undefined;
   // 恢复续讲首回合不触发伴学（无学生新输入，伴学模拟"同学插话"无意义）
-  const peerTriggered = !isResumeContinue && peerTriggerService.shouldTrigger(session, teachingOutput, message, precheck);
+  const peerTriggerReason = isResumeContinue
+    ? null
+    : typeof peerTriggerService.evaluateReason === 'function'
+      ? peerTriggerService.evaluateReason(session, teachingOutput, message, precheck)
+      : (peerTriggerService.shouldTrigger(session, teachingOutput, message, precheck) ? 'model-control' : null);
+  const peerTriggered = peerTriggerReason !== null;
   // 恢复续讲无学生输入：后续所有 learnerMessage 语义统一为空，避免 teaching-turn 把伪输入当本轮反馈
   const effectiveLearnerMessage = isResumeContinue ? '' : message;
   let peerMessage: string | undefined;
@@ -132,11 +137,17 @@ export async function evaluateTurnPostSkill(ctx: TeachingTurnInvokedState): Prom
         // 伴学调用在早发之后，最长数秒：先给前端一条阶段提示（无内容/不阻塞）。
         emitTeachingTurnProgress('peer');
         const peerHistory = collectPeerHistory(session.messages);
+        const awaitingLearner = teachingOutput.control?.awaitingLearnerResponse === true;
+        const selectedStrategy = peerTriggerReason === 'emotional-distress'
+          ? 'encourage'
+          : peerTriggerReason === 'peer-critique' && !awaitingLearner
+            ? 'error-analysis'
+            : pickPeerStrategy(teachingOutput.analysis.cognitiveLevel, {
+                awaitingLearnerResponse: awaitingLearner,
+              });
         const peerInput = {
           topic: session.topic,
-          strategy: pickPeerStrategy(teachingOutput.analysis.cognitiveLevel, {
-            awaitingLearnerResponse: teachingOutput.control?.awaitingLearnerResponse === true,
-          }),
+          strategy: selectedStrategy,
           studentMessage: message,
           tutorLatestReply: teachingOutput.reply,
           tutorContext: updatedMessages.slice(-6).map((item: TeachingSessionMessage) => ({

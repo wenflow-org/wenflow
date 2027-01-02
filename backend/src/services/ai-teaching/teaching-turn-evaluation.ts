@@ -329,8 +329,12 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
         const kcKey = kcName.trim().toLowerCase();
         const priorForKc = dialogueEvidence.filter((existing) => existing.kcName.trim().toLowerCase() === kcKey);
         const priorUnaidedCount = priorForKc.filter((existing) => existing.hinted !== true && existing.answerRevealed !== true).length;
-        // 仅当本次为无提示 + 通过深度边界验证、且此前从未有过无提示记录（先前仅受提示/补课影响）时，不继承旧提示轮次
-        const priorAttempts = (!hinted && depthChecked && priorUnaidedCount === 0)
+        // 仅当本次为无提示且此前从未有过无提示记录（先前仅受提示/补课影响）时，不继承旧提示轮次
+        // （TEACHING_ROUTING_V2=0 回退为旧口径：还要求当轮带 depthChecked）。
+        const unbindDialoguePriorHint = process.env.TEACHING_ROUTING_V2 !== '0'
+          ? (!hinted && priorUnaidedCount === 0)
+          : (!hinted && depthChecked && priorUnaidedCount === 0);
+        const priorAttempts = unbindDialoguePriorHint
           ? 0
           : priorForKc.length;
         dialogueEvidence.push({
@@ -501,7 +505,12 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
     || teachingOutput.analysis?.studentNeed === 'deeper'
     || teachingOutput.analysis?.studentNeed === 'prerequisite_gap'
     || (Array.isArray(teachingOutput.analysis?.confusionPoints) && teachingOutput.analysis.confusionPoints.length > 0);
-  const wouldComplete = completionSignal && !exitTicketBlocked;
+  const contractBlocked = session.mode !== 'review'
+    && session.mode !== 'extension'
+    && contractGateActive
+    && !contractEvaluation.met
+    && !overloadRelaxedForContract;
+  const wouldComplete = completionSignal && !exitTicketBlocked && !contractBlocked;
   const closureGate: ClosureGateDecision = { defer: false, reason: null, questionKey: null };
   const phaseTurns = Number((phaseView?.state as { phaseTurns?: unknown } | undefined)?.phaseTurns) || 0;
   const completionHold = completionHoldReason({
@@ -560,7 +569,7 @@ export async function evaluateTeachingTurn(params: TeachingTurnEvaluationParams)
   // 同一轮里「强制放行完成信号」与「课末终检已发出」同时成立（同一 traceId 1796648460464-h31qc7oz3：
   // 学员看到的是一句话宣布这节课结束，紧接着又弹出一道终检题）。终检是独立证据通道，题目还没答，
   // 本轮不能算完成：补 !exitTicketBlocked，把「宣布完成」与「发新题」钉成互斥。
-  if (!completionReady && !extensionMode && !exitTicketBlocked
+  if (!completionReady && !extensionMode && !exitTicketBlocked && !contractBlocked
     && completionHold === null
     && ((targetsFrozenBefore && noPendingPoints && closureRepeatStreak >= 3) || shortAckInstructionLoopBreak)) {
     completionReady = true;

@@ -39,6 +39,7 @@
 | [KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md](architecture/KC_CONCEPT_IDENTITY_AND_GRAPH_DESIGN.md) | 活规范 | 概念身份与知识图谱设计 |
 | [LEARNER_MODEL_ARCHITECTURE.md](architecture/LEARNER_MODEL_ARCHITECTURE.md) | 活规范 | 学习者模型架构、快照契约与多路径信号作用域 |
 | [LEARNER_STATE_AND_EVALUATION.md](architecture/LEARNER_STATE_AND_EVALUATION.md) | 活规范 | 学习者状态融合、负荷/疲劳模型、诊断层、BKT 与校准闭环 |
+| [PEDAGOGICAL_ROUTING_DESIGN.md](architecture/PEDAGOGICAL_ROUTING_DESIGN.md) | 设计方案 | 基于四大 Agent 现状与前置决策模型的教学动态路由实施路径（含 T0/T1/T2 时间线切分与 Skill 模型分层） |
 | [FREEZE_BASELINE.md](architecture/FREEZE_BASELINE.md) | 活规范 | v0.4.0 结构冻结证书：基线事实、冻结债务（SCC / 反向依赖 / DB 白名单 / 大文件）与变更控制 |
 | [DECISION_LEDGER.md](architecture/DECISION_LEDGER.md) | 结果台账 | v0.4.0 封板拍板、历史决议作废/确认与发布待办 |
 
@@ -75,6 +76,7 @@
 | 文档 | 类型 | 说明 |
 |---|---|---|
 | [EDUCATIONAL_THEORY_MAP.md](pedagogy/EDUCATIONAL_THEORY_MAP.md) | 参考资料 | 教育理论地图（文献已核实） |
+| [PEDAGOGY_BLINDSPOT_ATLAS.md](pedagogy/PEDAGOGY_BLINDSPOT_ATLAS.md) | 参考资料 | 领域探索过程资料与跨学科育人盲区查漏字典（45 条速查、12 条原典映射与冲突体检） |
 | [DIAGRAM_PEDAGOGY_RESEARCH.md](pedagogy/DIAGRAM_PEDAGOGY_RESEARCH.md) | 参考资料 | 教学图证据分级与图型盘点 |
 
 ### 2.6 内容运营与开放专题包（[topic-pack/](topic-pack/)）

@@ -180,4 +180,26 @@ describe('interactive-board/v1', () => {
     expect(meta).toEqual({ boardState: '「需求曲线」拖动 价格=40， 总收益:6500' });
     expect(sanitizeInteractionMeta({ boardState: 'x'.repeat(400) })?.boardState?.length).toBe(280);
   });
+
+  test('viewpoint-clash validates 2 sides, renders safe HTML, and rejects 1-side cards', () => {
+    const valid = {
+      schema: 'interactive-board/v1',
+      kind: 'viewpoint-clash',
+      title: '本原争鸣',
+      question: '哪一条证据能击穿其中一方？',
+      sides: [
+        { id: 'water', label: '观点甲：水', stance: '万物来自水。', reasons: ['生命离不开水', '水有三态'] },
+        { id: 'apeiron', label: '观点乙：无定', stance: '本原无固定形态。', reasons: ['单一元素难生对立'] },
+      ],
+    };
+    const normalized = normalizeVisualCanvasSpec({ interactiveBoard: valid, mode: 'replace' });
+    expect(normalized.reason).toBe('ok');
+    expect(normalized.spec?.interactive).toBe(true);
+    expect(normalized.spec?.interactiveBoard?.kind).toBe('viewpoint-clash');
+    expect(normalized.spec?.html).toContain('观点甲：水');
+    expect(normalized.spec?.visualSummary).toContain('双观点交锋卡');
+
+    const bad = { ...valid, sides: [valid.sides[0]] };
+    expect(validateInteractiveBoard(bad)).toEqual({ ok: false, reason: 'interactive-board-bad-sides' });
+  });
 });

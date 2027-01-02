@@ -82,6 +82,7 @@ export interface TeachingScenarioContext {
   teachingStrategyGuidance: {
     knowledgeType: 'factual' | 'conceptual' | 'procedural' | 'metacognitive' | null;
     cognitiveLevel: 'remember' | 'understand' | 'apply' | 'analyze' | 'evaluate' | 'create' | null;
+    frictionBudget?: 'green' | 'amber' | 'red';
     objectiveFocus: string[];
     coreConcept: string | null;
     explanationStyle: string;

@@ -22,13 +22,15 @@ import { logger } from '../../utils/logger';
 import { getRequestContext, requestContextStorage } from '../../core/request-context';
 import { observeTurn } from '../../skills/teaching-observer';
 import type {
+  ObservedIndependentJudge,
   TurnObservation,
   TurnObservationInput,
   TurnObservationTranscriptTurn,
 } from '../../skills/teaching-observer';
+import type { LoadBand } from '../learning/load-band';
 import type { SkillExecutionResult } from '../../skills/protocol';
 
-export type TeachingObserverMode = 'off' | 'shadow';
+export type TeachingObserverMode = 'off' | 'shadow' | 'on';
 
 /**
  * 单次观测硬超时。它只防「挂着不回来」的连接，不约束课堂时延（入队不 await）——
@@ -96,8 +98,9 @@ export interface TurnObservationRecord {
   createdAt: Date;
 }
 
-/** TEACHING_OBSERVER_MODE=shadow 才启用；其余取值（含未设置）一律 off */
+/** TEACHING_OBSERVER_MODE=shadow 或 on 时启用；其余取值（含未设置）一律 off */
 export function resolveTeachingObserverMode(env: NodeJS.ProcessEnv = process.env): TeachingObserverMode {
+  if (env.TEACHING_OBSERVER_MODE === 'on') return 'on';
   return env.TEACHING_OBSERVER_MODE === 'shadow' ? 'shadow' : 'off';
 }
 
@@ -137,7 +140,7 @@ export function resolveObservationSkip(
   state: { failureCount: number; inFlight: boolean },
   maxFailures: number = TEACHING_OBSERVER_MAX_FAILURES,
 ): ObservationSkipReason | null {
-  if (mode !== 'shadow') return 'mode-off';
+  if (mode === 'off') return 'mode-off';
   if (params.isResumeContinue) return 'resume-continue';
   // 检查点作答回合的 message 是判分载荷（选项回声 / 简答），不是自然语言自评的对象——
   // shadow 阶段保守跳过；speaker 侧照常产出，无行为差异。
@@ -360,4 +363,48 @@ export function flushPendingObservations(
   timeoutMs?: number
 ): Promise<{ pending: number; settled: number; timedOut: boolean }> {
   return turnObserver.flush(sessionId, timeoutMs);
+}
+
+export interface T1T2JudgeReconciliation {
+  effectivePreviousLoadBand: LoadBand | null;
+  t2RoteParaphrase: boolean;
+  diverged: boolean;
+  divergenceReason: string | null;
+}
+
+/** 对比 T1 老师自评与 T2 独立裁判，供回合仲裁器在 TEACHING_OBSERVER_MODE=on 时纠偏。 */
+export function reconcileT1WithT2Judge(input: {
+  t1Understanding?: number | null;
+  t1LoadBand?: LoadBand | null;
+  t2Judge?: ObservedIndependentJudge | null;
+}): T1T2JudgeReconciliation {
+  const t1LoadBand = input.t1LoadBand ?? null;
+  const judge = input.t2Judge ?? null;
+  if (!judge) {
+    return { effectivePreviousLoadBand: t1LoadBand, t2RoteParaphrase: false, diverged: false, divergenceReason: null };
+  }
+  const t2Overload = judge.loadBand === 'overload' && t1LoadBand !== 'overload';
+  const t1Inflated = typeof input.t1Understanding === 'number'
+    && input.t1Understanding >= 0.75
+    && (judge.roteParaphrase === true || (typeof judge.understanding === 'number' && judge.understanding < 0.5));
+  const effectivePreviousLoadBand: LoadBand | null = judge.loadBand === 'overload' ? 'overload' : t1LoadBand;
+  const diverged = t2Overload || t1Inflated;
+  const divergenceReason = t2Overload ? 't2-overload' : (t1Inflated ? 't1-inflated-vs-t2' : null);
+  return {
+    effectivePreviousLoadBand,
+    t2RoteParaphrase: judge.roteParaphrase === true,
+    diverged,
+    divergenceReason,
+  };
+}
+
+/** 读取最近一次落库的 T2 独立裁判结论；仅在 TEACHING_OBSERVER_MODE=on 时启用，fail-open。 */
+export async function getLatestIndependentJudge(sessionId: string): Promise<ObservedIndependentJudge | null> {
+  if (resolveTeachingObserverMode() !== 'on') return null;
+  try {
+    const rows = await listTurnObservations(sessionId, { limit: 1 });
+    return rows[rows.length - 1]?.observation?.independentJudge ?? null;
+  } catch {
+    return null;
+  }
 }

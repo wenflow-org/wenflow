@@ -22,10 +22,36 @@ import { parsePathPromptTemplate } from './teaching-context-knowledge';
 import type { TeachingScenarioContext } from './teaching-context-types';
 
 
+export type SoftFrictionBudget = 'green' | 'amber' | 'red';
+
+const SOFT_FRICTION_CONSTRAINTS: Record<SoftFrictionBudget, string> = {
+  green: '软摩擦建议（绿区）：事实与基础流程默认低摩擦直给提速，不做机械审讯；若学生连续卡壳或主动深挖可随时升摩擦展开。',
+  amber: '软摩擦建议（琥珀区）：核心技能与常规概念采用示范渐隐与变式对比；学生已展现清晰迁移即刻撤支架。',
+  red: '软摩擦建议（红区）：高混淆原理与核心边界保留无提示独立判别；若学生首轮已展现完整迁移判断即放行，不重复审讯。',
+};
+
+/** 软摩擦等级（纯函数，仅作上游默认值，下游课堂保留完整覆盖权）。 */
+export function deriveSoftFrictionBudget(
+  knowledgeType?: string | null,
+  cognitiveLevel?: string | null,
+): SoftFrictionBudget {
+  const kt = String(knowledgeType || '').trim().toLowerCase();
+  const cl = String(cognitiveLevel || '').trim().toLowerCase();
+  if (kt === 'factual' || cl === 'remember') return 'green';
+  if (
+    (kt === 'conceptual' || kt === 'metacognitive')
+    && (cl === 'analyze' || cl === 'evaluate' || cl === 'create')
+  ) {
+    return 'red';
+  }
+  return 'amber';
+}
+
 export function buildTeachingStrategyGuidance(taskProfile: TeachingScenarioContext['taskProfile']) {  const knowledgeType = taskProfile.knowledgeType;
   const cognitiveLevel = taskProfile.cognitiveLevel;
   const objectiveFocus = taskProfile.learningObjectives.slice(0, 4);
   const coreConcept = taskProfile.coreConcept;
+  const frictionBudget = deriveSoftFrictionBudget(knowledgeType, cognitiveLevel);
 
   const knowledgeGuidance = knowledgeType && teachingStrategyConfig.byKnowledgeType[knowledgeType]
     ? teachingStrategyConfig.byKnowledgeType[knowledgeType]
@@ -43,9 +69,14 @@ export function buildTeachingStrategyGuidance(taskProfile: TeachingScenarioConte
         responseConstraints: [] as string[],
       };
 
+  const frictionConstraints = process.env.TEACHING_ROUTING_V2 !== '0'
+    ? [SOFT_FRICTION_CONSTRAINTS[frictionBudget]]
+    : [];
+
   return {
     knowledgeType,
     cognitiveLevel,
+    frictionBudget,
     objectiveFocus,
     coreConcept,
     explanationStyle: knowledgeGuidance.explanationStyle,
@@ -55,6 +86,7 @@ export function buildTeachingStrategyGuidance(taskProfile: TeachingScenarioConte
     responseConstraints: [
       ...knowledgeGuidance.responseConstraints,
       ...levelGuidance.responseConstraints,
+      ...frictionConstraints,
     ],
   };
 }

@@ -95,13 +95,21 @@ export interface InteractiveAnatomyBlock {
   segments: InteractiveAnatomySegment[];
 }
 
+export interface InteractiveViewpointSide {
+  id: string;
+  label: string;
+  stance: string;
+  reasons: string[];
+}
+
 export type InteractiveBoardV1 =
   | { schema: 'interactive-board/v1'; kind: 'param-explorer'; title: string; controls: InteractiveControl[]; outputs: InteractiveOutput[]; chart?: InteractiveChartSpec }
   | { schema: 'interactive-board/v1'; kind: 'case-switcher'; title: string; cases: InteractiveCaseItem[] }
   | { schema: 'interactive-board/v1'; kind: 'step-stepper'; title: string; steps: InteractiveStepItem[] }
   | { schema: 'interactive-board/v1'; kind: 'hypothesis-toggle'; title: string; toggles: InteractiveToggleItem[]; outcomes: InteractiveHypothesisOutcome[] }
   | { schema: 'interactive-board/v1'; kind: 'criteria-matrix'; title: string; criteria: InteractiveCriteriaItem[]; samples: InteractiveSampleItem[]; selfCheck?: boolean }
-  | { schema: 'interactive-board/v1'; kind: 'text-anatomy'; title: string; roles: InteractiveAnatomyRole[]; blocks: InteractiveAnatomyBlock[] };
+  | { schema: 'interactive-board/v1'; kind: 'text-anatomy'; title: string; roles: InteractiveAnatomyRole[]; blocks: InteractiveAnatomyBlock[] }
+  | { schema: 'interactive-board/v1'; kind: 'viewpoint-clash'; title: string; question?: string; sides: InteractiveViewpointSide[] };
 
 const SAFE_EXPR_CHARS_RE = /^[0-9a-zA-Z_+\-*/^().,\s]+$/;
 const ALLOWED_FUNCS = new Set(['min', 'max', 'abs', 'sqrt', 'round', 'pow']);
@@ -201,5 +209,6 @@ export function isInteractiveBoardV1(raw: unknown): raw is InteractiveBoardV1 {
       || o.kind === 'hypothesis-toggle'
       || o.kind === 'criteria-matrix'
       || o.kind === 'text-anatomy'
+      || o.kind === 'viewpoint-clash'
     );
 }

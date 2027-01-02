@@ -326,7 +326,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
    * 结构化收束卡（2026-12-10）：模型给出完成信号后**不再自动结算**，先把卡挂出来让学员判断。
    * 接受才走 finish；拒绝只关卡片继续上课。
    */
-  const closureVisible = computed(() => !!closureProposal.value && !completed.value);
+  const closureVisible = computed(() => !!closureProposal.value && !completed.value && canCompleteLesson.value);
   /** 收束卡只列事实；「确认后会结算…」是在解释两颗按钮，按页面铁律不进卡片 */
   const closureFacts = computed(() =>
     (closureProposal.value?.lines || []).filter((line) => !String(line).startsWith('确认后会结算本节'))
@@ -419,7 +419,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
         // 旧载荷（无收束卡字段）保持原行为，避免灰度期卡住
         void links.finish(isReviewMode.value ? 'complete_review' : 'complete_task');
       }
-    }
+    } else if (state.isCompletion === false) { closureProposal.value = null; }
   }, () => links.reconcileFromServer())
   /* checkpoint 由上面的 useCheckpointFlow 解构注入；监听必须放在解构之后，否则 setup 期
      立即求值会命中文档顶部的 TDZ（Cannot access 'checkpoint' before initialization）。 */
@@ -495,7 +495,7 @@ export function useLearningPageStage(rt: LearningPageRuntime, frame: LearningPag
   /* 知识点已学完但契约还没过（如课末终检未作答）：在输入区说明还差什么，不能继续摆必被拒的「完成本节」；
      判据含「老师已收尾（phase=close）」，缺口卡要给出「还差哪几条 + 继续练习」。 */
   const showFinishBlocked = computed(() =>
-    !canCompleteLesson.value &&
+    !canCompleteLesson.value && !closureVisible.value &&
     shouldShowFinishGapBanner({
       hasLessonReport: !!lessonReport.value,
       contractMet: lessonReport.value?.met,

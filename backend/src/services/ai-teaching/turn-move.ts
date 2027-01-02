@@ -31,6 +31,7 @@ export type TurnDirectiveSource =
   | 'emotionalDistress'
   | 'answerSeeking'
   | 'perfunctory'
+  | 'challenge'
   | 'lessonPhase';
 
 export interface TurnPrimaryDirective {
@@ -56,7 +57,11 @@ export const ACTIVE_HYPOTHETICAL_DIRECTIVE =
   + '引用顺序时按板上标签走（「板上第1步…」），假设版另用「假设版」措辞。';
 
 /** 本轮老师的回应姿态。`phase_default` = 不覆盖，交还 lessonPhase。 */
-export type TurnMove = 'rescue' | 'demonstrate' | 'yield_pace' | 'yield_check' | 'phase_default';
+export type TurnMove = 'rescue' | 'demonstrate' | 'yield_pace' | 'yield_check' | 'challenge' | 'phase_default';
+
+export const CHALLENGE_DIRECTIVE =
+  '学生连续多轮在流畅复述定义或套话，尚未展现具体情境下的因果判断：本轮不要直接夸奖放行，'
+  + '优先给一段带真实逻辑漏洞的第三方样本请他审稿挑错，或只提 1 个直击隐含前提的尖锐反问（不提前铺答案）。';
 
 /**
  * 学生本轮的结构化诉求（不从自由文本猜）。
@@ -87,6 +92,8 @@ export interface TurnMoveSignals {
   frustratedStreak?: number;
   /** 最近连续多少轮教师回合把学生判成 confused（**不含本轮**，本轮分析尚未产出） */
   confusedStreak?: number;
+  /** 连续多少轮流畅复述定义/套话（不含本轮） */
+  roteParaphraseStreak?: number;
   /** 最近一个教师回合给出的负荷档位（同样不含本轮） */
   previousLoadBand?: LoadBand | null;
   /** 上一回合模型给出的学生诉求（`analysis.studentNeed`，本轮开始时可用） */
@@ -137,6 +144,7 @@ export interface TurnMoveDecision {
   signals: {
     frustratedStreak: number;
     confusedStreak: number;
+    roteParaphraseStreak: number;
     previousLoadBand: LoadBand | null;
     isFirstTeachingTurn: boolean;
     lessonPhase: string | null;
@@ -147,6 +155,8 @@ export interface TurnMoveDecision {
 export const DEMONSTRATE_CONFUSED_STREAK = 2;
 /** 连续受挫两轮才进急救（与 productiveFailure 逃生舱、`deriveInSessionOverload` 同口径）。 */
 export const RESCUE_FRUSTRATED_STREAK = 2;
+/** 连续流畅复述套话两轮才进击穿姿态（防单轮误判）。 */
+export const CHALLENGE_ROTE_STREAK = 2;
 
 function nonNegativeInt(value: unknown): number {
   return Math.max(0, Math.floor(Number(value) || 0));
@@ -157,6 +167,7 @@ export function detectLearnerRequest(
   precheck: TeachingPrecheck | null | undefined,
   options: { helpSeekingCount?: number; previousStudentNeed?: string | null; reclaimRequested?: boolean } = {},
 ): LearnerRequest {
+  if (process.env.TEACHING_ROUTING_V2 !== '0' && precheck?.exampleRequest === true) return 'worked_example';
   if (options.previousStudentNeed === 'example') return 'worked_example';
   // 「带我一步步理/从头讲/先别考先讲」：只认决策模型的 reclaimExplanationRequest 判定。
   if (options.reclaimRequested === true) return 'worked_example';
@@ -177,8 +188,12 @@ export function detectLearnerRequest(
  */
 export function resolveTurnMove(signals: TurnMoveSignals = {}): TurnMoveDecision {
   const precheck = signals.precheck ?? null;
+  const routingV2 = process.env.TEACHING_ROUTING_V2 !== '0';
   const frustratedStreak = nonNegativeInt(signals.frustratedStreak);
   const confusedStreak = nonNegativeInt(signals.confusedStreak);
+  const effectiveRoteStreak = precheck?.roteParaphrase === true
+    ? nonNegativeInt(signals.roteParaphraseStreak) + 1
+    : 0;
   const previousLoadBand = signals.previousLoadBand ?? null;
   const isFirstTeachingTurn = signals.isFirstTeachingTurn === true;
   const emitCheckpoint = signals.emitCheckpoint === true;
@@ -221,6 +236,9 @@ export function resolveTurnMove(signals: TurnMoveSignals = {}): TurnMoveDecision
   } else if (precheck?.paceRequest === true) {
     move = 'yield_pace';
     reason = '学生要求调整节奏（先讲/慢一点/换个讲法）';
+  } else if (routingV2 && effectiveRoteStreak >= CHALLENGE_ROTE_STREAK) {
+    move = 'challenge';
+    reason = `连续 ${effectiveRoteStreak} 轮流畅复述套话`;
   }
 
   // 「不考」是学习者诉求，不是某个 move 的专属：学生说「先给我个例子，但先别考」时
@@ -238,7 +256,7 @@ export function resolveTurnMove(signals: TurnMoveSignals = {}): TurnMoveDecision
     emitCheckpoint: expectsCheckpoint,
     materialVisibilityIssue: signals.baseMaterialVisibilityIssue === true
       || (signals.hasTaskMaterial === true && precheck?.visualIssue === true),
-    lockMasteryPromotion: precheck?.masteryClaim === true,
+    lockMasteryPromotion: precheck?.masteryClaim === true || move === 'challenge',
   };
 
   // 检查点处境与 move 正交：裁决回填 > 本轮出题 > 有待答 > 无。
@@ -285,6 +303,8 @@ export function resolveTurnMove(signals: TurnMoveSignals = {}): TurnMoveDecision
       source: 'perfunctory',
       directive: '学生本轮为敷衍短答：不要顺着直接推进新内容，先给一句轻承接并抛一个低门槛二选一或微确认动作拉回主动思考。',
     };
+  } else if (move === 'challenge') {
+    primaryDirective = { source: 'challenge', directive: CHALLENGE_DIRECTIVE };
   } else if (typeof signals.lessonPhaseDirective === 'string' && signals.lessonPhaseDirective.trim().length > 0) {
     primaryDirective = { source: 'lessonPhase', directive: signals.lessonPhaseDirective.trim() };
   }
@@ -299,7 +319,7 @@ export function resolveTurnMove(signals: TurnMoveSignals = {}): TurnMoveDecision
     checkpointDivergence,
     hardGates,
     primaryDirective,
-    signals: { frustratedStreak, confusedStreak, previousLoadBand, isFirstTeachingTurn, lessonPhase },
+    signals: { frustratedStreak, confusedStreak, roteParaphraseStreak: effectiveRoteStreak, previousLoadBand, isFirstTeachingTurn, lessonPhase },
   };
 }
 

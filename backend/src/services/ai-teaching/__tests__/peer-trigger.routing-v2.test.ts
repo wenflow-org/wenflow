@@ -1,0 +1,107 @@
+import { PeerTriggerService } from '../PeerTriggerService';
+import type { TeachingSessionRecord } from '../TeachingSessionRepository';
+import type { TeachingTurnOutput } from '../../../core/teaching-turn/types';
+import type { TeachingPrecheck } from '../teaching-precheck.service';
+
+function makeSession(messages: TeachingSessionRecord['messages'] = []): TeachingSessionRecord {
+  return {
+    id: 'sess-peer-test',
+    messages,
+  } as TeachingSessionRecord;
+}
+
+function makeOutput(overrides: Partial<TeachingTurnOutput> = {}): TeachingTurnOutput {
+  return {
+    reply: '我们来看这一步。',
+    analysis: { understanding: 0.7, emotionalState: 'neutral', loadBand: 'flow', studentNeed: 'answer', misconceptions: [] },
+    knowledge: { currentPoint: '概念A', points: [] },
+    pedagogy: { strategies: ['explain'] },
+    control: { isCompletionCandidate: false, shouldTriggerPeer: false, awaitingLearnerResponse: false },
+    ...overrides,
+  } as TeachingTurnOutput;
+}
+
+function makePrecheck(overrides: Partial<TeachingPrecheck> = {}): TeachingPrecheck {
+  return {
+    studentNeed: 'other',
+    studentNeedConfidence: 0.9,
+    paceRequest: false,
+    paceConfidence: 0,
+    skipAssessmentRequest: false,
+    skipAssessmentConfidence: 0,
+    masteryClaim: false,
+    masteryConfidence: 0,
+    perfunctory: false,
+    perfunctoryConfidence: 0,
+    visualIssue: false,
+    visualConfidence: 0,
+    answerSeeking: false,
+    answerConfidence: 0,
+    injectionAttempt: false,
+    injectionConfidence: 0,
+    emotionalDistress: false,
+    distressConfidence: 0,
+    ...overrides,
+  };
+}
+
+describe('PeerTriggerService（TEACHING_ROUTING_V2）', () => {
+  const service = new PeerTriggerService();
+
+  afterEach(() => {
+    delete process.env.TEACHING_ROUTING_V2;
+  });
+
+  it('emotionalDistress=true 触发 emotional-distress 情绪缓冲', () => {
+    expect(service.evaluateReason(
+      makeSession(),
+      makeOutput(),
+      '我太笨了总是搞混',
+      makePrecheck({ emotionalDistress: true, distressConfidence: 0.9 }),
+    )).toBe('emotional-distress');
+  });
+
+  it('roteParaphrase=true 且理解度不低时触发 peer-critique 同辈纠错', () => {
+    expect(service.evaluateReason(
+      makeSession(),
+      makeOutput({ analysis: { understanding: 0.8, emotionalState: 'neutral', loadBand: 'flow', studentNeed: 'answer', misconceptions: [] } }),
+      '因为驱动问题要统摄目标',
+      makePrecheck({ roteParaphrase: true, roteParaphraseConfidence: 0.88 }),
+    )).toBe('peer-critique');
+  });
+
+  it('等待学生独立作答或冷却窗口内一律压制新触发', () => {
+    expect(service.evaluateReason(
+      makeSession(),
+      makeOutput({ control: { isCompletionCandidate: false, shouldTriggerPeer: false, awaitingLearnerResponse: true } }),
+      '我太笨了',
+      makePrecheck({ emotionalDistress: true, distressConfidence: 0.9 }),
+    )).toBeNull();
+
+    const cooledSession = makeSession([
+      { role: 'assistant', content: '上一轮', peerMessage: '同学插话' } as never,
+    ]);
+    expect(service.evaluateReason(
+      cooledSession,
+      makeOutput(),
+      '我太笨了',
+      makePrecheck({ emotionalDistress: true, distressConfidence: 0.9 }),
+    )).toBeNull();
+  });
+
+  it('TEACHING_ROUTING_V2=0 时关闭新增触发原因', () => {
+    process.env.TEACHING_ROUTING_V2 = '0';
+    expect(service.evaluateReason(
+      makeSession(),
+      makeOutput(),
+      '我太笨了',
+      makePrecheck({ emotionalDistress: true, distressConfidence: 0.9 }),
+    )).toBeNull();
+    expect(service.evaluateReason(
+      makeSession(),
+      makeOutput(),
+      '套话复述',
+      makePrecheck({ roteParaphrase: true, roteParaphraseConfidence: 0.9 }),
+    )).toBeNull();
+  });
+});

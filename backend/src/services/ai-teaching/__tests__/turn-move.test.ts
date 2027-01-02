@@ -273,4 +273,47 @@ describe('turn-move 仲裁', () => {
       expect(derived.previousLoadBand).toBe(null);
     });
   });
+
+  describe('Slice 1（TEACHING_ROUTING_V2）：当轮示范与击穿假懂', () => {
+    afterEach(() => {
+      delete process.env.TEACHING_ROUTING_V2;
+    });
+
+    it('exampleRequest=true 当轮直达 demonstrate（不滞后一轮）', () => {
+      const decision = resolveTurnMove({ precheck: makePrecheck({ exampleRequest: true }) });
+      expect(decision.learnerRequest).toBe('worked_example');
+      expect(decision.move).toBe('demonstrate');
+    });
+
+    it('单轮 roteParaphrase 不触发 challenge；连续 2 轮才切入 challenge 并锁掌握晋升', () => {
+      const first = resolveTurnMove({
+        precheck: makePrecheck({ roteParaphrase: true }),
+        roteParaphraseStreak: 0,
+      });
+      expect(first.move).toBe('phase_default');
+      expect(first.signals.roteParaphraseStreak).toBe(1);
+      expect(first.hardGates.lockMasteryPromotion).toBe(false);
+
+      const second = resolveTurnMove({
+        precheck: makePrecheck({ roteParaphrase: true }),
+        roteParaphraseStreak: 1,
+      });
+      expect(second.move).toBe('challenge');
+      expect(second.primaryDirective?.source).toBe('challenge');
+      expect(second.hardGates.lockMasteryPromotion).toBe(true);
+      expect(second.signals.roteParaphraseStreak).toBe(2);
+    });
+
+    it('TEACHING_ROUTING_V2=0 关闭 exampleRequest 与 challenge（A/B 对照开关）', () => {
+      process.env.TEACHING_ROUTING_V2 = '0';
+      const ex = resolveTurnMove({ precheck: makePrecheck({ exampleRequest: true }) });
+      expect(ex.move).toBe('phase_default');
+      const rote = resolveTurnMove({
+        precheck: makePrecheck({ roteParaphrase: true }),
+        roteParaphraseStreak: 2,
+      });
+      expect(rote.move).toBe('phase_default');
+      expect(rote.hardGates.lockMasteryPromotion).toBe(false);
+    });
+  });
 });

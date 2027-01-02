@@ -7,6 +7,7 @@ import {
   normalizeKnowledgePoints,
 } from './teaching-knowledge-state';
 import { applyTurnFigureAnswerGate, type BoardAnswerSource } from './board-answer-leak';
+import { evaluateLessonContractGate } from './lesson-contract';
 import { studentVisibleBoard } from './board-state';
 import {
   lessonPhaseSummary,
@@ -78,7 +79,14 @@ export function finalizeCommitResult(ctx: TeachingTurnCheckpointedCommitState): 
     const hypothesisActive = applySchemaHypothesisState(teachingState, schemaHypothesis, !!checkpointCandidate, updatedMessages.length);
     // 收束卡随课堂状态持久化（2026-12-10 真人走查）：此前只放在回合响应里，
     // 学员在卡片出现时刷新/重进，/detail 读不到这张卡，会走「旧载荷自动结算」把确认面板吞掉。
-    const closureProposalForTurn: TeachingClosureProposal | null = completionReady && session.mode !== 'extension'
+    const contractGate = evaluateLessonContractGate(teachingState);
+    const contractBlocked = session.mode !== 'review'
+      && session.mode !== 'extension'
+      && contractGate.enforced
+      && !contractGate.met;
+    const effectiveCompletion = completionReady && !contractBlocked;
+    if (contractBlocked) teachingState.completionCandidate = false;
+    const closureProposalForTurn: TeachingClosureProposal | null = effectiveCompletion && session.mode !== 'extension'
       ? buildTeachingClosureProposal({
           revision: session.revision + 1,
           lessonReport,
@@ -140,7 +148,7 @@ export function finalizeCommitResult(ctx: TeachingTurnCheckpointedCommitState): 
       remaining: Math.max(0, branchDecision.state.budget - branchDecision.state.turnsUsed),
       parkingLot: branchDecision.state.parkingLot,
     },
-    isCompletion: completionReady,
+    isCompletion: effectiveCompletion,
     // 结构化收束卡（2026-12-10）：模型给出完成信号且契约达标时，平台不再替学员自动结算，
     // 而是下发这张卡让学员自己判断「符不符合我的需要」。延伸课不产生结算卡（#124）。
     closureProposal: closureProposalForTurn,
@@ -156,7 +164,7 @@ export function finalizeCommitResult(ctx: TeachingTurnCheckpointedCommitState): 
     completionAlignment,
     envelopeCompletionSignal: !!envelopeCompletionSignal,
     lastBusinessPhase: turnRuntimeEnvelope?.businessState?.phase || null,
-    shouldConfirmEnd: completionReady || endIntent.isEndIntent,
+    shouldConfirmEnd: effectiveCompletion || endIntent.isEndIntent,
     endReason: endIntent.isEndIntent
       ? 'learner-requested-end' as const
       : completionReady

@@ -148,13 +148,29 @@ export interface InteractiveTextAnatomyBoard {
   blocks: InteractiveAnatomyBlock[];
 }
 
+export interface InteractiveViewpointSide {
+  id: string;
+  label: string;
+  stance: string;
+  reasons: string[];
+}
+
+export interface InteractiveViewpointClashBoard {
+  schema: 'interactive-board/v1';
+  kind: 'viewpoint-clash';
+  title: string;
+  question?: string;
+  sides: InteractiveViewpointSide[];
+}
+
 export type InteractiveBoardV1 =
   | InteractiveParamExplorerBoard
   | InteractiveCaseSwitcherBoard
   | InteractiveStepStepperBoard
   | InteractiveHypothesisToggleBoard
   | InteractiveCriteriaMatrixBoard
-  | InteractiveTextAnatomyBoard;
+  | InteractiveTextAnatomyBoard
+  | InteractiveViewpointClashBoard;
 
 export { renderInteractiveBoardHtml } from './interactive-board-render';
 
@@ -561,6 +577,40 @@ export function validateInteractiveBoard(
     return { ok: true, board: { schema: 'interactive-board/v1', kind: 'text-anatomy', title, roles, blocks } };
   }
 
+  if (obj.kind === 'viewpoint-clash') {
+    if (!Array.isArray(obj.sides) || obj.sides.length !== 2) {
+      return { ok: false, reason: 'interactive-board-bad-sides' };
+    }
+    const sides: InteractiveViewpointSide[] = [];
+    const seenSide = new Set<string>();
+    for (const item of obj.sides) {
+      if (!item || typeof item !== 'object') return { ok: false, reason: 'interactive-board-bad-side-item' };
+      const sd = item as Record<string, unknown>;
+      const id = String(sd.id ?? '').trim();
+      const label = clampText(sd.label, 24);
+      const stance = clampText(sd.stance, 140);
+      if (!ID_RE.test(id) || seenSide.has(id) || !label || !stance) {
+        return { ok: false, reason: 'interactive-board-bad-side-field' };
+      }
+      seenSide.add(id);
+      const rawReasons = Array.isArray(sd.reasons) ? sd.reasons.slice(0, 3) : [];
+      const reasons = rawReasons.map((r) => clampText(r, 80)).filter(Boolean);
+      if (!reasons.length) return { ok: false, reason: 'interactive-board-side-no-reasons' };
+      sides.push({ id, label, stance, reasons });
+    }
+    const question = clampText(obj.question, 80);
+    return {
+      ok: true,
+      board: {
+        schema: 'interactive-board/v1',
+        kind: 'viewpoint-clash',
+        title,
+        ...(question ? { question } : {}),
+        sides,
+      },
+    };
+  }
+
   return { ok: false, reason: 'interactive-board-unknown-kind' };
 }
 
@@ -593,6 +643,10 @@ export function deriveInteractiveBoardSummary(board: InteractiveBoardV1): string
   if (board.kind === 'text-anatomy') {
     const roleLabels = board.roles.map((r) => r.label).join('、');
     return `原文/结构解剖板「${board.title}」：角色标注（${roleLabels}），含 ${board.blocks.length} 段完整材料。`.slice(0, 360);
+  }
+  if (board.kind === 'viewpoint-clash') {
+    const labels = board.sides.map((s) => s.label).join(' vs ');
+    return `双观点交锋卡「${board.title}」：并列呈现 ${labels}。学生可选边或指出击穿其中一方的证据。`.slice(0, 360);
   }
   const labels = board.toggles.map((t) => t.label).join('、');
   return `可交互控制变量实验板「${board.title}」：开关条件（${labels}），共 ${board.outcomes.length} 组结果对照。`.slice(0, 360);
