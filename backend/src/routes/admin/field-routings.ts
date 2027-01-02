@@ -25,6 +25,7 @@ import {
   getDrift,
   getChanges,
   getGateTelemetry,
+  getJudgeTelemetry,
   getStagePulse,
 } from './field-routings.read.handlers';
 import {
@@ -118,6 +119,12 @@ router.get('/changes', getChanges);
 // 代码硬闸 + 可选决策门控目录与运行态遥测快照
 // ============================================================
 router.get('/gate-telemetry', getGateTelemetry);
+
+// ============================================================
+// GET /api/admin/field-routings/judge-telemetry?days=7
+// 近 N 天基础设施决策模型调用量 / 成功率 / 延迟聚合
+// ============================================================
+router.get('/judge-telemetry', getJudgeTelemetry);
 
 // ============================================================
 // GET /api/admin/field-routings/stage-pulse?days=7

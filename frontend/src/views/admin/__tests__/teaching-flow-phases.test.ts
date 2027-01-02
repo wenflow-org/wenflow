@@ -266,4 +266,13 @@ describe('运行时对象流向 step.feeds（2026-12-10 用户：装配看不出
     expect(timingMeta('T2-async')).toMatchObject({ label: 'T2 异步旁路', tone: 't2' })
     expect(timingMeta(undefined).label).toBe('')
   })
+
+  it('infraModels 原样透传到流转步骤', () => {
+    const defs: DefStepLike[] = [
+      { step: 1, agentId: 'TeachingPrecheckService', kind: 'service', phase: 'loop', timing: 'T0-sync', infraModels: ['Decision (SystemOne)'], resolved: { kind: 'service' } },
+    ]
+    const flow = buildStageFlow('teaching', detail(['teaching-agent']), { teaching: detail([]) } as never, defs, stages)
+    expect(flow.steps.find((s) => s.agentId === 'TeachingPrecheckService')!.infraModels)
+      .toEqual(['Decision (SystemOne)'])
+  })
 })

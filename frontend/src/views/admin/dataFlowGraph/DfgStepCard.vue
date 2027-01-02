@@ -103,6 +103,10 @@
       <span class="dfg-step__varslabel">内部 LLM 调用</span>
       <span v-for="t in step.callsSkills" :key="t" class="dfg-step__llmname">{{ agentLabelOf(t) }}</span>
     </div>
+    <div v-if="step.infraModels?.length" class="dfg-step__vars dfg-step__llm" :title="`这一步内部会调用基础设施模型：${step.infraModels.join(' / ')}（不归属 Skill，独立走 Infra 观测）`">
+      <span class="dfg-step__varslabel">内部 Infra 模型</span>
+      <span v-for="m in step.infraModels" :key="m" class="dfg-step__llmname">{{ m }}</span>
+    </div>
     <!-- aux 产物去向（替换原来的「0 产出」读数）：说明它产出了什么、进了哪里。
          第二行是输入来源（2026-12-10）：YAML 里 aux 的 inputs 声明了消费，
          但没有路由行 → 图上没有入边；不写这一行会被读成「连输入都没有」。

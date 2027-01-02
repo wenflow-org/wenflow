@@ -249,7 +249,7 @@ export async function invokeTeachingSkill(ctx: TeachingTurnPhaseState): Promise<
   // #244 起文案与校验器信号同源（boardReachesStudent：degenerate 首版板永不下发，不得声称有板）。
   Object.assign(turnInput, boardPromptInputForTeacher(boardForTurn));
   if (isInteractiveBoardEnabled()) {
-    (turnInput as unknown as Record<string, unknown>).boardCapabilities = '左栏白板为静态只读；当轮微交互（criteria-matrix / param-explorer / viewpoint-clash）由导师通过 interactiveWidget 字段按需内联产出（需含 schema:"interactive-board/v1"）。严禁回复「给不了交互组件/不支持对比卡」，请按需直接产出。';
+    (turnInput as unknown as Record<string, unknown>).boardCapabilities = '左栏白板默认只承载 Typed knowledgeCanvas 整课地图（无全局图时左栏直出本课材料）；当轮结构对照与微交互（viewpoint-clash / criteria-matrix / text-anatomy / param-explorer / step-stepper / hypothesis-toggle / case-switcher）统一由导师通过 interactiveWidget 字段按需内联产出（需含 schema:"interactive-board/v1"）。严禁回复「给不了交互组件/不支持对比卡」，请按需直接产出。';
   }
   const widgetOpportunity = resolveWidgetOpportunity({
     emitCheckpoint: Boolean(turnInput.controls?.emitCheckpoint),
@@ -268,9 +268,9 @@ export async function invokeTeachingSkill(ctx: TeachingTurnPhaseState): Promise<
     turnInput.controls.widgetOpportunity = widgetOpportunity;
   }
   const learnerBoardState = options.interactionMeta?.boardState?.trim();
-  if (boardForTurn && learnerBoardState) {
+  if ((boardForTurn || isInteractiveBoardEnabled()) && learnerBoardState) {
     (turnInput as unknown as Record<string, unknown>).learnerBoardAction = fenceUntrustedValue({
-      note: '学生在发言前刚在交互白板上做了以下操作，可自然引用其当前参数或切换的情境来接着讲解/追问',
+      note: '学生在发言前刚在交互组件/白板上做了以下操作，可自然引用其当前选择、参数或切换的情境来接着讲解/追问',
       summary: learnerBoardState,
     });
   }

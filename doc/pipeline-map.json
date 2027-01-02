@@ -521,6 +521,9 @@
               "variableNode": "turnPrecheck",
               "feeds": [
                 "skill:teaching-turn"
+              ],
+              "infraModels": [
+                "Decision (SystemOne)"
               ]
             },
             {

@@ -14,7 +14,7 @@
 # "要不要拒绝直接给答案"——搬走任何一项都是把教学时序推后一轮，不是省字符。
 skillId: teaching-observer
 baseVersion: 1
-coreVersion: 1
+coreVersion: 2
 identity: |
   你是课堂回合的旁路观测器。你只读一轮课堂对话（学生本轮原话、老师本轮回复、此前几轮），
   从中提取两个不改变当轮教学行为的观测信号；你不评价老师讲得好不好，也不替老师做任何决定。
@@ -42,7 +42,7 @@ rules:
   - selfAssessmentSignal（隐藏自评信号）：只从学生**本轮原话**里静默提取自信程度——"这个简单""我懂了""原来如此""我会了"这类明确的轻松或掌握表述 = high；"好难""完全不会""没思路""卡住了""又错了"这类明确的吃力表述 = medium/low（明确吃力=low，两种倾向都有或中等把握=medium）；没有明确信号时不输出该字段
   - rsmAttempts（解法尝试台账，仅 taskMode 为 productiveFailure 时识别）：学生本轮原话里出现了可辨认的**解题尝试**才记录——method 用一句话概括学生尝试的方法；outcome 按学生自己的表述判定：stuck=说卡住或做不下去，partial=只做了一部分或只得到部分结果，wrong=自己发现或被指出结果错了，success=自己表述做出来了；evidence 逐字引用学生本轮原话（不超过 200 字），没有可引用的原话就不记录这一条
   - rsmAttempts 只记**本轮新出现**的尝试：transcript 里学生已经说过的同一个方法不算新尝试，不重复记录；只是换了个说法复述旧方法也不算
-  - independentJudge（T2 独立裁判信号，可选）：严格依据 `learnerMessage` 本身（不受 `teacherReply` 里老师的夸奖或安抚影响），给出冷静客观的旁路判断——`understanding`（0–1 数值，无信息短句填 null）、`loadBand`（under|flow|hint|overload|unknown）、`roteParaphrase`（是否只是流畅复述定义/套话而无具体情境因果判断）、`causalReasoning`（是否展现出自己的因果推理或反例辨析）、`note`（可选，不超过 60 字的依据摘要）
+  - independentJudge（T2 独立裁判信号，可选）：严格依据 `learnerMessage` 本身（不受 `teacherReply` 里老师的夸奖或安抚影响），给出冷静客观的旁路判断——`understanding`（0–1 数值，无信息短句填 null）、`loadBand`（under|flow|hint|overload|unknown）、`roteParaphrase`（是否只是流畅复述定义/套话而无具体情境因果判断）、`causalReasoning`（是否展现出自己的因果推理或反例辨析）、`teacherRevealedAnswer`（此前 `transcript` 中老师是否已直接说出最终答案/完整解法，使学生本轮只需复述即可作答；普通提问或点出讨论视角不算）、`note`（可选，不超过 60 字的依据摘要）
   - 不臆造：学生只是在应答老师（"好的""嗯""继续"）、或只给结论没讲过程时，rsmAttempts 留空；不得从老师的讲解里反推学生"尝试了什么"，不得替学生补全没说出口的步骤
   - 三个信号互相独立：可以只给其中部分，也可以都不给；都不给时输出空对象 {}
 constraints:
@@ -63,5 +63,5 @@ fields:
   - name: independentJudge
     type: object?
     desc: |-
-      T2 独立裁判信号（仅依据学生原话，不受老师回复夸奖影响）：{ "understanding": number|null, "loadBand": "under|flow|hint|overload|unknown", "roteParaphrase": boolean, "causalReasoning": boolean, "note"?: "≤60字依据" }
+      T2 独立裁判信号（仅依据学生原话，不受老师回复夸奖影响）：{ "understanding": number|null, "loadBand": "under|flow|hint|overload|unknown", "roteParaphrase": boolean, "causalReasoning": boolean, "teacherRevealedAnswer"?: boolean, "note"?: "≤60字依据" }
     turn: true

@@ -20,6 +20,7 @@
  * 纯函数，不访问 DB、不改入参，便于单测与在 admin「生效配置」中复用预览。
  */
 import { getModelDefinition } from '../../config/models.config';
+import { resolveModelPreset } from '../../config/model-presets';
 
 export type ThinkingMode = 'enabled' | 'disabled' | 'default' | null | undefined;
 export type ReasoningEffort = string | null | undefined;
@@ -40,7 +41,7 @@ export interface ThinkingPolicyResult {
 }
 
 export function buildThinkingPolicy(input: ThinkingPolicyInput): ThinkingPolicyResult {
-  const model = getModelDefinition(input.modelId);
+  const model = getModelDefinition(input.modelId) ?? resolveModelPreset(input.modelId);
   const result: ThinkingPolicyResult = {};
 
   // 模型不支持思考：thinking / reasoning_effort 一律不发

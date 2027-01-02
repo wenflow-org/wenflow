@@ -583,7 +583,7 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     w.unmount();
   });
 
-  it('收束确认卡在场时不叠加同义缺口卡；点「再练一会儿」后再由缺口卡接管', async () => {
+  it('收束确认卡仅在达标时出现；未达标时由缺口卡接管、不叠加同义卡', async () => {
     api.startSession.mockResolvedValue({
       sessionId: 's_gap_closure', revision: 1, mode: 'resumed', opening: { message: '我们收个尾。' },
     });
@@ -605,12 +605,8 @@ describe('#115 结算进度与成功后的反馈入口', () => {
       },
     });
     const w = await mountPage();
-    expect(w.find('.closure').exists(), '收束确认卡在场').toBe(true);
-    expect(w.find('.ready--blocked').exists(), '同一屏不再叠第二张「老师已收束…」反馈').toBe(false);
-    await w.find('.closure .btn-ghost').trigger('click');
-    await flushPromises();
-    expect(w.find('.closure').exists()).toBe(false);
-    expect(w.find('.ready--blocked').exists(), '收束卡退场后缺口卡接管（给继续练习 / 提前结束）').toBe(true);
+    expect(w.find('.closure').exists(), '未达标时不得弹出「这一节可以结了」收束确认卡').toBe(false);
+    expect(w.find('.ready--blocked').exists(), '未达标时仅由缺口卡接管（给继续练习 / 提前结束）').toBe(true);
     w.unmount();
   });
 

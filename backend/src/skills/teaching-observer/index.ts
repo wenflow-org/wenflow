@@ -30,6 +30,8 @@ export interface ObservedIndependentJudge {
   loadBand: ObservedLoadBand;
   roteParaphrase: boolean;
   causalReasoning: boolean;
+  /** 此前 transcript 中老师是否已直接给出最终答案/完整解法（替代旁路 exposure 词面检测） */
+  teacherRevealedAnswer?: boolean;
   note?: string;
 }
 
@@ -124,6 +126,7 @@ export function normalizeTurnObservation(parsed: unknown): TurnObservation {
       loadBand,
       roteParaphrase: j.roteParaphrase === true,
       causalReasoning: j.causalReasoning === true,
+      ...(typeof j.teacherRevealedAnswer === 'boolean' ? { teacherRevealedAnswer: j.teacherRevealedAnswer } : {}),
       ...(note ? { note } : {}),
     };
   }

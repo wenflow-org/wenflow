@@ -174,6 +174,9 @@ export class APIRouter {
       // 技能级单次超时（2026-12-01）：KC 映射/评审这类 enrichment 不再等满平台 600s；
       // 只向下收敛，skill_model_configs 显式更小时以更小者为准。
       const reliability = getSkillReliabilityProfile(caller.skillId);
+      if (reliability?.defaultThinkingMode && (!route.thinkingMode || route.thinkingMode === 'default')) {
+        route = { ...route, thinkingMode: reliability.defaultThinkingMode };
+      }
       if (reliability?.requestTimeoutMs) {
         route = {
           ...route,

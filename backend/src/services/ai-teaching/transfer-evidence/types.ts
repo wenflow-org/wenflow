@@ -111,8 +111,8 @@ export interface AnswerExposureLog {
   thresholds: { cuedRatio: number; cuedMinCommon: number; toldRatio: number; toldMinCommon: number };
   /** 双 scope 时留两份明细（单 scope 调用可省略）；顶层字段总是胜出（更严）的 scope。 */
   scopes?: AnswerExposureScopeLog[];
-  /** 决策来源：lexical-guard=旧词面保守防泄漏守卫（仅降级，非语义裁判）；semantic-llm=LLM 语义 exposure 裁判；unavailable=语义裁判不可用（fail-open cap=none）。 */
-  decisionSource?: 'lexical-guard' | 'semantic-llm' | 'unavailable';
+  /** 决策来源：lexical-guard=旧词面保守防泄漏守卫（仅降级，非语义裁判）；semantic-llm=LLM 语义 exposure 裁判；t2-observer=T2 teaching-observer 独立裁判；unavailable=语义裁判不可用（fail-open cap=none）。 */
+  decisionSource?: 'lexical-guard' | 'semantic-llm' | 't2-observer' | 'unavailable';
   /** 词面诊断 cap（始终保留，供对照；semantic-llm 决策时不参与决定）。 */
   lexicalCap?: AnswerExposureCap;
   /** 语义 exposure 裁判留痕（含逐字引文校验后的 citations；不采信未通过校验的输出）。 */

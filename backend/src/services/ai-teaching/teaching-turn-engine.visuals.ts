@@ -28,7 +28,7 @@ import {
 import { deriveInteractiveBoardSummary } from '../../core/interactive-board';
 import { getRequestContext, runWithContext } from '../../core/request-context';
 import { teachingSessionRepository } from './TeachingSessionRepository';
-import { designBoard, designVisualCanvasBoard, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
+import { designBoard, designVisualCanvasBoard, isLegacyHtmlBoardEnabled, isVisualCanvasBoardEnabled } from './teaching-board-design.service';
 import { awaitVisualCanvasDesign, resolveVisualCanvasTimeoutMs } from './visual-canvas-timeout';
 import { resolvePredictionWaitMs, waitWithinBudget } from './prediction-budget';
 import { applyBoardPresenceGate, resolveTeachingPrecheckMode, type TeachingPrecheck } from './teaching-precheck.service';
@@ -540,17 +540,16 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
       truthCardVersion: kc?.truthCard?.truthCardVersion,
     })),
   );
-  // 首轮 orient 阶段无 typed knowledgeRefs 且导师未显式要图时，延迟重型 legacy HTML 白板到下一轮 build，避免首轮卡顿。
-  const deferOrientLegacyBoard = process.env.TEACHING_ROUTING_V2 !== '0'
-    && !prevSpec
-    && !teacherExplicitVisual
-    && boardKnowledgeRefs.length === 0
-    && phaseView?.state.phase === 'orient';
+  // 左栏白板默认收敛为纯 Typed knowledgeCanvas 整课地图；无 knowledgeRefs 时默认不跑手写 Legacy HTML/SVG（BOARD_LEGACY_HTML_ENABLED=1 可回滚）。
+  const legacyHtmlBoardAllowed = typeof isLegacyHtmlBoardEnabled === 'function'
+    ? isLegacyHtmlBoardEnabled()
+    : false;
+  const skipLegacyHtmlBoard = boardKnowledgeRefs.length === 0 && !legacyHtmlBoardAllowed;
   const shouldRunVisualCanvas = visualCanvasEnabled
     && process.env.BOARD_DESIGN_DISABLED !== '1'
     && !isResumeContinue
     && !emittedCheckpointThisTurn
-    && !deferOrientLegacyBoard
+    && !skipLegacyHtmlBoard
     && Boolean(teachingOutput.reply)
     && !prevTypedCanvas
     && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));

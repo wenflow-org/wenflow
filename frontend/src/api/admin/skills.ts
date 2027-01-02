@@ -110,6 +110,10 @@ export const adminFieldRoutingsApi = {
 
   getGateTelemetry: async () => adminAxios.get('/admin/prompts/field-routings/gate-telemetry'),
 
+  /** 近 N 天基础设施决策模型（judge_call_logs）调用量 / 成功率 / 延迟聚合 */
+  getJudgeTelemetry: async (days = 7) =>
+    adminAxios.get('/admin/prompts/field-routings/judge-telemetry', { params: { days } }),
+
   /** 近 N 天每阶段的真实调用量 / 失败数（编排总览的活态脉搏）。
    *  与 gate-telemetry 的 byStage.calls 不同源：后者是进程内计数、重启清零。 */
   getStagePulse: async (days = 7) =>

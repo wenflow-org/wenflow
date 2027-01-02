@@ -270,6 +270,7 @@ export function buildStageFlow(
       timing: def?.timing,
       feeds: def?.feeds?.length ? def.feeds : undefined,
       callsSkills: def?.callsSkills?.length ? def.callsSkills : undefined,
+      infraModels: def?.infraModels?.length ? def.infraModels : undefined,
       collapseGroup: def?.collapseGroup,
       collapseLabel: def?.collapseLabel,
       internalVars: internalVars.length ? internalVars : undefined,

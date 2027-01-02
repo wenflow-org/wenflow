@@ -489,7 +489,7 @@ KC 判据：学会它一次，所有用到它的任务表现都会一起变好�
 
 - `selfAssessmentSignal`（`enum?`，当轮）：学生本轮原话里的隐藏自评信号，可选值 high | medium | low；没有明确信号时不输出
 - `rsmAttempts`（`object[]?`，当轮）：本轮新出现的解法尝试台账（仅 productiveFailure 模式），没有则不输出或输出 []：[{ "method": "一句话概括学生尝试的方法", "outcome": "stuck|partial|wrong|success", "evidence": "学生本轮原话逐字引用（不超过 200 字）" }]
-- `independentJudge`（`object?`，当轮）：T2 独立裁判信号（仅依据学生原话，不受老师回复夸奖影响）：{ "understanding": number|null, "loadBand": "under|flow|hint|overload|unknown", "roteParaphrase": boolean, "causalReasoning": boolean, "note"?: "≤60字依据" }
+- `independentJudge`（`object?`，当轮）：T2 独立裁判信号（仅依据学生原话，不受老师回复夸奖影响）：{ "understanding": number|null, "loadBand": "under|flow|hint|overload|unknown", "roteParaphrase": boolean, "causalReasoning": boolean, "teacherRevealedAnswer"?: boolean, "note"?: "≤60字依据" }
 
 ### 我与谁协作
 

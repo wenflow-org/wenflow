@@ -205,10 +205,15 @@ describe('D1 生成：knowledgeRefs → payload 注入', () => {
     expect(payload.knowledgeRefs).toEqual([REF]);
 
     mockCallPrompt.mockReset();
-    mockCallPrompt.mockResolvedValueOnce({ success: true, output: legacyOutput() });
-    await designVisualCanvasBoard(makeRequest({ knowledgeRefs: undefined }), { sessionId: 'sess-1' });
-    const payloadNoRefs = mockCallPrompt.mock.calls[0][1] as Record<string, unknown>;
-    expect('knowledgeRefs' in payloadNoRefs).toBe(false);
+    process.env.BOARD_LEGACY_HTML_ENABLED = '1';
+    try {
+      mockCallPrompt.mockResolvedValueOnce({ success: true, output: legacyOutput() });
+      await designVisualCanvasBoard(makeRequest({ knowledgeRefs: undefined }), { sessionId: 'sess-1' });
+      const payloadNoRefs = mockCallPrompt.mock.calls[0][1] as Record<string, unknown>;
+      expect('knowledgeRefs' in payloadNoRefs).toBe(false);
+    } finally {
+      delete process.env.BOARD_LEGACY_HTML_ENABLED;
+    }
   });
 
   it('normalizeKnowledgeRefs：非数组/脏条目安全归零，不补默认版本', () => {
@@ -317,29 +322,39 @@ describe('D1 生成：坏 typed / 未授权 kcRefs → fail-open 回退 legacy',
     expect(res.figure.spec.html).toBe(LEGACY_HTML);
   });
 
-  it('模型自造/改写 kcRefs → typed 被丢弃，回退 legacy（并 warn，不把伪造依据带上板）', async () => {
-    const fabricated = { ...axisCanvas(), kcRefs: [{ kcId: 'kc-fake', truthCardVersion: 'truthCard/v1@2099-01-01.9' }] };
-    mockCallPrompt.mockResolvedValueOnce({ success: true, output: legacyOutput({ knowledgeCanvas: fabricated }) });
-    const res = await designVisualCanvasBoard(makeRequest(), { sessionId: 'sess-6' });
-    if (res.outcome !== 'figure') throw new Error(`expected legacy figure, got ${JSON.stringify(res)}`);
-    expect(res.figure.spec.knowledgeCanvas).toBeUndefined();
-    expect(res.figure.spec.html).toBe(LEGACY_HTML);
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('未原样引用输入 knowledgeRefs'),
-      expect.objectContaining({ providedRefCount: 1 }),
-    );
+  it('模型自造/改写 kcRefs → typed 被丢弃，开启 BOARD_LEGACY_HTML_ENABLED=1 时回退 legacy（并 warn，不把伪造依据带上板）', async () => {
+    process.env.BOARD_LEGACY_HTML_ENABLED = '1';
+    try {
+      const fabricated = { ...axisCanvas(), kcRefs: [{ kcId: 'kc-fake', truthCardVersion: 'truthCard/v1@2099-01-01.9' }] };
+      mockCallPrompt.mockResolvedValueOnce({ success: true, output: legacyOutput({ knowledgeCanvas: fabricated }) });
+      const res = await designVisualCanvasBoard(makeRequest(), { sessionId: 'sess-6' });
+      if (res.outcome !== 'figure') throw new Error(`expected legacy figure, got ${JSON.stringify(res)}`);
+      expect(res.figure.spec.knowledgeCanvas).toBeUndefined();
+      expect(res.figure.spec.html).toBe(LEGACY_HTML);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('未原样引用输入 knowledgeRefs'),
+        expect.objectContaining({ providedRefCount: 1 }),
+      );
+    } finally {
+      delete process.env.BOARD_LEGACY_HTML_ENABLED;
+    }
   });
 
-  it('输入没有 knowledgeRefs 却输出 typed（自造 kcRefs）→ typed 被丢弃，回退 legacy html', async () => {
-    mockCallPrompt.mockResolvedValueOnce({ success: true, output: legacyOutput({ knowledgeCanvas: axisCanvas() }) });
-    const res = await designVisualCanvasBoard(makeRequest({ knowledgeRefs: undefined }), { sessionId: 'sess-7' });
-    if (res.outcome !== 'figure') throw new Error(`expected legacy figure, got ${JSON.stringify(res)}`);
-    expect(res.figure.spec.knowledgeCanvas).toBeUndefined();
-    expect(res.figure.spec.html).toBe(LEGACY_HTML);
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('未原样引用输入 knowledgeRefs'),
-      expect.objectContaining({ providedRefCount: 0 }),
-    );
+  it('输入没有 knowledgeRefs 却输出 typed（自造 kcRefs）→ 开启 BOARD_LEGACY_HTML_ENABLED=1 时 typed 被丢弃，回退 legacy html', async () => {
+    process.env.BOARD_LEGACY_HTML_ENABLED = '1';
+    try {
+      mockCallPrompt.mockResolvedValueOnce({ success: true, output: legacyOutput({ knowledgeCanvas: axisCanvas() }) });
+      const res = await designVisualCanvasBoard(makeRequest({ knowledgeRefs: undefined }), { sessionId: 'sess-7' });
+      if (res.outcome !== 'figure') throw new Error(`expected legacy figure, got ${JSON.stringify(res)}`);
+      expect(res.figure.spec.knowledgeCanvas).toBeUndefined();
+      expect(res.figure.spec.html).toBe(LEGACY_HTML);
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('未原样引用输入 knowledgeRefs'),
+        expect.objectContaining({ providedRefCount: 0 }),
+      );
+    } finally {
+      delete process.env.BOARD_LEGACY_HTML_ENABLED;
+    }
   });
 
   it('坏 typed 且没有 legacy html → 带纠偏重试一次；第二次成功即返回 typed figure', async () => {
@@ -371,15 +386,20 @@ describe('D1 生成：坏 typed / 未授权 kcRefs → fail-open 回退 legacy',
 });
 
 describe('D1 生成：legacy / keep / provenance helper', () => {
-  it('无 knowledgeRefs + legacy html → legacy 路径与旧行为一致（模型 summary / 真实控件判定）', async () => {
-    mockCallPrompt.mockResolvedValueOnce({ success: true, output: legacyOutput() });
-    const res = await designVisualCanvasBoard(makeRequest({ knowledgeRefs: undefined }), { sessionId: 'sess-10' });
-    if (res.outcome !== 'figure') throw new Error(`expected legacy figure, got ${JSON.stringify(res)}`);
-    expect(res.figure.spec.knowledgeCanvas).toBeUndefined();
-    expect(res.figure.spec.visualSummary).toBe('旧摘要：左右两栏对照');
-    expect(res.figure.spec.html).toBe(LEGACY_HTML);
-    expect(res.figure.spec.interactive).toBe(false);
-    expect(mockCallPrompt).toHaveBeenCalledTimes(1);
+  it('无 knowledgeRefs + legacy html → 开启 BOARD_LEGACY_HTML_ENABLED=1 时 legacy 路径与旧行为一致（模型 summary / 真实控件判定）', async () => {
+    process.env.BOARD_LEGACY_HTML_ENABLED = '1';
+    try {
+      mockCallPrompt.mockResolvedValueOnce({ success: true, output: legacyOutput() });
+      const res = await designVisualCanvasBoard(makeRequest({ knowledgeRefs: undefined }), { sessionId: 'sess-10' });
+      if (res.outcome !== 'figure') throw new Error(`expected legacy figure, got ${JSON.stringify(res)}`);
+      expect(res.figure.spec.knowledgeCanvas).toBeUndefined();
+      expect(res.figure.spec.visualSummary).toBe('旧摘要：左右两栏对照');
+      expect(res.figure.spec.html).toBe(LEGACY_HTML);
+      expect(res.figure.spec.interactive).toBe(false);
+      expect(mockCallPrompt).toHaveBeenCalledTimes(1);
+    } finally {
+      delete process.env.BOARD_LEGACY_HTML_ENABLED;
+    }
   });
 
   it('action: keep → 不重试、不产出 figure', async () => {

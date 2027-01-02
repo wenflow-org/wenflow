@@ -11,6 +11,7 @@ jest.mock('../teaching-board-design.service', () => ({
   designBoard: (...args: unknown[]) => mockDesignBoard(...args),
   designVisualCanvasBoard: (...args: unknown[]) => mockDesignVisualCanvasBoard(...args),
   isVisualCanvasBoardEnabled: () => process.env.BOARD_VISUAL_CANVAS === '1',
+  isLegacyHtmlBoardEnabled: () => process.env.BOARD_LEGACY_HTML_ENABLED === '1',
 }));
 jest.mock('../../../utils/logger', () => ({
   logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -65,9 +66,11 @@ const BASE_CONTEXT = {
 };
 
 const originalVisualCanvas = process.env.BOARD_VISUAL_CANVAS;
+const originalLegacyHtml = process.env.BOARD_LEGACY_HTML_ENABLED;
 
 beforeEach(() => {
   process.env.BOARD_VISUAL_CANVAS = '1';
+  delete process.env.BOARD_LEGACY_HTML_ENABLED;
   mockDesignVisualCanvasBoard.mockReset();
   mockDesignBoard.mockReset();
   mockDesignBoard.mockResolvedValue({ figure: null, reason: 'not-needed' });
@@ -77,6 +80,8 @@ beforeEach(() => {
 afterAll(() => {
   if (originalVisualCanvas === undefined) delete process.env.BOARD_VISUAL_CANVAS;
   else process.env.BOARD_VISUAL_CANVAS = originalVisualCanvas;
+  if (originalLegacyHtml === undefined) delete process.env.BOARD_LEGACY_HTML_ENABLED;
+  else process.env.BOARD_LEGACY_HTML_ENABLED = originalLegacyHtml;
 });
 
 describe('D1 引擎接线：taskKcs → knowledgeRefs', () => {
@@ -104,7 +109,16 @@ describe('D1 引擎接线：taskKcs → knowledgeRefs', () => {
     expect(ctx.board).toBeNull();
   });
 
-  it('context.taskKcs 为空/缺失（旧调用形状）→ request 不带 knowledgeRefs 字段（legacy 不注入）', async () => {
+  it('默认关闭 Legacy HTML：context.taskKcs 为空/缺失 → 跳过 LLM 调用（0 次）', async () => {
+    await applyTurnVisualsPipeline(makeCtx({ ...BASE_CONTEXT, taskKcs: [] }));
+    expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(0);
+
+    await applyTurnVisualsPipeline(makeCtx({ ...BASE_CONTEXT }));
+    expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(0);
+  });
+
+  it('显式开启 BOARD_LEGACY_HTML_ENABLED=1：context.taskKcs 为空/缺失 → 保留 legacy 行为且不带 knowledgeRefs 字段', async () => {
+    process.env.BOARD_LEGACY_HTML_ENABLED = '1';
     await applyTurnVisualsPipeline(makeCtx({ ...BASE_CONTEXT, taskKcs: [] }));
     expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(1);
     const request = mockDesignVisualCanvasBoard.mock.calls[0][0] as Record<string, unknown>;
@@ -117,15 +131,17 @@ describe('D1 引擎接线：taskKcs → knowledgeRefs', () => {
     expect('knowledgeRefs' in requestNoTaskKcs).toBe(false);
   });
 
-  it('taskKcs 全是没有 truthCardVersion 的 KC → 不传 knowledgeRefs（不编造版本）', async () => {
-    await applyTurnVisualsPipeline(makeCtx({
-      ...BASE_CONTEXT,
-      taskKcs: [
-        { kcId: 'kc-1a', name: '归因', taxonomy: 'conceptual' },
-        { kcId: 'kc-2b', name: '空版本', taxonomy: 'conceptual', truthCard: { truthCardVersion: '' } },
-        { kcId: 'kc-3c', name: 'null 卡', taxonomy: 'conceptual', truthCard: null },
-      ],
-    }));
+  it('taskKcs 全是没有 truthCardVersion 的 KC → 默认跳过 Legacy HTML；开启开关后不传 knowledgeRefs（不编造版本）', async () => {
+    const kcsWithoutVersion = [
+      { kcId: 'kc-1a', name: '归因', taxonomy: 'conceptual' },
+      { kcId: 'kc-2b', name: '空版本', taxonomy: 'conceptual', truthCard: { truthCardVersion: '' } },
+      { kcId: 'kc-3c', name: 'null 卡', taxonomy: 'conceptual', truthCard: null },
+    ];
+    await applyTurnVisualsPipeline(makeCtx({ ...BASE_CONTEXT, taskKcs: kcsWithoutVersion }));
+    expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(0);
+
+    process.env.BOARD_LEGACY_HTML_ENABLED = '1';
+    await applyTurnVisualsPipeline(makeCtx({ ...BASE_CONTEXT, taskKcs: kcsWithoutVersion }));
     expect(mockDesignVisualCanvasBoard).toHaveBeenCalledTimes(1);
     const request = mockDesignVisualCanvasBoard.mock.calls[0][0] as Record<string, unknown>;
     expect('knowledgeRefs' in request).toBe(false);

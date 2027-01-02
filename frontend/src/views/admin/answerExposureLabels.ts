@@ -22,6 +22,7 @@ export const EXPOSURE_MODE_LABELS: Record<string, string> = {
 export const EXPOSURE_SOURCE_LABELS: Record<string, string> = {
   'lexical-guard': '词法护栏',
   'semantic-llm': '语义裁判',
+  't2-observer': 'T2 独立裁判',
   unavailable: '不可用',
 }
 

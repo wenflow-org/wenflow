@@ -64,6 +64,7 @@ export const AITeachingCoordinatorRuntimeDefinition = {
       summary: '回合前轻量决策模型零正则判决意图（困惑/求助/情绪/要例子/套话复述）并经唯一仲裁器 turn-move 产出本轮主指令',
       variableNode: 'turnPrecheck',
       feeds: ['skill:teaching-turn'],
+      infraModels: ['Decision (SystemOne)'],
     },
     {
       step: 4,

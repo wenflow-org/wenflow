@@ -41,6 +41,11 @@ import {
   validateSemanticExposureDecisions,
   writeAnswerExposureLogs,
 } from './exposure';
+import {
+  buildExposureLogFromT2Judge,
+  matchT2JudgeForLearnerTurn,
+} from './observer-exposure';
+import { listTurnObservations, type TurnObservationRecord } from '../teaching-observer.service';
 
 interface JobProjectionDb {
   upsert?: (args: Record<string, unknown>) => Promise<unknown>;
@@ -229,16 +234,39 @@ async function executeTransferEvidenceJob(job: TransferEvidenceJobPayload, deps:
   if (validValues.length === 0) {
     return { result: { ...makeEmptyWrite(), skipped, reasons: Array.from(new Set(reasons)).slice(0, 20), exposureLogsWritten, exposureMode: mode, ...(shadowOutcome ? { shadow: shadowOutcome } : {}) }, evidenceUnavailable: false };
   }
+  let t2Observations: TurnObservationRecord[] = [];
+  if (process.env.TEACHING_ROUTING_V2 !== '0') {
+    try {
+      t2Observations = await listTurnObservations(session.id, { limit: 100 });
+    } catch {
+      t2Observations = [];
+    }
+  }
+  const userMessageIds = messages.filter((m) => m.role === 'user').map((m) => m.id);
   for (const value of validValues) {
     const userMessage = messages.find((m) => m.id === value.messageId);
-    const lexicalLog = deriveAnswerExposureLog({
-      text: userMessage?.content ?? value.quote.text,
-      quoteText: value.quote.text,
-      messageId: value.messageId,
-      messages,
-    });
-    const semanticDecision = semanticByMessage.get(value.messageId) ?? null;
-    const exposureLog = composeAnswerExposureLog(lexicalLog, semanticOutcome, mode, semanticDecision);
+    const learnerTurnIdx = userMessageIds.indexOf(value.messageId);
+    const t2Judge = learnerTurnIdx >= 0
+      ? matchT2JudgeForLearnerTurn({ learnerMessageIndex: learnerTurnIdx, observations: t2Observations })
+      : null;
+    const exposureLog = t2Judge
+      ? buildExposureLogFromT2Judge({
+          judge: t2Judge,
+          textLength: (userMessage?.content ?? value.quote.text).length,
+          quoteLength: value.quote.text.length,
+          checkedTeacherMessageCount: messages.filter((m) => m.role === 'assistant' && m.id < value.messageId).length,
+        })
+      : composeAnswerExposureLog(
+          deriveAnswerExposureLog({
+            text: userMessage?.content ?? value.quote.text,
+            quoteText: value.quote.text,
+            messageId: value.messageId,
+            messages,
+          }),
+          semanticOutcome,
+          mode,
+          semanticByMessage.get(value.messageId) ?? null,
+        );
     const cappedValue = applyAnswerExposureCap(value, exposureLog);
     const eventId = `tr:${session.id}:${value.messageId}:${value.kcId}:${value.criterionId}`;
     const evidenceKey = 'transfer:evidence';

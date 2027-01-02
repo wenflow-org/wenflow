@@ -116,6 +116,8 @@ export interface FlowStep {
   feeds?: string[]
   /** 这一步内部调用的 LLM skill（step.callsSkills）：代码服务不等于纯代码 */
   callsSkills?: string[]
+  /** 这一步内部调用的基础设施模型（如 Decision / Embedding / Rerank） */
+  infraModels?: string[]
   /** 代码服务的人话说明（后端编排定义里的 summary）；Skill 步骤没有 */
   summary?: string
   /** aux 型 skill 的产物去向说明（2026-12-09）：这类 skill 在 skills.yaml 登记为 kind: aux，
@@ -189,6 +191,8 @@ export interface DefStepLike {
   /** 这一步内部发起的 LLM skill 调用（2026-12-10）：「代码服务」不等于零模型调用，
    *  如 TeachingContextBuilder 内部会调 profile-learning-predict。卡上据此标注。 */
   callsSkills?: string[]
+  /** 这一步内部调用的基础设施模型（如 Decision / Embedding / Rerank） */
+  infraModels?: string[]
   /** 紧凑分组（2026-12-10）：连续同组的步骤在画布上合成一张胶囊卡（只影响展示） */
   collapseGroup?: string
   /** 胶囊卡的组名（写在组内首步；缺省用首步的名字） */

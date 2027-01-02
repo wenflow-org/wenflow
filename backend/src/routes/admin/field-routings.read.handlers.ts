@@ -26,6 +26,7 @@ import {
 } from '../../services/field-routing/orchestration-file';
 import { PROMPT_ROLE_META } from '../../services/prompt-lab/yaml-vocabulary';
 import { getGateTelemetryOverview } from '../../services/gates';
+import { summarizeJudgeCallLogs } from '../../services/decision/judge-call-log.service';
 import { buildStagePulseAgentIds, loadStagePulse } from '../../services/ai-teaching/stage-pulse';
 import { loadSkillsBookRaw } from '../../services/skill-registry/skills-file';
 import { analyzeCoreFieldsSync } from '../../services/prompt-manifest/check-core-fields-sync';
@@ -472,5 +473,21 @@ export async function getStagePulse(req: Request, res: Response, next: NextFunct
   } catch (err) {
     logger.error('[field-routings] stage-pulse 聚合失败', err as Error)
     next(new AppError('阶段运行脉搏读取失败', { status: 500, expose: true }))
+  }
+}
+
+// ============================================================
+// GET /api/admin/field-routings/judge-telemetry?days=7
+// 近 N 天基础设施决策模型（judge_call_logs）调用量 / 成功率 / 延迟聚合
+// ============================================================
+export async function getJudgeTelemetry(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const rawDays = Number(req.query?.days);
+    const days = Number.isFinite(rawDays) && rawDays > 0 ? Math.min(90, Math.floor(rawDays)) : 7;
+    const data = await summarizeJudgeCallLogs(days);
+    res.json({ success: true, data });
+  } catch (err) {
+    logger.error('[field-routings] judge-telemetry 聚合失败', err as Error);
+    next(new AppError('决策模型观测数据读取失败', { status: 500, expose: true }));
   }
 }

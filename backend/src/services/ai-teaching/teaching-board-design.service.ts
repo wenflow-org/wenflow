@@ -17,6 +17,7 @@ import { logger } from '../../utils/logger';
 import { normalizeKnowledgeRefs, type KnowledgeCanvasKcRef } from '../../core/knowledge-canvas';
 import type { BoardAnswerSource } from './board-answer-leak';
 import { auditVisualCanvasAgainstLeaks, type BoardWithheldContext } from './answer-leak-guard';
+import { createRetryBudget } from '../../core/retry-budget';
 
 const rawBoardPrompt = loadPromptFile('skill:teaching-board-design')?.systemPrompt || '';
 
@@ -49,22 +50,15 @@ export function isInteractiveBoardEnabled(raw?: string | null): boolean {
   return !(value === '0' || value === 'false' || value === 'off' || value === 'no');
 }
 
-const INTERACTIVE_BOARD_HINT = [
-  '## 最高优先级：WenFlow 6 类原生声明式板型（优先于手写 `html`，速度提升 3~5 倍且零排版错）',
-  '按本课认知结构从下面 6 类中选最贴合的一种，直接输出 `figure.spec.interactiveBoard`（省略 `html`/`visualSummary`/`interactive`）：',
-  '1. **概念边界 / 标尺-样本对照**（如教育学本质、法规角色判定、历史/论证特征对照）→ `criteria-matrix`（顶部钉死标尺，下方全量摊开样本，不藏进 Tab）：',
-  '   `{"action":"replace","figure":{"kind":"visual-canvas","spec":{"title":"简短标题","interactiveBoard":{"schema":"interactive-board/v1","kind":"criteria-matrix","title":"简短标题","criteria":[{"id":"c1","label":"要件1","hint":"简短判据"},{"id":"c2","label":"要件2"}],"samples":[{"id":"s1","label":"样本A","text":"完整原文不截断","cues":{"c1":"对应线索（可选，勿泄结论）"}},{"id":"s2","label":"样本B","text":"完整原文不截断"}],"selfCheck":true}}}}`',
-  '2. **原文 / 句子 / 题干 / 执行计划结构拆解**（如英语语法骨架、贝叶斯圈已知/待求、《乡土中国》双原文并排、SQL 计划行）→ `text-anatomy`（点角色高亮对应片段，完整呈现原文）：',
-  '   `{"schema":"interactive-board/v1","kind":"text-anatomy","title":"标题","roles":[{"id":"r1","label":"已知条件","tone":"accent"},{"id":"r2","label":"待求目标","tone":"warm"}],"blocks":[{"id":"b1","heading":"第1条","segments":[{"text":"在"},{"text":"已知A发生","roleId":"r1"},{"text":"时，求"},{"text":"B的概率","roleId":"r2"}]}]}`。',
-  '3. **连续数值/参数变化、公式或比例关系** → `param-explorer`：',
-  '   `{"schema":"interactive-board/v1","kind":"param-explorer","title":"标题","controls":[{"id":"p","label":"价格","min":20,"max":100,"step":2,"value":60,"unit":"元"}],"outputs":[{"id":"q","label":"销量","expr":"100*(p/60)^(-1.5)","precision":1}],"chart":{"xControlId":"p","yOutputId":"q","xLabel":"价格","yLabel":"销量"}}`（`expr` 仅用 `+ - * / ^ ( )`、变量名与 `min/max/abs/sqrt/round/pow`；1~3 个控件、1~4 个输出）。',
-  '4. **多步推导 / 证明链 / 算法状态演进（2~6 步）** → `step-stepper`：',
-  '   `{"schema":"interactive-board/v1","kind":"step-stepper","title":"标题","steps":[{"id":"s1","label":"步骤名","summary":"本步发生了什么","vars":[{"label":"变量","value":"值"}]}]}`',
-  '5. **控制变量实验（2~4 个条件开关）** → `hypothesis-toggle`：',
-  '   `{"schema":"interactive-board/v1","kind":"hypothesis-toggle","title":"标题","toggles":[{"id":"t1","label":"条件A","defaultOn":false},{"id":"t2","label":"条件B","defaultOn":true}],"outcomes":[{"when":{"t1":false,"t2":true},"metrics":[{"label":"结果","value":"数值"}],"observation":"客观现象"}]}`',
-  '6. **复杂多字段工程情境切换（严格限定！）** → `case-switcher`：**仅限**每个情境自带 ≥3 项复杂数据/配置字段、同屏摊不开时使用（如 HTTP 多组响应头、架构压测档位）；纯短句辨析一律用 `criteria-matrix` 或 `text-anatomy`。',
-  '- 防泄题红线：只呈现原文、结构、客观数值与线索，严禁把未揭晓结论判词写进 `title`/`label`/`cues`/`observation`；仅纯几何空间图（如需要画同心圆/复杂坐标系）才退回 legacy HTML。',
-].join('\n');
+/**
+ * 是否允许无 knowledgeRefs 时回退手写 Legacy HTML/SVG 白板（默认关闭）。
+ * 当轮结构对照与微交互由导师同源 Blocks（interactiveWidget）承担；左栏白板默认只做 Typed knowledgeCanvas 整课地图。
+ * 应急回滚开关：BOARD_LEGACY_HTML_ENABLED=1。
+ */
+export function isLegacyHtmlBoardEnabled(raw?: string | null): boolean {
+  const value = String(raw ?? process.env.BOARD_LEGACY_HTML_ENABLED ?? '0').trim().toLowerCase();
+  return value === '1' || value === 'true' || value === 'on' || value === 'yes';
+}
 
 export function extractVisualCanvasSystemPrompt(
   rawPrompt: string,
@@ -280,13 +274,14 @@ export async function designBoard(
       }, requestForAttempt, {
         ...context,
         ...(context.sessionId ? { conversationId: context.sessionId } : {}),
-        // 板图 spec 本身只有一两千字，但该模型会先花几千 reasoning token；ACTIVE prompt 的
-        // 4000 预算会被推理吃满、正文为空（finishReason=length），必须留出正文空间。
+        // 外层已有 attempt=0/1 纠偏重画循环，收紧单次调用 retryBudget 避免内层放大到 4 次上游尝试。
+        retryBudget: createRetryBudget({ maxUpstreamAttempts: 1, maxTransportRetries: 0, maxLogicalRetries: 0 }),
+        // 默认由 skill-reliability-profiles 关闭思考模式；保留 32k 输出余量，避免未命中公开注册表别名的上游
+        // 模型（无法下发 thinking:disabled）在推理后触发 TRUNCATED_OUTPUT 重试。
         generationOverride: {
           model: BOARD_DESIGNER_MODEL,
           temperature: attempt === 0 ? 0.2 : 0.45,
-          // 2026-12-11 实跑：16k 仍会被推理吃满，统一给到 64k，避免板图在正文前被截断。
-          maxTokens: 64_000,
+          maxTokens: 32_768,
         },
       });
       if (!result.success || !result.output) {
@@ -392,6 +387,10 @@ export async function designVisualCanvasBoard(
   }
   // 只把「kcId + truthCardVersion 都非空」的引用交给模型（不补默认值、不编造）；空 → payload 不带该字段。
   const knowledgeRefs = normalizeKnowledgeRefs(request.knowledgeRefs);
+  const legacyHtmlEnabled = isLegacyHtmlBoardEnabled();
+  if (knowledgeRefs.length === 0 && !legacyHtmlEnabled) {
+    return { outcome: 'keep', reason: 'legacy-html-board-disabled' };
+  }
   const previousHtmlClip = request.previousBoard?.html
     ? request.previousBoard.html.slice(0, 8000)
     : undefined;
@@ -443,15 +442,18 @@ export async function designVisualCanvasBoard(
               retryCorrection: `上一次输出未通过校验（${lastReason}）。请严格输出 JSON：输入带 knowledgeRefs 时优先输出合法 knowledgeCanvas（schema=knowledge-canvas/v1，kcRefs 原样照抄输入 knowledgeRefs，字段与引用完整）；否则（或给不出合法 typed 时）html 必须包含有效 <svg> 或可视化 <div>。严禁外链 URL、fetch、parent/top 访问、文本输入框或空壳大纲。`,
             }),
         normalizeOutput: (parsed) => parsed,
+        // 外层已有 attempt=0/1 纠偏重画循环，关闭内层 prompt/transport 嵌套重试，避免 2×4 放大延迟。
+        retryStrategy: { maxAttempts: 1, transportMaxRetries: 0 },
       }, payload, {
         ...context,
         ...(context.sessionId ? { conversationId: context.sessionId } : {}),
+        // 外层已有 attempt=0/1 纠偏重画循环，收紧单次调用 retryBudget 避免内层放大到 4 次上游尝试。
+        retryBudget: createRetryBudget({ maxUpstreamAttempts: 1, maxTransportRetries: 0, maxLogicalRetries: 0 }),
         generationOverride: {
           model: BOARD_DESIGNER_MODEL,
           temperature: attempt === 0 ? 0.35 : 0.5,
-          // 2026-12-11 实跑：8192 在“先想几千 token 再写 html”时直接 finish_reason=length，
-          // 重试也只是再赌一次；visual-canvas 同样统一给到 64k。
-          maxTokens: 64_000,
+          // 保留 32k 余量，避免未命中公开注册表别名的上游模型仍推理时在正文前截断。
+          maxTokens: 32_768,
         },
       });
       if (!result.success || !result.output) {
@@ -480,6 +482,9 @@ export async function designVisualCanvasBoard(
           taskId: context.taskId,
           providedRefCount: knowledgeRefs.length,
         });
+      }
+      if (knowledgeRefs.length > 0 && !legacyHtmlEnabled && !('knowledgeCanvas' in specForNormalize)) {
+        delete specForNormalize.html;
       }
       const normalized = normalizeTeachingFigureForProbe({
         kind: 'visual-canvas',

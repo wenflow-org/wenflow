@@ -40,6 +40,7 @@
         <div class="ael-notes__body">
           <p><strong>何时记录：</strong>学习者发出一条消息、系统做「是否独立思考」判定时记一条；只存元数据与诊断，不含学习者原文。</p>
           <p>各字段的中文名、原始枚举与取值含义见列头悬停（如 模式：关闭 / 影子 / 开启）。</p>
+          <p><strong>演进说明：</strong>本页为历史诊断视图；启用 T2 独立观测器（teaching-observer）后，暴露与复述判定优先由 T2 独立裁判产出（decisionSource=t2-observer），不再依赖旧词法护栏。</p>
         </div>
       </details>
 
@@ -244,7 +245,7 @@ function capBadge(value: string | null): string {
 }
 
 function sourceBadge(value: string): string {
-  if (value === 'semantic-llm') return 'mk-badge--info'
+  if (value === 'semantic-llm' || value === 't2-observer') return 'mk-badge--info'
   if (value === 'unavailable') return 'mk-badge--warn'
   return 'mk-badge--muted'
 }

@@ -191,4 +191,27 @@ describe('buildThinkingPolicy（能力驱动 + 预算分离）', () => {
       maxTokens: 64 + 8192,
     })
   })
+
+  it('未注册但命中 model-presets 的已知模型别名（含 provider/ 前缀）按预设生效', () => {
+    for (const modelId of ['deepseek-v4.1-flash', 'platform/deepseek-v4.1-flash']) {
+      expect(
+        buildThinkingPolicy({ modelId, thinkingMode: 'disabled', maxTokens: 32768 })
+      ).toEqual({ thinking: { type: 'disabled' } })
+
+      expect(
+        buildThinkingPolicy({ modelId, thinkingMode: 'enabled', reasoningEffort: 'low', maxTokens: 4000 })
+      ).toEqual({
+        thinking: { type: 'enabled' },
+        reasoningEffort: 'low',
+        maxTokens: 4000 + 8192,
+      })
+    }
+  })
+
+  it('已在注册表声明的模型优先于 preset（注册表覆盖 preset）', () => {
+    // tmpConfig 中 muse-ember-1.1 注册为 canDisableThinking:false
+    expect(
+      buildThinkingPolicy({ modelId: 'muse-ember-1.1', thinkingMode: 'disabled', maxTokens: 64 })
+    ).toEqual({ maxTokens: 64 + 8192 })
+  })
 })

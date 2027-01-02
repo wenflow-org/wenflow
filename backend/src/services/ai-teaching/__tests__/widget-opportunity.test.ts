@@ -1,4 +1,5 @@
 import { resolveWidgetOpportunity } from '../teaching-turn-engine.invocation';
+import { isLegacyHtmlBoardEnabled } from '../teaching-board-design.service';
 
 describe('resolveWidgetOpportunity', () => {
   const base = {
@@ -49,5 +50,18 @@ describe('resolveWidgetOpportunity', () => {
 
   it('routingV2Enabled=false 时返回 null', () => {
     expect(resolveWidgetOpportunity({ ...base, routingV2Enabled: false })).toBeNull();
+  });
+});
+
+describe('isLegacyHtmlBoardEnabled', () => {
+  it('默认关闭手写 Legacy HTML 白板，显式传 1/true/on/yes 开启', () => {
+    expect(isLegacyHtmlBoardEnabled(undefined)).toBe(false);
+    expect(isLegacyHtmlBoardEnabled('')).toBe(false);
+    expect(isLegacyHtmlBoardEnabled('0')).toBe(false);
+    expect(isLegacyHtmlBoardEnabled('false')).toBe(false);
+    expect(isLegacyHtmlBoardEnabled('1')).toBe(true);
+    expect(isLegacyHtmlBoardEnabled('true')).toBe(true);
+    expect(isLegacyHtmlBoardEnabled('on')).toBe(true);
+    expect(isLegacyHtmlBoardEnabled('yes')).toBe(true);
   });
 });

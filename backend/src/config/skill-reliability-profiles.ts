@@ -21,6 +21,8 @@ export interface SkillReliabilityProfile {
   maxTransportRetries?: number;
   /** 逻辑/校验重试次数 */
   maxLogicalRetries?: number;
+  /** 未显式配置 thinkingMode 时的默认思考模式（管理员在 skill_model_configs 显式配置优先） */
+  defaultThinkingMode?: 'disabled' | 'enabled';
 }
 
 export const SKILL_RELIABILITY_PROFILES: Readonly<Record<string, SkillReliabilityProfile>> = {
@@ -40,7 +42,17 @@ export const SKILL_RELIABILITY_PROFILES: Readonly<Record<string, SkillReliabilit
   'teaching-opening': { requestTimeoutMs: 90_000, maxUpstreamAttempts: 2, maxTransportRetries: 1, maxLogicalRetries: 1 },
 
   // 教学回合：保留 5 分钟，但重试只多一次
-  'teaching-turn': { requestTimeoutMs: 300_000, maxUpstreamAttempts: 2, maxTransportRetries: 1, maxLogicalRetries: 1 }
+  'teaching-turn': { requestTimeoutMs: 300_000, maxUpstreamAttempts: 2, maxTransportRetries: 1, maxLogicalRetries: 1 },
+
+  // 白板绘图是纯结构/SVG 视觉翻译器，默认关闭思考模式以避免 15k+ reasoning tokens 拖垮课堂；
+  // 若管理员在 skill_model_configs 显式指定了 thinkingMode，则以管理员配置为准。
+  'teaching-board-design': {
+    requestTimeoutMs: 45_000,
+    maxUpstreamAttempts: 2,
+    maxTransportRetries: 1,
+    maxLogicalRetries: 1,
+    defaultThinkingMode: 'disabled',
+  }
 };
 
 export function getSkillReliabilityProfile(skillId: string | null | undefined): SkillReliabilityProfile | null {

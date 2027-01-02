@@ -128,11 +128,17 @@ const PRESETS: readonly PresetEntry[] = [
   },
 ]
 
-/** 按模型 id 取预设；未命中返回 null（调用方保持空白）。 */
+/** 按模型 id 取预设；先全名匹配，未命中且含 provider/ 前缀时再按裸名匹配；未命中返回 null。 */
 export function resolveModelPreset(modelId: string): ModelPreset | null {
   const id = String(modelId || '').trim()
   if (!id) return null
-  const hit = PRESETS.find((entry) => entry.match.test(id))
+  let hit = PRESETS.find((entry) => entry.match.test(id))
+  if (!hit && id.includes('/')) {
+    const bareId = id.slice(id.lastIndexOf('/') + 1).trim()
+    if (bareId) {
+      hit = PRESETS.find((entry) => entry.match.test(bareId))
+    }
+  }
   if (!hit) return null
   const { match: _match, ...preset } = hit
   return preset

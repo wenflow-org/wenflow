@@ -32,6 +32,180 @@ export interface JudgeCallLogRow {
 export interface JudgeCallLogAdapter {
   judge_call_logs?: {
     create: (args: { data: JudgeCallLogRow }) => Promise<unknown>;
+    findMany?: (args: {
+      where: { createdAt: { gte: Date } };
+      orderBy: { createdAt: 'desc' };
+      take: number;
+      select: {
+        judgeId: true;
+        ok: true;
+        model: true;
+        latencyMs: true;
+        errorMessage: true;
+        createdAt: true;
+      };
+    }) => Promise<Array<{
+      judgeId: string;
+      ok: boolean;
+      model: string | null;
+      latencyMs: number;
+      errorMessage: string | null;
+      createdAt: Date;
+    }>>;
+  };
+}
+
+export interface JudgeCallTelemetryItem {
+  judgeId: string;
+  calls: number;
+  okCalls: number;
+  failedCalls: number;
+  successRate: number | null;
+  avgLatencyMs: number;
+  p95LatencyMs: number;
+  models: string[];
+  lastCalledAt: string | null;
+  lastError: string | null;
+}
+
+export interface JudgeCallTelemetrySummary {
+  days: number;
+  totalCalls: number;
+  okCalls: number;
+  failedCalls: number;
+  successRate: number | null;
+  avgLatencyMs: number;
+  p95LatencyMs: number;
+  byJudge: JudgeCallTelemetryItem[];
+}
+
+function calcLatencyStats(latencies: number[]): { avg: number; p95: number } {
+  if (!latencies.length) return { avg: 0, p95: 0 };
+  const sorted = [...latencies].sort((a, b) => a - b);
+  const sum = sorted.reduce((acc, v) => acc + v, 0);
+  const p95Idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * 0.95) - 1));
+  return {
+    avg: Math.round(sum / sorted.length),
+    p95: Math.round(sorted[p95Idx]),
+  };
+}
+
+/** 聚合近 N 天 `judge_call_logs`（只读、fail-open），供 B 端基础设施模型观测面板使用。 */
+export async function summarizeJudgeCallLogs(
+  rawDays = 7,
+  deps: { prismaClient?: JudgeCallLogAdapter; now?: Date } = {}
+): Promise<JudgeCallTelemetrySummary> {
+  const days = Number.isFinite(rawDays) && rawDays > 0 ? Math.min(90, Math.floor(rawDays)) : 7;
+  const empty: JudgeCallTelemetrySummary = {
+    days,
+    totalCalls: 0,
+    okCalls: 0,
+    failedCalls: 0,
+    successRate: null,
+    avgLatencyMs: 0,
+    p95LatencyMs: 0,
+    byJudge: [],
+  };
+  const client = (deps.prismaClient ?? prisma) as unknown as JudgeCallLogAdapter;
+  if (!client?.judge_call_logs?.findMany) return empty;
+  const nowMs = (deps.now ?? new Date()).getTime();
+  const since = new Date(nowMs - days * 24 * 60 * 60 * 1000);
+  let rows: Array<{
+    judgeId: string;
+    ok: boolean;
+    model: string | null;
+    latencyMs: number;
+    errorMessage: string | null;
+    createdAt: Date;
+  }>;
+  try {
+    rows = await client.judge_call_logs.findMany({
+      where: { createdAt: { gte: since } },
+      orderBy: { createdAt: 'desc' },
+      take: 5000,
+      select: {
+        judgeId: true,
+        ok: true,
+        model: true,
+        latencyMs: true,
+        errorMessage: true,
+        createdAt: true,
+      },
+    });
+  } catch (error) {
+    logger.debug('[judge] summarizeJudgeCallLogs 查询失败（fail-open 返回空摘要）', {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return empty;
+  }
+  if (!rows.length) return empty;
+
+  const allLatencies: number[] = [];
+  let totalOk = 0;
+  let totalFailed = 0;
+  const groups = new Map<string, {
+    okCalls: number;
+    failedCalls: number;
+    latencies: number[];
+    models: Set<string>;
+    lastCalledAt: string | null;
+    lastError: string | null;
+  }>();
+
+  for (const row of rows) {
+    const id = String(row.judgeId || 'unknown');
+    let g = groups.get(id);
+    if (!g) {
+      g = { okCalls: 0, failedCalls: 0, latencies: [], models: new Set(), lastCalledAt: null, lastError: null };
+      groups.set(id, g);
+    }
+    const latency = Math.max(0, Number(row.latencyMs) || 0);
+    allLatencies.push(latency);
+    g.latencies.push(latency);
+    if (row.ok) {
+      totalOk += 1;
+      g.okCalls += 1;
+    } else {
+      totalFailed += 1;
+      g.failedCalls += 1;
+      if (!g.lastError && row.errorMessage) g.lastError = row.errorMessage;
+    }
+    if (row.model) g.models.add(row.model);
+    if (!g.lastCalledAt && row.createdAt) {
+      g.lastCalledAt = row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt);
+    }
+  }
+
+  const totalCalls = rows.length;
+  const totalStats = calcLatencyStats(allLatencies);
+  const byJudge: JudgeCallTelemetryItem[] = [...groups.entries()]
+    .map(([judgeId, g]) => {
+      const calls = g.okCalls + g.failedCalls;
+      const stats = calcLatencyStats(g.latencies);
+      return {
+        judgeId,
+        calls,
+        okCalls: g.okCalls,
+        failedCalls: g.failedCalls,
+        successRate: calls > 0 ? g.okCalls / calls : null,
+        avgLatencyMs: stats.avg,
+        p95LatencyMs: stats.p95,
+        models: [...g.models],
+        lastCalledAt: g.lastCalledAt,
+        lastError: g.lastError,
+      };
+    })
+    .sort((a, b) => b.calls - a.calls || a.judgeId.localeCompare(b.judgeId));
+
+  return {
+    days,
+    totalCalls,
+    okCalls: totalOk,
+    failedCalls: totalFailed,
+    successRate: totalCalls > 0 ? totalOk / totalCalls : null,
+    avgLatencyMs: totalStats.avg,
+    p95LatencyMs: totalStats.p95,
+    byJudge,
   };
 }
 

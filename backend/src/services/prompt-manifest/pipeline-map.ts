@@ -34,6 +34,7 @@ type OrchestratorStep = {
   condition?: string;
   loopOver?: string;
   timing?: string;
+  infraModels?: string[];
 }
 
 /** coordinators/*.definition.ts 的最小形状视图（运行时编排声明） */

@@ -447,4 +447,37 @@ describe('落库与读侧', () => {
       divergenceReason: 't2-overload',
     });
   });
+
+  it('normalizeTurnObservation 保留布尔 teacherRevealedAnswer，缺省时不写入', () => {
+    const { normalizeTurnObservation } = jest.requireActual<typeof import('../../../skills/teaching-observer')>('../../../skills/teaching-observer');
+    expect(normalizeTurnObservation({
+      independentJudge: {
+        understanding: 0.3,
+        loadBand: 'flow',
+        roteParaphrase: true,
+        causalReasoning: false,
+        teacherRevealedAnswer: true,
+      },
+    }).independentJudge?.teacherRevealedAnswer).toBe(true);
+
+    expect(normalizeTurnObservation({
+      independentJudge: {
+        understanding: 0.8,
+        loadBand: 'flow',
+        roteParaphrase: false,
+        causalReasoning: true,
+        teacherRevealedAnswer: false,
+      },
+    }).independentJudge?.teacherRevealedAnswer).toBe(false);
+
+    const omitted = normalizeTurnObservation({
+      independentJudge: {
+        understanding: 0.5,
+        loadBand: 'flow',
+        roteParaphrase: false,
+        causalReasoning: false,
+      },
+    }).independentJudge;
+    expect(omitted && 'teacherRevealedAnswer' in omitted).toBe(false);
+  });
 });
