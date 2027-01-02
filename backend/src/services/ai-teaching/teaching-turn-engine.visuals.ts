@@ -532,10 +532,25 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
   // 防泄题 Phase 1（对齐 L500 临时配图闸）：本轮刚发出检查点（学生正要独立作答）时不新建/重绘生成式白板，
   // 避免白板同轮把题目结论画出来。
   const emittedCheckpointThisTurn = Boolean(teachingOutput.control?.checkpoint);
+  // D1 typed 生成：从本课 taskKcs 取可信 truthCard 标识（kcId + truthCard.truthCardVersion）；缺任一不传、不编造。
+  // 不传 → prompt 走 legacy html（旧行为不变）；传了 → prompt 优先产 typed knowledgeCanvas，service 校验出处。
+  const boardKnowledgeRefs = normalizeKnowledgeRefs(
+    (Array.isArray(context?.taskKcs) ? context.taskKcs : []).map((kc) => ({
+      kcId: kc?.kcId,
+      truthCardVersion: kc?.truthCard?.truthCardVersion,
+    })),
+  );
+  // 首轮 orient 阶段无 typed knowledgeRefs 且导师未显式要图时，延迟重型 legacy HTML 白板到下一轮 build，避免首轮卡顿。
+  const deferOrientLegacyBoard = process.env.TEACHING_ROUTING_V2 !== '0'
+    && !prevSpec
+    && !teacherExplicitVisual
+    && boardKnowledgeRefs.length === 0
+    && phaseView?.state.phase === 'orient';
   const shouldRunVisualCanvas = visualCanvasEnabled
     && process.env.BOARD_DESIGN_DISABLED !== '1'
     && !isResumeContinue
     && !emittedCheckpointThisTurn
+    && !deferOrientLegacyBoard
     && Boolean(teachingOutput.reply)
     && !prevTypedCanvas
     && (!prevSpec || (!isDialogueProfile && teacherExplicitVisual));
@@ -611,14 +626,6 @@ export async function applyTurnVisualsPipeline(ctx: TeachingTurnVisualsContext):
     // 2026-12-18 LLM-F1：默认上限 90s（旧 15s 的 6 倍；45s 时真实长课仍有 3/5 次超时），BOARD_VISUAL_CANVAS_TIMEOUT_MS 可调；超时仍 fail-open。
     const visualCanvasTimeoutMs = resolveVisualCanvasTimeoutMs();
     const designStartedAt = Date.now();
-    // D1 typed 生成：从本课 taskKcs 取可信 truthCard 标识（kcId + truthCard.truthCardVersion）；缺任一不传、不编造。
-    // 不传 → prompt 走 legacy html（旧行为不变）；传了 → prompt 优先产 typed knowledgeCanvas，service 校验出处。
-    const boardKnowledgeRefs = normalizeKnowledgeRefs(
-      (Array.isArray(context?.taskKcs) ? context.taskKcs : []).map((kc) => ({
-        kcId: kc?.kcId,
-        truthCardVersion: kc?.truthCard?.truthCardVersion,
-      })),
-    );
     const pendingCheckpointForBoard = (previousTeachingState as { pendingCheckpoint?: { question?: string; options?: Array<{ id?: string; text?: string }>; correctOptionIds?: string[]; expectedKeywords?: string[] } | null })?.pendingCheckpoint ?? null;
     const lessonEvArr = Array.isArray(evaluationForBoard?.lessonEvidence)
       ? (evaluationForBoard.lessonEvidence as Array<{ kcName?: string; independent?: boolean; correct?: boolean }>)

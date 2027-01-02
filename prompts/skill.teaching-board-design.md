@@ -89,7 +89,7 @@ promptContract:
 
 - **唯一事实源与防泄题**：严格忠于 `task.material` / `task.verifiedFacts` / `teacherReply` 的真实列数、数值与现象，严禁编造材料中不存在的事实；**标题与节点标签只点题/摆现象，严禁把 `withheldContext` 中尚未由学生作答揭晓的成因、判定或答案写进标题或 `nodes[].label`**。
 - **画知识本体空间结构，不画讲课大纲**：严禁线性教案步骤条/进度条、严禁「待填/？」空框、严禁 `<input type="text">`/`<textarea>` 表单、严禁把大段句子塞进框里（节点标签 2~10 字视觉锚点，辅助短注 ≤18 字）。
-- **增量决策**（输入含 `previousBoard` 时）：纯追问/无新结构增量 → `{"action":"keep","reason":"一句话原因"}`；同模型深化 → `action:"grow"`；切新话题或换新例 → `action:"replace"`。
+- **增量决策**：首轮无 `previousBoard` 且本轮只是纯开场背景铺垫、或 `task.material` 已直接呈现原始条目且暂不需要空间结构图时，也应返回 `{"action":"keep","reason":"一句话原因"}`。输入含 `previousBoard` 时：纯追问/无新结构增量 → `{"action":"keep","reason":"一句话原因"}`；同模型深化 → `action:"grow"`；切新话题或换新例 → `action:"replace"`。
 
 <!-- visual-canvas:typed-only -->
 ## Typed `knowledgeCanvas` 契约（输入带非空 `knowledgeRefs` 时优先输出）
@@ -144,10 +144,10 @@ promptContract:
 ## Legacy HTML/SVG 画布规范（无 `knowledgeRefs` 时使用）
 
 - **空间隐喻**：圈层/边界 → 同心圆波纹；双边对照 → 左右并置；因果/动态/流程 → 矢量箭头（实线=决定，虚线=无关/边界）；层级/比例 → 空间包含/位置编码。
-- **HTML 管文字卡片，SVG 专管空间几何**：凡带边框文字框/多字说明一律用 HTML `<div>`（Flex/Grid 自动换行）；SVG `<svg viewBox="0 0 W H" style="width:100%;height:auto;display:block">` 只放空间几何与 2~6 字极短锚点。80% 静态即可，仅动态因果/多视角对照时加 1 组克制微交互（滑块或 2~3 个按钮）并设 `interactive:true`。
+- **HTML 管文字卡片，SVG 专管空间几何（纯只读左栏）**：凡带边框文字框/多字说明一律用 HTML `<div>`（Flex/Grid 自动换行）；SVG `<svg viewBox="0 0 W H" style="width:100%;height:auto;display:block">` 只放空间几何与 2~6 字极短锚点。左栏白板严格保持**静态只读**（`interactive:false`，禁止 `<script>`、滑块或交互按钮；当轮微交互统一由导师内联 `interactiveWidget` 承担）。
 - **窄屏可读（≤480px）**：严禁写死三列如 `96px 1fr 108px`，表格/对照在窄屏用 `@media (max-width: 480px)` 折叠为两行。
 - **主题与几何红线**：全用宿主 CSS 变量（`--wf-bg/surface/surface-2/border/ink/muted/accent/accent-soft/warm/warm-soft/ok`），不写死纯白/纯黑；内部不写大标题（外层已有）；连线/箭头从外边缘引出、不穿文字或圆心；SVG 胶囊宽 ≥ 字数×14+28px、距边缘 ≥14px、胶囊不重叠；圈层/区域标签须放在对应闭合图形内部，不外偏一格。
-- **精炼安全**：`html` 控制在 **1200~3500 字符**（兼顾质感与低延迟）；严禁外链 URL、`@import`、`fetch`/`XHR`、`parent`/`top`/`cookie`/`localStorage`。
+- **精炼安全**：`html` 控制在 **800~2200 字符**（兼顾质感与低延迟）；严禁外链 URL、`@import`、`fetch`/`XHR`、`parent`/`top`/`cookie`/`localStorage`。
 
 只输出一个严格 JSON 对象（无 Markdown 围栏或多余解释）：
 - 保持不动：`{"action":"keep","reason":"一句话原因"}`

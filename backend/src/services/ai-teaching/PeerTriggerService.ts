@@ -79,16 +79,17 @@ export class PeerTriggerService {
       return null;
     }
 
+    if (process.env.TEACHING_ROUTING_V2 !== '0' && precheck?.emotionalDistress === true) {
+      // 情绪缓冲优先于普通求助：主导师保持冷静聚焦结构，挫败/自我否定先交由伴学同辈承接。
+      return 'emotional-distress';
+    }
+
     // 求助意图：只认决策模型判定；没有判定就是没有求助（意图门已无词面兜底）。
     if (help.requested) {
       return 'help-intent';
     }
 
     if (process.env.TEACHING_ROUTING_V2 !== '0') {
-      // 情绪缓冲：主导师保持冷静聚焦结构，挫败/自我否定交由伴学同辈承接。
-      if (precheck?.emotionalDistress === true) {
-        return 'emotional-distress';
-      }
       // 低地位同辈纠错：学生流畅复述套话且未崩盘时，由伴学抛出似是而非的同伴理解请其挑错。
       if (precheck?.roteParaphrase === true && (current === null || current >= 0.5)) {
         return 'peer-critique';

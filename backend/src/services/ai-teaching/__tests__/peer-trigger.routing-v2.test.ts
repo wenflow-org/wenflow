@@ -61,6 +61,29 @@ describe('PeerTriggerService（TEACHING_ROUTING_V2）', () => {
     )).toBe('emotional-distress');
   });
 
+  it('同时存在情绪挫败与求助时，V2 优先 emotional-distress，V2=0 回退 help-intent', () => {
+    const both = makePrecheck({
+      helpRequest: true,
+      helpConfidence: 0.9,
+      emotionalDistress: true,
+      distressConfidence: 0.9,
+    });
+    expect(service.evaluateReason(
+      makeSession(),
+      makeOutput(),
+      '我有点糊涂，能举个例子吗？',
+      both,
+    )).toBe('emotional-distress');
+
+    process.env.TEACHING_ROUTING_V2 = '0';
+    expect(service.evaluateReason(
+      makeSession(),
+      makeOutput(),
+      '我有点糊涂，能举个例子吗？',
+      both,
+    )).toBe('help-intent');
+  });
+
   it('roteParaphrase=true 且理解度不低时触发 peer-critique 同辈纠错', () => {
     expect(service.evaluateReason(
       makeSession(),

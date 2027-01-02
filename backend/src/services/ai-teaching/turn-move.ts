@@ -61,7 +61,8 @@ export type TurnMove = 'rescue' | 'demonstrate' | 'yield_pace' | 'yield_check' |
 
 export const CHALLENGE_DIRECTIVE =
   '学生连续多轮在流畅复述定义或套话，尚未展现具体情境下的因果判断：本轮不要直接夸奖放行，'
-  + '优先给一段带真实逻辑漏洞的第三方样本请他审稿挑错，或只提 1 个直击隐含前提的尖锐反问（不提前铺答案）。';
+  + '优先给一段带真实逻辑漏洞的第三方样本请他审稿挑错，或只提 1 个直击隐含前提的尖锐反问（不提前铺答案）；'
+  + '若议题存在对立观点或反方立场，可按需搭配一张 viewpoint-clash interactiveWidget。';
 
 /**
  * 学生本轮的结构化诉求（不从自由文本猜）。
