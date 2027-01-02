@@ -280,9 +280,24 @@ export function normalizeOutput(parsed: Record<string, unknown>, input: Teaching
   // 曲线/数据点本身保留（学生仍需自己读图），只去掉直接指认答案的标注。
   const normalizedFigure = normalizeFigureOrLog(parsed.figure)?.figure ?? null;
   const answerSafeFigure = scrubAnswerBearingFigure(normalizedFigure, Boolean(screenedCheckpoint));
-  const interactiveWidgetResult = !screenedCheckpoint && parsed.interactiveWidget != null
-    ? validateInteractiveBoard(parsed.interactiveWidget)
+  const rawInteractiveWidget = parsed.interactiveWidget;
+  const normalizedInteractiveWidgetInput = rawInteractiveWidget != null
+    && typeof rawInteractiveWidget === 'object'
+    && !Array.isArray(rawInteractiveWidget)
+    && !('schema' in rawInteractiveWidget)
+    ? { schema: 'interactive-board/v1', ...(rawInteractiveWidget as Record<string, unknown>) }
+    : rawInteractiveWidget;
+  const interactiveWidgetResult = !screenedCheckpoint && normalizedInteractiveWidgetInput != null
+    ? validateInteractiveBoard(normalizedInteractiveWidgetInput)
     : null;
+  if (interactiveWidgetResult && interactiveWidgetResult.ok === false) {
+    logger.warn('[teaching-turn] interactiveWidget 校验未通过，已忽略', {
+      reason: 'reason' in interactiveWidgetResult ? interactiveWidgetResult.reason : 'invalid',
+      kind: (normalizedInteractiveWidgetInput && typeof normalizedInteractiveWidgetInput === 'object')
+        ? (normalizedInteractiveWidgetInput as Record<string, unknown>).kind ?? null
+        : null,
+    });
+  }
   const interactiveWidget = interactiveWidgetResult?.ok ? interactiveWidgetResult.board : null;
 
   return {

@@ -438,6 +438,12 @@ export interface TeachingTurnInput {
       source: 'verdict' | 'schemaChange' | 'emotionalDistress' | 'answerSeeking' | 'perfunctory' | 'challenge' | 'lessonPhase';
       directive: string;
     } | null;
+    /** 本轮内联微交互建议（TEACHING_ROUTING_V2，带 2 轮冷却，软建议可省略） */
+    widgetOpportunity?: {
+      suggested: true;
+      preferredKind: 'viewpoint-clash' | 'criteria-matrix' | 'param-explorer';
+      reason: string;
+    } | null;
     /**
      * 出题触发（2026-09-17）：**由代码给出**——true 时本轮必须产出 `control.checkpoint`（含答案键），
      * false/缺失时不得产出。理由：此前完全由模型自决，实测最近 60 个会话零检查点 ⇒ 独立传感器没有样本。

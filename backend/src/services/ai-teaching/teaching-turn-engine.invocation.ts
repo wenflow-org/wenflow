@@ -48,6 +48,58 @@ import type {
   TeachingTurnPhaseState,
 } from './teaching-turn-engine.types';
 
+export interface WidgetOpportunityResult {
+  suggested: true;
+  preferredKind: 'viewpoint-clash' | 'criteria-matrix' | 'param-explorer';
+  reason: string;
+}
+
+export function resolveWidgetOpportunity(params: {
+  routingV2Enabled?: boolean;
+  emitCheckpoint?: boolean;
+  pendingCheckpoint?: boolean;
+  hasCheckpointVerdict?: boolean;
+  previousTeachingAssistantCount: number;
+  phase?: string | null;
+  phaseProfile?: string | null;
+  turnDirectiveSource?: string | null;
+  roteParaphrase?: boolean;
+  hasTaskMaterial?: boolean;
+  taskType?: string | null;
+  recentMessages: Array<{ role?: string; figures?: unknown[] }>;
+}): WidgetOpportunityResult | null {
+  const enabled = params.routingV2Enabled ?? (process.env.TEACHING_ROUTING_V2 !== '0');
+  if (!enabled) return null;
+  if (params.emitCheckpoint || params.pendingCheckpoint || params.hasCheckpointVerdict) return null;
+  if (params.previousTeachingAssistantCount < 1) return null;
+  if (params.phase === 'orient' || params.phase === 'close') return null;
+  if (params.turnDirectiveSource === 'emotionalDistress') return null;
+
+  const recentAssistant = params.recentMessages.filter((m) => m.role === 'assistant').slice(-2);
+  const inCooldown = recentAssistant.some((m) =>
+    Array.isArray(m.figures) && m.figures.some((f) => {
+      const fig = f as { board?: unknown; spec?: { interactiveBoard?: unknown } } | null;
+      return fig?.board === false && Boolean(fig?.spec?.interactiveBoard);
+    }));
+  if (inCooldown) return null;
+
+  if (params.turnDirectiveSource === 'challenge' || params.roteParaphrase === true || params.phaseProfile === 'dialogue') {
+    return {
+      suggested: true,
+      preferredKind: 'viewpoint-clash',
+      reason: '本轮适合用双观点交锋卡请学生选边并指出击穿证据',
+    };
+  }
+  if (params.hasTaskMaterial && ['diagnose', 'deconstruct', 'acquire'].includes(String(params.taskType || ''))) {
+    return {
+      suggested: true,
+      preferredKind: 'criteria-matrix',
+      reason: '本轮有具象样本与判据，适合用对照标尺微组件展开对比',
+    };
+  }
+  return null;
+}
+
 export async function invokeTeachingSkill(ctx: TeachingTurnPhaseState): Promise<TeachingTurnInvokedState> {
   const { sessionId, session, message, options, context, updatedMessages, previousTeachingState, sessionArtifacts, previousLessonReport, frozenKnowledgeState, submittedCheckpointAttempts, checkpointCorrectAnswer, exitTicketVerdict, exitTicketAttempts, exitTicketCorrectAnswer, phaseView, promptPrecheck, precheck, schemaHypothesis, independentGapKcs, previousTeachingAssistantCount, supplementPromotion, resumedEvent, visualOpportunity, boardForTurn, anchorTarget, linkPlan, studentLinkOutcome } = ctx;
   const turnInput = await buildTeachingTurnInput({
@@ -197,7 +249,23 @@ export async function invokeTeachingSkill(ctx: TeachingTurnPhaseState): Promise<
   // #244 起文案与校验器信号同源（boardReachesStudent：degenerate 首版板永不下发，不得声称有板）。
   Object.assign(turnInput, boardPromptInputForTeacher(boardForTurn));
   if (isInteractiveBoardEnabled()) {
-    (turnInput as unknown as Record<string, unknown>).boardCapabilities = '左侧白板系统已支持声明式交互原语（参数滑块、情境切换、分步推演、条件开关），并会在本轮回复后自动由板书绘图员异步更新或升级；严禁回复「给不了交互面板/不支持滑块/无法提供互动控件」，应自然引导学生在左侧白板操作并观察变化。';
+    (turnInput as unknown as Record<string, unknown>).boardCapabilities = '左栏白板为静态只读；当轮微交互（criteria-matrix / param-explorer / viewpoint-clash）由导师通过 interactiveWidget 字段按需内联产出（需含 schema:"interactive-board/v1"）。严禁回复「给不了交互组件/不支持对比卡」，请按需直接产出。';
+  }
+  const widgetOpportunity = resolveWidgetOpportunity({
+    emitCheckpoint: Boolean(turnInput.controls?.emitCheckpoint),
+    pendingCheckpoint: Boolean((previousTeachingState as { pendingCheckpoint?: unknown } | null)?.pendingCheckpoint),
+    hasCheckpointVerdict: Boolean(turnInput.controls?.checkpointVerdict),
+    previousTeachingAssistantCount,
+    phase: phaseView?.state.phase ?? null,
+    phaseProfile: phaseView?.state.profile ?? null,
+    turnDirectiveSource: turnInput.controls?.turnDirective?.source ?? null,
+    roteParaphrase: precheck?.roteParaphrase === true,
+    hasTaskMaterial: Boolean(context.taskMaterialPayload),
+    taskType: context.taskType ?? null,
+    recentMessages: updatedMessages as Array<{ role?: string; figures?: unknown[] }>,
+  });
+  if (widgetOpportunity && turnInput.controls) {
+    turnInput.controls.widgetOpportunity = widgetOpportunity;
   }
   const learnerBoardState = options.interactionMeta?.boardState?.trim();
   if (boardForTurn && learnerBoardState) {

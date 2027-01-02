@@ -680,9 +680,9 @@
           "artifactKind": "conversation",
           "interactionMode": "turn",
           "contractFields": 15,
-          "ruleCount": 62,
+          "ruleCount": 63,
           "constraintCount": 14,
-          "conditionalRuleCount": 50,
+          "conditionalRuleCount": 51,
           "phases": [
             "turn-generated",
             "checkpoint-pending",
@@ -2015,9 +2015,9 @@
       "artifactKind": "conversation",
       "interactionMode": "turn",
       "contractFields": 15,
-      "ruleCount": 62,
+      "ruleCount": 63,
       "constraintCount": 14,
-      "conditionalRuleCount": 50,
+      "conditionalRuleCount": 51,
       "phases": [
         "turn-generated",
         "checkpoint-pending",
