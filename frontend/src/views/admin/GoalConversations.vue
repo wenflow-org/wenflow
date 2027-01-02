@@ -1035,10 +1035,9 @@ onMounted(() => {
 .gc-c-constraints { width: 140px; }
 .gc-c-stage-date { width: 92px; }
 .gc-c-created { width: 84px; }
-/* 操作列宽度由全局 .mk-c-act 统一（2026-10-27） */
-/* 2026-12-21 R11：操作列表头/动作改左对齐（与公告表同判例；原右对齐只压在 ⋯ 上，「详情」上方像空白表头） */
-.gc-table th.mk-c-act { text-align: left; }
-.gc-table .mk-actions { justify-content: flex-start; }
+/* 操作列宽度由全局 .mk-c-act 统一（2026-10-27）；对齐走平台规范
+   th.mk-th--right.mk-c-act + .mk-actions 右对齐（ADMIN_VISUAL_LAYER_SPEC §4.2）。
+   2027-01-02：撤掉 R11 只在本页生效的左对齐，学习业务五页统一回同一口径。 */
 .gc-table .gc-c-summary-cell .mk-cell-text--wrap {
   min-width: 0;
   /* 40em ≈ 40 个汉字/行，随字号档同步放大；列宽不够时回落到 100% */

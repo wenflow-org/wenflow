@@ -1,7 +1,8 @@
 /**
  * R11 中低优回归（2026-12-21）：
  *  B. /admin/ops-hub 各表时间列统一为可核对的绝对时间 YYYY-MM-DD HH:mm（应用时区），title 给完整时刻；
- *  C. 目标对话「操作」表头与动作组左对齐（原先右对齐只压在 ⋯ 上，「详情」上方像空白表头）；
+ *  C. 目标对话「操作」表头与动作组对齐（2027-01-02 起统一回平台规范右对齐，
+ *     th.mk-th--right.mk-c-act + .mk-actions 右对齐；学习业务五页同口径）；
  *     公告表 8 个 th 与 8 个 td 对齐、无空白表头（R10 已修，锁回归）；
  *  D. 设置页 onMounted 不再自动 focus「当前密码」。
  */
@@ -56,10 +57,11 @@ describe('R11-B · OpsHub 时间列统一绝对时间（应用时区）', () => 
 });
 
 describe('R11-C · 表格「操作」列与表头对齐', () => {
-  it('目标对话：操作表头与动作组左对齐（不再右对齐只压住 ⋯）', () => {
+  it('目标对话：操作表头与动作组回到平台规范右对齐（不再保留只在本页生效的左对齐特例）', () => {
     const src = read('../GoalConversations.vue');
-    expect(src).toContain('.gc-table th.mk-c-act { text-align: left; }');
-    expect(src).toContain('.gc-table .mk-actions { justify-content: flex-start; }');
+    expect(src).toContain('<th scope="col" class="mk-th--right mk-c-act">操作</th>');
+    expect(src).not.toContain('.gc-table th.mk-c-act { text-align: left; }');
+    expect(src).not.toContain('.gc-table .mk-actions { justify-content: flex-start; }');
   });
 
   it('公告 / 目标对话：thead 的 th 与首行 td 数量一致，且没有空白表头单元格', () => {

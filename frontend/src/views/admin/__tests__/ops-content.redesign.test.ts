@@ -635,11 +635,13 @@ describe('OpsContent 学习路径 tab 重设计骨架', () => {
     // 默认藏「预计时长」：路径 + 学习者 + 状态 + 进度 + 最近活动 + 操作 = 6（骨架屏列数也改为同源 6，原写死 7）
     expect(w.findAll('thead th').length).toBe(6);
     for (const tr of w.findAll('tbody tr')) expect(tr.findAll('td')).toHaveLength(ths.length);
-    // 操作列表头与动作统一左对齐、列宽收窄（oc-c-act），不再以 .mk-th--right 贴右留出大片空白
+    // 操作列对齐/宽度走平台规范（th.mk-th--right.mk-c-act + .mk-actions 右对齐，140px），
+    // 不再保留只在本页生效的 oc-c-act 左对齐/124px 特例
     const actTh = ths.at(-1)!;
-    expect(actTh.classes()).toContain('oc-c-act');
-    expect(actTh.classes()).not.toContain('mk-th--right');
-    expect(w.findAll('tbody tr')[0].findAll('td').at(-1)!.classes()).toContain('oc-c-act');
+    expect(actTh.classes()).toContain('mk-th--right');
+    expect(actTh.classes()).toContain('mk-c-act');
+    expect(actTh.classes()).not.toContain('oc-c-act');
+    expect(w.findAll('tbody tr')[0].findAll('td').at(-1)!.classes()).toContain('mk-c-act');
     // 打开「预计时长」后：表头 7 列，每行也是 7 格（无空白表头格/错位）
     await w.find('.mk-cols__trigger').trigger('click');
     const hoursItem = w.findAll('.mk-cols__item').find((l) => l.text().includes('预计时长'))!;

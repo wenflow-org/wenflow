@@ -604,6 +604,51 @@ async function adminSuite(b) {
     await shot(p, "B19-model-chain");
     note("真实预检返回：" + m.text.replace(/\s+/g, " ").slice(0, 100));
   });
+  await step("B20", "学习业务五页操作列统一：表头与动作右对齐、五页位置一致", async () => {
+    attach(p);
+    await p.setViewportSize({ width: 1440, height: 900 });
+    const pages = [
+      ["/admin/goal-conversations", "目标对话"],
+      ["/admin/learning-paths", "学习路径"],
+      ["/admin/teaching-sessions", "教学会话"],
+      ["/admin/learner-state", "学习状态"],
+      ["/admin/memory-review", "复习积压"]
+    ];
+    const rows = [];
+    for (const [path, label] of pages) {
+      await go(p, path, 2600);
+      const m = await p.evaluate(() => {
+        const t = [...document.querySelectorAll("table.mk-table")].find((x) => x.offsetParent !== null);
+        if (!t) return null;
+        const ths = [...t.querySelectorAll("thead th")];
+        const th = ths[ths.length - 1];
+        const tr = t.querySelector("tbody tr");
+        if (!th || !tr) return null;
+        const td = [...tr.children].pop();
+        const act = td.querySelector(".mk-actions");
+        const btn = act ? act.querySelector(".mk-link") : null;
+        const range = document.createRange();
+        range.selectNodeContents(th);
+        return {
+          text: th.innerText.trim(),
+          thAlign: getComputedStyle(th).textAlign,
+          thRight: Math.round(range.getBoundingClientRect().right),
+          tdRight: Math.round(td.getBoundingClientRect().right),
+          justify: act ? getComputedStyle(act).justifyContent : "",
+          btnRight: btn ? Math.round(btn.getBoundingClientRect().right) : 0
+        };
+      });
+      assert(label + " 末列为操作列", !!m && m.text === "操作", JSON.stringify(m));
+      if (!m) continue;
+      assert(label + " 操作列表头右对齐", m.thAlign === "right", m.thAlign);
+      assert(label + " 动作组右对齐", m.justify === "flex-end", m.justify);
+      rows.push({ label, ...m });
+    }
+    assert("五页操作列右缘一致", rows.length === 5 && new Set(rows.map((r) => r.tdRight)).size === 1, JSON.stringify(rows.map((r) => r.label + ":" + r.tdRight)));
+    assert("五页「操作」表头右缘一致", rows.length === 5 && new Set(rows.map((r) => r.thRight)).size === 1, JSON.stringify(rows.map((r) => r.label + ":" + r.thRight)));
+    assert("五页「详情」按钮右缘一致", rows.length === 5 && new Set(rows.map((r) => r.btnRight)).size === 1, JSON.stringify(rows.map((r) => r.label + ":" + r.btnRight)));
+    note("1440：五页操作列右缘=" + (rows[0] ? rows[0].tdRight : "-") + "，表头右缘=" + (rows[0] ? rows[0].thRight : "-") + "，详情右缘=" + (rows[0] ? rows[0].btnRight : "-"));
+  });
   await ctx.close();
 }
 
@@ -671,12 +716,14 @@ async function learnerSuite(b) {
   report.environment.learnerUser = { id: user.id, name: user.name };
   const existing = prep.mode === "existing-env";
   const p = await openPage(ctx);
-  await step("C1", "学习台开始学习 → 进入课堂（390）", async () => {
+  await step("C1", "学习台开始/继续学习 → 进入课堂（390）", async () => {
     attach(p);
     await go(p, "/dashboard");
     if (pathOf(p).startsWith("/onboarding")) { skip("全新账号先进入引导页，无学习台数据"); return; }
-    const start = p.locator("a:visible, button:visible").filter({ hasText: /开始学习/ }).first();
-    if (!(await exists(start, 6000))) { skip("学习台当前没有可开始的课堂"); return; }
+    // 主 CTA 随账号状态变化：无进行中课堂时是「开始学习」，有暂停/进行中课堂时是「继续学习」；
+    // 两者都进 /learn/st_*，测试目标是「从学习台进入课堂」而不是某个固定文案。
+    const start = p.locator("a:visible, button:visible").filter({ hasText: /开始学习|继续学习/ }).first();
+    if (!(await exists(start, 6000))) { skip("学习台当前没有可开始/继续的课堂"); return; }
     await start.click();
     await p.waitForFunction(() => location.pathname.startsWith("/learn/st_"), null, { timeout: 30000 });
     assert("进入课堂 URL", pathOf(p).startsWith("/learn/st_"), p.url());
