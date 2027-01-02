@@ -238,7 +238,7 @@
 /* ---------- 结算门禁常驻提示（替代 4s toast） ---------- */
 .learn .gate {
   display: flex; align-items: flex-start; gap: 10px;
-  margin: 8px 14px 0; padding: 11px 12px;
+  margin: 8px 14px 8px; padding: 11px 12px; /* 2027-01-02：底部留 8px，不再与输入区 border-top 叠在同一条线上（同 .ready） */
   border: 1px solid var(--wf-color-warning-border);
   background: var(--wf-color-warning-bg);
   border-radius: var(--wf-radius-lg);

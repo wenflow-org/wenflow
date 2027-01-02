@@ -550,6 +550,70 @@ describe('#115 结算进度与成功后的反馈入口', () => {
     w.unmount();
   });
 
+  /* 2027-01-02 用户「出现了元素重叠，反馈和对话叠起来了」：
+     学员点「继续练习」后，老师正在生成新一轮（typing），旧的「老师已收束，但还差 N 个学习目标」
+     反馈条还挂在屏上——同一屏既说已收束又在讲新题。新一轮期间先让位，本轮结束仍缺才回来。 */
+  it('继续练习发出新一轮时，旧的「老师已收束」缺口卡先让位；本轮结束仍缺才回来', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_gap_typing', revision: 1, mode: 'resumed', opening: { message: '我们收个尾。' },
+    });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 1,
+      messages: [{ role: 'assistant', content: '我们收个尾。', timestamp: new Date().toISOString() }],
+      knowledgePoints: [{ id: 'kp1', name: '核心点A', status: 'learning' }],
+      state: {
+        lessonPhase: { phase: 'close', profile: 'compact', segments: [], passedPhases: [], gapKcs: ['核心点A'] },
+        sessionArtifacts: {
+          lessonContract: { coreKcs: [{ name: '核心点A' }], minIndependentEvidence: 0, minTurns: 0 },
+          lessonReport: { met: false, coveredKcs: [], missingKcs: ['核心点A'], independentCount: 0, teachingTurns: 1, exitTicket: { asked: false }, reasons: [] },
+        },
+      },
+    });
+    let resolveSend!: (v: unknown) => void;
+    api.streamSendMessage.mockImplementation(() => new Promise((r) => { resolveSend = r; }));
+    const w = await mountPage();
+    expect(w.find('.ready--blocked').exists(), '收束且未达成时应显示缺口卡').toBe(true);
+    await w.find('.ready__go').trigger('click');
+    await flushPromises();
+    expect(w.find('.ready--blocked').exists(), '新一轮生成中不再挂旧「老师已收束」反馈').toBe(false);
+    resolveSend({ revision: 2, aiResponse: '再练一道。' });
+    await flushPromises();
+    await flushPromises();
+    expect(w.find('.ready--blocked').exists(), '本轮结束仍缺学习目标时缺口卡回来').toBe(true);
+    w.unmount();
+  });
+
+  it('收束确认卡在场时不叠加同义缺口卡；点「再练一会儿」后再由缺口卡接管', async () => {
+    api.startSession.mockResolvedValue({
+      sessionId: 's_gap_closure', revision: 1, mode: 'resumed', opening: { message: '我们收个尾。' },
+    });
+    api.getSessionDetail.mockResolvedValue({
+      revision: 1,
+      messages: [{ role: 'assistant', content: '我们收个尾。', timestamp: new Date().toISOString() }],
+      knowledgePoints: [{ id: 'kp1', name: '核心点A', status: 'learning' }],
+      state: {
+        lessonPhase: { phase: 'close', profile: 'compact', segments: [], passedPhases: [], gapKcs: ['核心点A'] },
+        completionCandidate: true,
+        closureProposal: {
+          kind: 'lesson-complete', title: '这一节可以结了', lines: ['本课覆盖：核心点A'],
+          acceptLabel: '完成并结算', declineLabel: '再练一会儿', revision: 1,
+        },
+        sessionArtifacts: {
+          lessonContract: { coreKcs: [{ name: '核心点A' }], minIndependentEvidence: 0, minTurns: 0 },
+          lessonReport: { met: false, coveredKcs: [], missingKcs: ['核心点A'], independentCount: 0, teachingTurns: 1, exitTicket: { asked: false }, reasons: [] },
+        },
+      },
+    });
+    const w = await mountPage();
+    expect(w.find('.closure').exists(), '收束确认卡在场').toBe(true);
+    expect(w.find('.ready--blocked').exists(), '同一屏不再叠第二张「老师已收束…」反馈').toBe(false);
+    await w.find('.closure .btn-ghost').trigger('click');
+    await flushPromises();
+    expect(w.find('.closure').exists()).toBe(false);
+    expect(w.find('.ready--blocked').exists(), '收束卡退场后缺口卡接管（给继续练习 / 提前结束）').toBe(true);
+    w.unmount();
+  });
+
   it('门禁上的「结束学习（不计入完成）」直接走 end_only（不再点一次完成结算）', async () => {
     api.finalizeSessionReliably.mockRejectedValueOnce({
       message: '还有一道题没有作答，先完成这道题再结束课堂',
