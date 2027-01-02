@@ -12,6 +12,20 @@
   .mk-page.vlc-page .vlc-wall { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 }
 
+/* 卡头状态区（2027-01-02 用户「生成中的动画靠上一些，现在有点悬着」）：
+   故事生成中/失败 + 已派生收成一组。宽卡内联在标题右侧（与旧版三个独立子项观感一致）；
+   窄卡整组 order:-1 上移（规则在下方 ≤720 与 @container ≤346 两处），
+   不再只提「已派生」而把「故事生成中…」留在标题下面单独悬着。 */
+.mk-page.vlc-page .vlc-card__status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--wf-space-2);
+  flex: 0 0 auto;
+  min-width: 0;
+}
+/* 状态区里的徽章不再按 50% 上限截断（整个状态区 flex:none，标题自己 flex:1 收缩）。 */
+.mk-page.vlc-page .vlc-card__status .mk-badge { max-width: none; }
+
 /* ===== SIM-01 / SIM-10：Skill 目录移动端 ===== */
 .mk-page.skills-host .sk-filter-toggle { display: none; }
 .mk-page.skills-host .sk-sort-group { display: contents; }
@@ -158,10 +172,10 @@
   }
   .mk-page.vlc-page .vlc-head .mk-card__head-right .mk-btn { flex: none; }
 
-  /* 卡片墙：角标单独一行，不再把标题拆成「…大一工科 • 已派生 1 / 生陈宇」 */
+  /* 卡片墙：状态徽章组单独一行，不再把标题拆成「…大一工科 • 已派生 1 / 生陈宇」 */
   .mk-page.vlc-page .vlc-wall { padding: 12px; gap: 10px; }
   .mk-page.vlc-page .vlc-card__head { flex-wrap: wrap; }
-  .mk-page.vlc-page .vlc-derived-soft { order: -1; flex: 0 0 100%; }
+  .mk-page.vlc-page .vlc-card__status { order: -1; flex: 0 0 100%; }
   .mk-page.vlc-page .vlc-card__foot { align-items: flex-end; }
   /* SIM-05 追加：共享 .mk-batchbar 在卡库页仍是 x=72..390 贴右 + 「派生学习者」折行；
      与会话评审同一根因，窄屏同样左右 12px 等距、收紧后单行收口。 */
@@ -230,13 +244,15 @@
 
 /* SIM-11 追加：桌面 5 列（≥2000）时卡片约 328–368px，标题 + 角标同样放不下，
    「已派生 N」会再次把标题拆成「…大一工科 • 已派生 1 / 陈宇」。
-   用容器查询只对窄卡把角标移到标题上方；1440（内容宽 345）/1920（362）保持标题右侧内联。
+   用容器查询只对窄卡把状态徽章组移到标题上方；1440（内容宽 345）/1920（362）保持标题右侧内联。
    阈值按卡片内容盒宽度（容器查询口径）取 346px：覆盖 390（292）与 5 列的 2000–2560（302–342），
-   1440（351）/1920（368）仍保持内联；若更窄则优雅回落到「角标独占一行」。 */
+   1440（351）/1920（368）仍保持内联；若更窄则优雅回落到「状态独占一行」。
+   2027-01-02：目标从「已派生」单徽章改为整个 .vlc-card__status（故事生成中/失败 + 已派生），
+   否则窄卡里「故事生成中…」会掉到标题下方单独一行，看起来悬空。 */
 .mk-page.vlc-page .vlc-card { container-type: inline-size; }
 @container (max-width: 346px) {
   .mk-page.vlc-page .vlc-card__head { flex-wrap: wrap; }
-  .mk-page.vlc-page .vlc-derived-soft { order: -1; flex: 0 0 100%; }
+  .mk-page.vlc-page .vlc-card__status { order: -1; flex: 0 0 100%; }
 }
 
 /* ===== SIM-04：虚拟学习者列表移动端 ===== */

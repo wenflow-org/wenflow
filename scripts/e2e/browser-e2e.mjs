@@ -863,17 +863,20 @@ async function learnerSuite(b) {
     await go(p, "/knowledge-map", 2200);
     if (pathOf(p).startsWith("/onboarding")) { skip("全新账号处于引导流程，知识图谱不可用"); return; }
     if (!(await exists(p.locator(".mk-graph"), 15000))) { skip("当前账号暂无图谱数据"); return; }
-    const measure = () => p.evaluate(() => { const km = document.querySelector(".km"); const graph = document.querySelector(".mk-graph"); const bar = document.querySelector(".km__emergent-bar"); const r = km ? km.getBoundingClientRect() : null; return { innerH: innerHeight, kmH: r ? Math.round(r.height) : -1, kmBottom: r ? Math.round(r.bottom) : -1, graphH: graph ? Math.round(graph.getBoundingClientRect().height) : -1, scrollH: document.documentElement.scrollHeight, bar: !!bar, overflow: document.documentElement.scrollWidth - window.innerWidth }; });
+    const measure = () => p.evaluate(() => { const km = document.querySelector(".km"); const graph = document.querySelector(".mk-graph"); const bar = document.querySelector(".km__emergent-bar"); const anb = document.querySelector(".anb"); const r = km ? km.getBoundingClientRect() : null; return { innerH: innerHeight, bannerH: anb ? Math.round(anb.getBoundingClientRect().height) : 0, kmH: r ? Math.round(r.height) : -1, kmBottom: r ? Math.round(r.bottom) : -1, graphH: graph ? Math.round(graph.getBoundingClientRect().height) : -1, scrollH: document.documentElement.scrollHeight, bar: !!bar, overflow: document.documentElement.scrollWidth - window.innerWidth }; });
     const m1 = await measure();
-    assert("2560 页根至少一屏", m1.kmH >= 1439, m1);
+    // 顶部生效公告横幅（.anb）占位时，.km 的可用高度 = 视口 - 横幅；断言按可用高度算，
+    // 仍要求 .km 吃满剩余视口（kmBottom 贴底、无底部空白）。
+    assert("2560 页根至少一屏", m1.kmH >= m1.innerH - m1.bannerH - 1, m1);
     assert("2560 图卡吃掉剩余高度（>600）", m1.graphH > 600, "graphH=" + m1.graphH);
     assert("2560 无底部空白", m1.kmBottom >= 1439, "kmBottom=" + m1.kmBottom);
     assert("2560 无横向溢出", m1.overflow <= 1, "overflow=" + m1.overflow);
     if (m1.bar) note("当前存在课堂延伸候选（km--emergent）；本次重点验证该态不再留白");
+    if (m1.bannerH) note("顶部有生效公告横幅（高 " + m1.bannerH + "px），按剩余视口校验图谱填满");
     await p.setViewportSize({ width: 3840, height: 2160 });
     await p.waitForTimeout(1100);
     const m2 = await measure();
-    assert("3840 页根至少一屏", m2.kmH >= 2159, m2);
+    assert("3840 页根至少一屏", m2.kmH >= m2.innerH - m2.bannerH - 1, m2);
     assert("3840 图卡吃掉剩余高度（>600）", m2.graphH > 600, "graphH=" + m2.graphH);
     assert("3840 无底部空白", m2.kmBottom >= 2159, "kmBottom=" + m2.kmBottom);
   });
@@ -889,9 +892,14 @@ async function learnerSuite(b) {
       const seg = document.querySelector(".uc__seg");
       if (!seg) return null;
       const r = seg.getBoundingClientRect();
+      const anb = document.querySelector(".anb");
+      const bannerH = anb ? Math.round(anb.getBoundingClientRect().height) : 0;
       const btns = [...document.querySelectorAll(".uc__seg__btn")];
       return {
-        x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width),
+        // yRel = 文档坐标（加回 scrollY）再扣掉顶部公告横幅：
+        // 公告异步出现时浏览器 scroll anchoring 可能把 scrollY 顶起一个横幅高度，
+        // 直接比视口 y 会把「滚动补偿」误判成 tab 跳动。
+        x: Math.round(r.x), y: Math.round(r.y), yRel: Math.round(r.y + window.scrollY - bannerH), w: Math.round(r.width), bannerH,
         labels: btns.map((b) => (b.textContent || "").trim()),
         active: btns.filter((b) => b.classList.contains("uc__seg__btn--on")).map((b) => (b.textContent || "").trim()),
         overflow: document.documentElement.scrollWidth - window.innerWidth
@@ -921,10 +929,11 @@ async function learnerSuite(b) {
         if (vp.width === 1440 || it.path === "/user/account") await shot(p, "C8-" + vp.width + "-" + it.path.split("/").pop());
       }
       const xs = rows.map((r) => r.x);
-      const ys = rows.map((r) => r.y);
+      // 用相对顶部公告横幅的 y：公告条可能异步出现，直接比绝对 y 会把「横幅加载时机」误判成 tab 跳动
+      const ys = rows.map((r) => r.yRel);
       assert(vp.width + " 四个分区 tab.x 完全一致（不来回跳）", new Set(xs).size === 1, "xs=" + xs.join(","));
-      assert(vp.width + " 四个分区 tab.y 完全一致", new Set(ys).size === 1, "ys=" + ys.join(","));
-      note(vp.width + " 四页 tab.x=" + xs[0] + " y=" + ys[0] + " w=" + rows[0].w);
+      assert(vp.width + " 四个分区 tab.y 完全一致", new Set(ys).size === 1, "ys=" + ys.join(",") + "（相对公告条）");
+      note(vp.width + " 四页 tab.x=" + xs[0] + " y=" + ys[0] + (rows[0].bannerH ? "（公告横幅 " + rows[0].bannerH + "px 之上不计）" : "") + " w=" + rows[0].w);
     }
   });
   await step("C9", "C 端高分屏标准容器：2560=1600 / 3440=2150 / 3840=2400，顶栏/页脚/主区同宽", async () => {

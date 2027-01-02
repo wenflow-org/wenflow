@@ -321,24 +321,25 @@
                  既没有区分度，又白吃 34px 横向宽度，把标题挤成两行半。
                  色彩区分改由卡脚的来源 / 档位徽标承担。 -->
             <strong class="vlc-card__name" :title="cardTitle(c)">{{ cardTitle(c) }}</strong>
-            <!-- 后台故事生成状态（2026-12-01）：卡已入库、故事还在跑时卡面不能只有一句空开场白。
-                 生成中/失败都是持久状态（profile.storyGeneration），刷新页面仍然成立。 -->
-            <span
-              v-if="c.storyGenerationStatus === 'generating'"
-              class="mk-badge mk-badge--info vlc-chip"
-              title="首个故事正在后台生成，完成后卡面会自动刷新"
-            >故事生成中…</span>
-            <span
-              v-else-if="c.storyGenerationStatus === 'failed'"
-              class="mk-badge mk-badge--bad vlc-chip"
-              :title="c.storyGenerationError || '故事生成失败，打开卡详情可以重试'"
-            >故事生成失败</span>
-            <!-- 已派生标识（2026-10-31 三轮评审 P3）：派生实例归虚拟学习者列表，卡面只报数。
-                 2026-12-05 Quiet UI：绿底绿字在满墙卡面里跳得比主操作还亮（走查「对比度偏跳」），
-                 退成极低饱和软标 + 小圆点，与全站的「圆点 + 文字」状态语言一致。 -->
-            <span v-if="(c.derivedCount || 0) > 0" class="vlc-derived-soft" title="该卡已派生出虚拟学习者实例（实例在虚拟学习者列表）">
-              <i class="vlc-derived-soft__dot" aria-hidden="true"></i>已派生 {{ c.derivedCount }}
-            </span>
+            <!-- 卡头状态区（2027-01-02）：故事生成中/失败 + 已派生收成一组，窄卡整组上移到标题上方
+                 （此前只有「已派生」上移，生成中/失败被挤到标题下面单独一行，看起来悬空）。 -->
+            <div class="vlc-card__status">
+              <!-- 后台故事生成状态（2026-12-01）：生成中/失败是持久状态（profile.storyGeneration）。 -->
+              <span
+                v-if="c.storyGenerationStatus === 'generating'"
+                class="mk-badge mk-badge--info vlc-chip"
+                title="首个故事正在后台生成，完成后卡面会自动刷新"
+              >故事生成中…</span>
+              <span
+                v-else-if="c.storyGenerationStatus === 'failed'"
+                class="mk-badge mk-badge--bad vlc-chip"
+                :title="c.storyGenerationError || '故事生成失败，打开卡详情可以重试'"
+              >故事生成失败</span>
+              <!-- 已派生标识（2026-10-31 P3 / 2026-12-05 Quiet UI）：低饱和软标 + 小圆点，与全站「圆点 + 文字」一致。 -->
+              <span v-if="(c.derivedCount || 0) > 0" class="vlc-derived-soft" title="该卡已派生出虚拟学习者实例（实例在虚拟学习者列表）">
+                <i class="vlc-derived-soft__dot" aria-hidden="true"></i>已派生 {{ c.derivedCount }}
+              </span>
+            </div>
           </header>
           <p v-if="showGoal(c)" class="vlc-card__goal" :title="goalText(c)">{{ goalText(c) }}</p>
           <!-- 首个任务标题（2026-10-27 密度收口）：目标是抽象的（「回本，或者至少别再亏」），
@@ -1259,6 +1260,8 @@ watch(liveRefreshSeq, () => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 卡头状态区（.vlc-card__status）基础样式与窄卡上移规则见 sim-responsive.css
+   （本文件已到体积冻结线，只减不增）。 */
 .vlc-card__key {
   font-family: var(--mk-mono);
   font-size: var(--mk-fs-micro);

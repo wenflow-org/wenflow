@@ -124,7 +124,10 @@ describe('SIM-01/02/04/05/08/09/10/11/12 · 移动端与大屏样式契约', () 
 
   it('学习者卡表格视图移动端改为紧凑列表，卡片墙角标独占一行', () => {
     expect(css).toContain('.mk-page.vlc-page .vlc-table thead { display: none; }');
-    expect(css).toContain('.mk-page.vlc-page .vlc-derived-soft { order: -1; flex: 0 0 100%; }');
+    // 2027-01-02：状态徽章组（故事生成中/失败 + 已派生）一起移到标题上方，
+    // 不再只提「已派生」而把「故事生成中…」留在标题下面悬着。
+    expect(css).toContain('.mk-page.vlc-page .vlc-card__status { order: -1; flex: 0 0 100%; }');
+    expect(css).not.toContain('.mk-page.vlc-page .vlc-derived-soft { order: -1; flex: 0 0 100%; }');
     expect(css).toContain('.mk-page.vlc-page .vlc-filter-body { display: none; }');
   });
 
