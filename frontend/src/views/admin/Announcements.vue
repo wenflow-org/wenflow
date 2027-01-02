@@ -101,7 +101,8 @@
               @click="toggleAnSort('expires')"
             ><button type="button" class="mk-th__btn" @click.stop="toggleAnSort('expires')">过期<span class="mk-th__caret" aria-hidden="true"></span></button></th>
             <th scope="col" class="ann-c-author">创建人</th>
-            <th class="mk-c-act ann-c-act" scope="col">操作</th>
+            <!-- 操作列走平台规范右对齐（th.mk-th--right.mk-c-act + .mk-actions）；2027-01-02 撤掉 R10 只在本页生效的左对齐特例。 -->
+            <th scope="col" class="mk-th--right mk-c-act">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -793,9 +794,7 @@ function expiresLabel(iso: string): string {
 /* 2026-12-12 1280 走查：公告标题是主列，自动布局却把它压到 98px，而日期列各占 ~190px
    （单行日期只需要 ~130）。给标题列下限，日期列由自动布局回落到内容宽。 */
 .ann-table .ann-c-title { min-width: 220px; }
-/* 操作列：表头与动作组一律左对齐（原先表头右对齐只压在 ⋯ 上） */
- .ann-table .ann-c-act { text-align: left; }
- .ann-table .an-td-actions .mk-actions { justify-content: flex-start; }
+/* 操作列：表头与动作组走平台规范右对齐（ADMIN_VISUAL_LAYER_SPEC §4.2）；2027-01-02 撤掉 R10 左对齐特例，移动端卡片内操作行仍由 ann-mobile.css 左对齐。 */
 .an-body {
   max-width: 380px;
   display: -webkit-box;
