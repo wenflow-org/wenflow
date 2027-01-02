@@ -63,6 +63,7 @@
         :title="step.kind === 'service' ? '代码入口：由编排层直接调用，可能内部再发起 LLM skill 调用（见卡内「内部 LLM」行）' : '该步骤归属其它阶段，这里只展示引用'"
       >{{ step.kind === 'service' ? '代码服务' : '跨阶段引用' }}</span>
       <span v-else class="dfg-step__badge dfg-step__badge--svc" title="该 Skill 已注册，但没有声明任何字段的产出与输入（产出直接进会话消息，不走字段路由）">无字段路由</span>
+      <span v-if="step.timing" class="dfg-step__badge dfg-step__badge--timing" :class="`is-${timingMeta(step.timing).tone}`" :title="timingMeta(step.timing).hint">{{ timingMeta(step.timing).label }}</span>
       <span v-if="step.unresolved" class="dfg-step__badge dfg-step__badge--warn" :title="UNRESOLVED_HINT">未解析</span>
       <span v-if="isRetired(step)" class="dfg-step__badge dfg-step__badge--svc" title="编排里仍保留这条声明，但自动入口已关闭">已停用</span>
       <span v-else-if="isLegacy(step)" class="dfg-step__badge dfg-step__badge--legacy" title="只在旧版 assisted 运行详情接入；blackbox 主链不调用这一步">仅 assisted</span>
@@ -124,6 +125,7 @@
       >{{ stepTitle(step) }}</button>
       <strong v-else class="dfg-step__name">{{ stepTitle(step) }}</strong>
       <span class="dfg-step__badge">Skill</span>
+      <span v-if="step.timing" class="dfg-step__badge dfg-step__badge--timing" :class="`is-${timingMeta(step.timing).tone}`" :title="timingMeta(step.timing).hint">{{ timingMeta(step.timing).label }}</span>
       <span
         v-if="!hasContract(step.agentId)"
         class="dfg-step__badge dfg-step__badge--legacy"
@@ -192,7 +194,7 @@
 
 <script setup lang="ts">
 import { conditionText, loopText, type FlowChip, type FlowStep } from '../dataFlow'
-import { stageZh } from '../orchestratorCopy'
+import { stageZh, timingMeta } from '../orchestratorCopy'
 import FlowChipGroups from '../FlowChipGroups.vue'
 import { UNRESOLVED_HINT } from './types'
 import type { DisplayFlowStep, FarPort } from './types'
@@ -231,3 +233,9 @@ defineEmits<{
   'trace-family': [string]
 }>()
 </script>
+
+<style scoped>
+.dfg-step__badge--timing.is-t0 { background: color-mix(in srgb, var(--mk-amber) 14%, var(--mk-graph-node-bg)); color: var(--mk-amber); }
+.dfg-step__badge--timing.is-t1 { background: color-mix(in srgb, var(--mk-blue-text) 14%, var(--mk-graph-node-bg)); color: var(--mk-blue-text); }
+.dfg-step__badge--timing.is-t2 { background: color-mix(in srgb, var(--fam-classroom, #0d9488) 14%, var(--mk-graph-node-bg)); color: var(--fam-classroom, #0d9488); }
+</style>

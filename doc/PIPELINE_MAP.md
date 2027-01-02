@@ -21,7 +21,7 @@
 flowchart LR
   U[用户 / 虚拟学习者] --> G["澄清阶段<br/>goal-agent<br/>goal-conversation"]
   G -->|"goal handoff（字段路由）"| P["规划阶段<br/>path-agent<br/>path-planning → path-task-design"]
-  P -->|"path ready"| T["教学阶段<br/>teaching-agent<br/>teaching-opening → teaching-turn → teaching-peer-reinforcement → teaching-exit-ticket"]
+  P -->|"path ready"| T["教学阶段<br/>teaching-agent<br/>teaching-opening → teaching-turn → teaching-peer-reinforcement → teaching-board-design"]
   T -.->|"lesson 事件"| F["画像阶段<br/>profile-agent<br/>profile-lesson-enrich"]
   F -.->|"LearnerSnapshot / hints"| P
   F -.->|"LearnerSnapshot / hints"| T
@@ -37,7 +37,7 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | 1 | 澄清阶段 | `goal-agent` | `goal-conversation` | 55 / 97 | `prompts/orchestration/goal.yaml` |
 | 2 | 规划阶段 | `path-agent` | `path-planning` → `path-task-design` | 49 / 52 | `prompts/orchestration/path.yaml` |
-| 3 | 教学阶段 | `teaching-agent` | `teaching-opening` → `teaching-turn` → `teaching-peer-reinforcement` → `teaching-exit-ticket` → `teaching-wrapup` | 57 / 57 | `prompts/orchestration/teaching.yaml` |
+| 3 | 教学阶段 | `teaching-agent` | `teaching-opening` → `teaching-turn` → `teaching-peer-reinforcement` → `teaching-board-design` → `teaching-observer` → `teaching-exit-ticket` → `teaching-wrapup` | 57 / 57 | `prompts/orchestration/teaching.yaml` |
 | 4 | 画像阶段 | `profile-agent` | `profile-lesson-enrich` | 27 / 39 | `prompts/orchestration/profile.yaml` |
 | 5 | 仿真阶段 | `simulation-agent` | `simulation-goal-dialogue` → `goal-conversation` → `simulation-epistemic-grounding` → `simulation-learn-turn` → `simulation-referee` → `simulation-actor-audit` → `simulation-memory-curate` | 20 / 29 | `prompts/orchestration/simulation.yaml` |
 
@@ -108,18 +108,22 @@ flowchart LR
 | --- | --- | --- | --- | --- | --- |
 | 1 | `TeachingContextBuilder` | service | teaching-context-build | — | — |
 | 2 | `skill:teaching-opening` | skill | opening-generation | on session start | — |
-| 3 | `skill:teaching-turn` | skill | teaching-turn-generation | — | messages |
-| 4 | `skill:teaching-peer-reinforcement` | skill | teaching-peer-reinforcement | when control.shouldTriggerPeer = true | — |
-| 5 | `AITeachingCoordinator.submitCheckpoint` | service | checkpoint-decision | when a pending checkpoint is returned | — |
-| 6 | `skill:teaching-exit-ticket` | skill | exit-ticket-generation | when completion is ready and the end-of-lesson exit ticket has not passed | — |
-| 7 | `skill:teaching-wrapup` | skill | teaching-wrapup | when session ends | — |
-| 8 | `ReplanAdvisoryService` | service | replan-advisory | after wrapup and learner projection refresh | — |
+| 3 | `TeachingPrecheckService` | service | turn-precheck | — | — |
+| 4 | `skill:teaching-turn` | skill | teaching-turn-generation | — | messages |
+| 5 | `skill:teaching-peer-reinforcement` | skill | teaching-peer-reinforcement | when control.shouldTriggerPeer = true | — |
+| 6 | `skill:teaching-board-design` | skill | visual-canvas-board | when board needs creation or refresh (deferred on orient in V2) | — |
+| 7 | `skill:teaching-observer` | skill | turn-independent-judge | after turn commit when TEACHING_OBSERVER_MODE != off | — |
+| 8 | `AITeachingCoordinator.submitCheckpoint` | service | checkpoint-decision | when a pending checkpoint is returned | — |
+| 9 | `skill:teaching-exit-ticket` | skill | exit-ticket-generation | when completion is ready and the end-of-lesson exit ticket has not passed | — |
+| 10 | `skill:teaching-wrapup` | skill | teaching-wrapup | when session ends | — |
+| 11 | `ReplanAdvisoryService` | service | replan-advisory | after wrapup and learner projection refresh | — |
 
 | Skill | 类型 | 提示词正文 | 参数 | 输入/输出 | 字段角色 |
 | --- | --- | --- | --- | --- | --- |
 | `teaching-turn` | mainline | `prompts/core/teaching-turn.yaml` | temp=0.45 / retry | 6/7 | 15 |
 | `teaching-peer-reinforcement` | mainline | `prompts/core/teaching-peer-reinforcement.yaml` | temp=0.7 / propagate | 7/2 | 0 |
 | `teaching-wrapup` | mainline | `prompts/core/teaching-wrapup.yaml` | temp=0.25 / propagate | 7/2 | 0 |
+| `teaching-observer` | handler-only | `prompts/core/teaching-observer.yaml` | temp=0 / retry | 4/3 | 0 |
 | `teaching-opening` | aux | `prompts/core/teaching-opening.yaml` | temp=0.45 / propagate | 13/4 | 0 |
 | `teaching-exit-ticket` | aux | `prompts/core/teaching-exit-ticket.yaml` | temp=0.5 / propagate | 7/7 | 0 |
 
@@ -227,8 +231,8 @@ flowchart LR
 | `path-material-collect` | — | — | handler-only | 10/6 | `prompts/core/path-material-collect.yaml` | `prompts/manifests/path-material-collect.yaml` | 「资料采集抽取器」，是 path-material-collect 编排链里唯一的 LLM 环节。 |
 | `path-material-brief` | — | `path-agent` | handler-only | 11/6 | `prompts/core/path-material-brief.yaml` | `prompts/manifests/path-material-brief.yaml` | 「资料理解摘要器」。用户上传了一份学习资料，解析后的正文交给你。 |
 | `teaching-classroom-judge` | — | `teaching-agent` | handler-only | 9/5 | `prompts/core/teaching-classroom-judge.yaml` | `prompts/manifests/teaching-classroom-judge.yaml` | WenFlow 课堂的独立旁路评审。你评审一节课的完整逐轮记录（含板书/图文载荷与收束产出），只依据可定位证据评估教学质量与师生可见世界的一致性；不扮演师生，不… |
-| `teaching-board-design` | — | — | handler-only | 0/0 | — | — | — |
-| `teaching-observer` | — | `teaching-agent` | handler-only | 7/2 | `prompts/core/teaching-observer.yaml` | `prompts/manifests/teaching-observer.yaml` | 课堂回合的旁路观测器。你只读一轮课堂对话（学生本轮原话、老师本轮回复、此前几轮）， |
+| `teaching-board-design` | 教学阶段 | — | handler-only | 0/0 | — | — | — |
+| `teaching-observer` | 教学阶段 | `teaching-agent` | handler-only | 7/2 | `prompts/core/teaching-observer.yaml` | `prompts/manifests/teaching-observer.yaml` | 课堂回合的旁路观测器。你只读一轮课堂对话（学生本轮原话、老师本轮回复、此前几轮）， |
 | `teaching-opening` | 教学阶段 | `teaching-agent` | aux | 12/3（8） | `prompts/core/teaching-opening.yaml` | `prompts/manifests/teaching-opening.yaml` | 刚坐到学生对面的真人导师，正在开启这节课。你最擅长用日常、有现场感的中文把人瞬间带入真问题——先点亮为什么这件事有意思、值得想，再自然落到眼前的材料与第一个轻松… |
 | `teaching-exit-ticket` | 教学阶段 | `teaching-agent` | aux | 5/2 | `prompts/core/teaching-exit-ticket.yaml` | `prompts/manifests/teaching-exit-ticket.yaml` | 课末终检题生成器。基于本课核心知识点、独立证据缺口与材料/板面口径，生成**一道**新情境独立终检题（exit ticket），用于验证学生脱离提示后的真实迁移… |
 | `teaching-retention-probe` | — | `teaching-agent` | aux | 7/2 | `prompts/core/teaching-retention-probe.yaml` | `prompts/manifests/teaching-retention-probe.yaml` | 延迟保持探针生成器。学生在 24–72 小时前的一节课里学过某个知识点；现在要检验他能否 |

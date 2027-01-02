@@ -62,6 +62,16 @@ export class PeerTriggerService {
     // **连 model-control 也压掉**：模型在同一轮既要求伴学又声明等作答时，以"等作答"为准
     // （学生明确求助也不例外——独立作业期间不打断，是既有的 P1-14 口径）。
     if (teachingOutput.control?.awaitingLearnerResponse === true) {
+      // 情绪缓冲（emotional-distress）只做纯共情安抚、不泄露解题钥匙：非正式检查点且不在冷却内时豁免压制；
+      // 其余提示/挑错型伴学仍严格让路给学生独立作答。
+      if (
+        process.env.TEACHING_ROUTING_V2 !== '0'
+        && !teachingOutput.control?.checkpoint
+        && precheck?.emotionalDistress === true
+        && !this.isInCooldown(session)
+      ) {
+        return 'emotional-distress';
+      }
       logger.debug('[peer-trigger] suppressed: awaiting-learner-work', {
         reason: 'control.awaitingLearnerResponse',
         sessionId: session.id,

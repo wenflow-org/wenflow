@@ -106,6 +106,8 @@ export interface FlowStep {
   /** 业务相位（编排定义 phase）：build 装配 / open 开场 / loop 回合循环 / close 收尾。
    *  缺省 = 该编排没有声明相位，画布不分组（01/02 这种线性阶段保持原样）。 */
   phase?: string
+  /** 回合内时间线（T0-sync / T1-stream / T2-async）：标注同步阻塞首字 vs 主流式 vs 异步旁路 */
+  timing?: string
   /** 这一步产出的运行时对象（非字段路由）：代码服务 / aux 的产物不进 routing 表，
    *  但 definition.variableGraph 里已声明，这里透出来避免「0 产出」被读成「什么都没做」。 */
   internalVars?: string[]
@@ -174,6 +176,8 @@ export interface DefStepLike {
   /** 业务相位（编排定义显式声明）：build 装配 / open 开场 / loop 回合循环 / close 收尾。
    *  这是「这一步什么时候会跑」的唯一声明，画布据此分组；没声明的阶段不画相位带。 */
   phase?: string
+  /** 回合内时间线（T0-sync / T1-stream / T2-async）：标注同步阻塞首字 vs 主流式 vs 异步旁路 */
+  timing?: string
   /** 覆盖显示名。代码服务在 Agent 名册里查不到，resolved.displayName 会退回机器 id
    *  （`AITeachingCoordinator.submitCheckpoint` 在 300px 卡里会断成 submitCh/eckpoint），
    *  由编排定义在这里给中文业务名，机器 id 留在卡头下方等宽小字里备查。 */

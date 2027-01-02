@@ -54,22 +54,55 @@ export const AITeachingCoordinatorRuntimeDefinition = {
     },
     {
       step: 3,
+      agentId: 'TeachingPrecheckService',
+      kind: 'service',
+      displayName: '前置意图判决',
+      phase: 'loop',
+      timing: 'T0-sync',
+      impl: 'services/ai-teaching/teaching-precheck.service.ts + turn-move.ts',
+      role: 'turn-precheck',
+      summary: '回合前轻量决策模型零正则判决意图（困惑/求助/情绪/要例子/套话复述）并经唯一仲裁器 turn-move 产出本轮主指令',
+      variableNode: 'turnPrecheck',
+      feeds: ['skill:teaching-turn'],
+    },
+    {
+      step: 4,
       agentId: 'skill:teaching-turn',
       kind: 'skill',
       phase: 'loop',
+      timing: 'T1-stream',
       role: 'teaching-turn-generation',
       loopOver: 'messages'
     },
     {
-      step: 4,
+      step: 5,
       agentId: 'skill:teaching-peer-reinforcement',
       kind: 'skill',
       phase: 'loop',
+      timing: 'T2-async',
       role: 'teaching-peer-reinforcement',
       condition: 'when control.shouldTriggerPeer = true'
     },
     {
-      step: 5,
+      step: 6,
+      agentId: 'skill:teaching-board-design',
+      kind: 'skill',
+      phase: 'loop',
+      timing: 'T2-async',
+      role: 'visual-canvas-board',
+      condition: 'when board needs creation or refresh (deferred on orient in V2)'
+    },
+    {
+      step: 7,
+      agentId: 'skill:teaching-observer',
+      kind: 'skill',
+      phase: 'loop',
+      timing: 'T2-async',
+      role: 'turn-independent-judge',
+      condition: 'after turn commit when TEACHING_OBSERVER_MODE != off'
+    },
+    {
+      step: 8,
       agentId: 'AITeachingCoordinator.submitCheckpoint',
       kind: 'service',
       displayName: '提交检查点',
@@ -81,7 +114,7 @@ export const AITeachingCoordinatorRuntimeDefinition = {
       variableNode: 'checkpointEngine'
     },
     {
-      step: 6,
+      step: 9,
       agentId: 'skill:teaching-exit-ticket',
       kind: 'skill',
       phase: 'loop',
@@ -91,7 +124,7 @@ export const AITeachingCoordinatorRuntimeDefinition = {
       condition: 'when completion is ready and the end-of-lesson exit ticket has not passed'
     },
     {
-      step: 7,
+      step: 10,
       agentId: 'skill:teaching-wrapup',
       kind: 'skill',
       phase: 'close',
@@ -99,7 +132,7 @@ export const AITeachingCoordinatorRuntimeDefinition = {
       condition: 'when session ends'
     },
     {
-      step: 8,
+      step: 11,
       agentId: 'ReplanAdvisoryService',
       kind: 'service',
       displayName: '生成重规划建议',
@@ -116,6 +149,7 @@ export const AITeachingCoordinatorRuntimeDefinition = {
   ],
   variableGraph: {
     contextBuilder: ['scenario', 'scenario.cognitiveFrame', 'learner', 'knowledge', 'controls'],
+    turnPrecheck: ['precheck', 'turnDirective', 'widgetOpportunity'],
     teachingTurn: ['reply', 'analysis', 'knowledge.points', 'pedagogy.strategies', 'control'],
     peerAgent: ['peer.message', 'peer.followUpQuestions'],
     checkpointEngine: ['pendingCheckpoint'],

@@ -93,14 +93,39 @@ describe('PeerTriggerService（TEACHING_ROUTING_V2）', () => {
     )).toBe('peer-critique');
   });
 
-  it('等待学生独立作答或冷却窗口内一律压制新触发', () => {
+  it('等待学生独立作答时：emotional-distress 非检查点豁免，检查点/套话/冷却仍压制', () => {
+    // 非检查点 + 情绪挫败 + awaitingLearnerResponse=true → 放行纯情绪缓冲
     expect(service.evaluateReason(
       makeSession(),
       makeOutput({ control: { isCompletionCandidate: false, shouldTriggerPeer: false, awaitingLearnerResponse: true } }),
       '我太笨了',
       makePrecheck({ emotionalDistress: true, distressConfidence: 0.9 }),
+    )).toBe('emotional-distress');
+
+    // 正式检查点期间仍压制情绪缓冲
+    expect(service.evaluateReason(
+      makeSession(),
+      makeOutput({
+        control: {
+          isCompletionCandidate: false,
+          shouldTriggerPeer: false,
+          awaitingLearnerResponse: true,
+          checkpoint: { question: '测试题', type: 'short_answer' },
+        },
+      }),
+      '我太笨了',
+      makePrecheck({ emotionalDistress: true, distressConfidence: 0.9 }),
     )).toBeNull();
 
+    // peer-critique 在 awaitingLearnerResponse=true 时仍压制
+    expect(service.evaluateReason(
+      makeSession(),
+      makeOutput({ control: { isCompletionCandidate: false, shouldTriggerPeer: false, awaitingLearnerResponse: true } }),
+      '因为驱动问题要统摄目标',
+      makePrecheck({ roteParaphrase: true, roteParaphraseConfidence: 0.88 }),
+    )).toBeNull();
+
+    // 冷却窗口内即使情绪挫败也压制
     const cooledSession = makeSession([
       { role: 'assistant', content: '上一轮', peerMessage: '同学插话' } as never,
     ]);

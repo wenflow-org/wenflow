@@ -13,7 +13,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { buildStageFlow, buildPhaseLanes, mergeLanesByGroup, type DefStepLike } from '../dataFlow'
-import { laneMeta, phaseMeta } from '../orchestratorCopy'
+import { laneMeta, phaseMeta, timingMeta } from '../orchestratorCopy'
 
 function detail(agents: string[], routings: Array<{ agentId: string; fieldId: string; handoff?: string[] }> = []) {
   return {
@@ -249,5 +249,21 @@ describe('运行时对象流向 step.feeds（2026-12-10 用户：装配看不出
     ]
     const flow = buildStageFlow('teaching', detail(['teaching-agent']), { teaching: detail([]) } as never, defs, stages)
     expect(flow.steps.find((s) => s.agentId === 'TeachingContextBuilder')!.feeds).toBeUndefined()
+  })
+
+  it('timing 原样透传并映射 T0/T1/T2 中文时间线标签', () => {
+    const defs: DefStepLike[] = [
+      { step: 1, agentId: 'TeachingPrecheckService', kind: 'service', phase: 'loop', timing: 'T0-sync', resolved: { kind: 'service' } },
+      { step: 2, agentId: 'skill:teaching-turn', kind: 'skill', phase: 'loop', timing: 'T1-stream', resolved: { kind: 'skill' } },
+      { step: 3, agentId: 'skill:teaching-observer', kind: 'skill', phase: 'loop', timing: 'T2-async', resolved: { kind: 'skill' } },
+    ]
+    const flow = buildStageFlow('teaching', detail(['teaching-agent', 'skill:teaching-turn', 'skill:teaching-observer']), { teaching: detail([]) } as never, defs, stages)
+    expect(flow.steps.find((s) => s.agentId === 'TeachingPrecheckService')!.timing).toBe('T0-sync')
+    expect(flow.steps.find((s) => s.agentId === 'skill:teaching-turn')!.timing).toBe('T1-stream')
+    expect(flow.steps.find((s) => s.agentId === 'skill:teaching-observer')!.timing).toBe('T2-async')
+    expect(timingMeta('T0-sync')).toMatchObject({ label: 'T0 前置同步', tone: 't0' })
+    expect(timingMeta('T1-stream')).toMatchObject({ label: 'T1 主流式', tone: 't1' })
+    expect(timingMeta('T2-async')).toMatchObject({ label: 'T2 异步旁路', tone: 't2' })
+    expect(timingMeta(undefined).label).toBe('')
   })
 })

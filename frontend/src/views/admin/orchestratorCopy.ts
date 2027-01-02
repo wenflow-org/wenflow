@@ -244,6 +244,30 @@ export function phaseMeta(phase?: string): { label: string; repeat: string; hint
   return PHASE_META[phase] || { label: phase, repeat: '', hint: '' }
 }
 
+const TIMING_META: Record<string, { label: string; tone: string; hint: string }> = {
+  'T0-sync': {
+    label: 'T0 前置同步',
+    tone: 't0',
+    hint: '回合前轻量同步判决（阻塞首字，要求极快）',
+  },
+  'T1-stream': {
+    label: 'T1 主流式',
+    tone: 't1',
+    hint: '主教学流式回复与内联微交互（决定首字与对话体感）',
+  },
+  'T2-async': {
+    label: 'T2 异步旁路',
+    tone: 't2',
+    hint: '主回复之后异步执行（不阻塞首字与输入，结果按需补推或落库）',
+  },
+}
+
+/** 回合内时间线标签（T0-sync / T1-stream / T2-async） */
+export function timingMeta(timing?: string): { label: string; tone: string; hint: string } {
+  if (!timing) return { label: '', tone: 'default', hint: '' }
+  return TIMING_META[timing] || { label: timing, tone: 'default', hint: '' }
+}
+
 /**
  * 相位行的**展示分组**（2026-12-10 用户走查：「纵向泳道切出大片死黑」）。
  *

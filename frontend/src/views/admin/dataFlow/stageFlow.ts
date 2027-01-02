@@ -267,6 +267,7 @@ export function buildStageFlow(
       loopOver: def?.loopOver,
       condition: def?.condition,
       phase: def?.phase,
+      timing: def?.timing,
       feeds: def?.feeds?.length ? def.feeds : undefined,
       callsSkills: def?.callsSkills?.length ? def.callsSkills : undefined,
       collapseGroup: def?.collapseGroup,
